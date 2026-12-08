@@ -1,9 +1,8 @@
 import { inject, injectable } from "inversify";
 
 import { OwnerRepository } from "../../repository/owner-repository.js";
-import { Owner } from "../../dto/owner.js";
 
-import { ProcessedEvent } from "../../dto/processed-transaction.js";
+import { ProcessedEvent, Owner, PaginationOptions } from "../../repository/dtos.js";
 import { ethers } from "ethers";
 import { OffchainEventService } from "./offchain-event-service.js";
 import { ContractType } from "../enums.js";
@@ -15,61 +14,54 @@ class OwnerService {
 
     @inject("OwnerRepository")
     private ownerRepository:OwnerRepository
-    
+
     constructor(
         private offchainEventService:OffchainEventService
     ) {}
 
-    async get(_id:string, options?:any) {
-        return this.ownerRepository.get(_id, options)
+    get(_id:string) {
+        return this.ownerRepository.get(_id)
     }
 
-    async getOrCreate(walletAddress:string, options?:any) {
+    getOrCreate(walletAddress:string) {
 
-        let existing:Owner = await this.ownerRepository.get(walletAddress, options)
+        let existing = this.ownerRepository.get(walletAddress)
         if (existing) return existing
 
-        return this.ownerRepository.put(Object.assign(new Owner(), {
+        return this.ownerRepository.put({
             _id: walletAddress,
             diamondBalance: "0",
             diamondBalanceDecimal: 0,
             offChainDiamondBalance: "0",
             offChainDiamondBalanceDecimal: 0,
             count: 0,
-            transactionsViewModel: {
-                transactions: [],
-                rowItemViewModels: {}
-            }
-        }), options)
+            transactionCount: 0,
+            tokenIds: [],
+            lastActive: null,
+            lastUpdated: null,
+            dateCreated: null
+        })
 
     }
 
-    async getByUserId(discordId:string, options?:any) {
-        return this.ownerRepository.getByUserId(discordId, options)
-    }
-
-    async getUpdatedSince(lastUpdated:Date, options?: any) : Promise<Owner[]> {
+    getUpdatedSince(lastUpdated:Date, options?:PaginationOptions) : Owner[] {
         return this.ownerRepository.getUpdatedSince(lastUpdated, options)
     }
 
-    async listByCount(options?:any): Promise<Owner[]> {
+    listByCount(options?:PaginationOptions): Owner[] {
         return this.ownerRepository.listByCount(options)
     }
 
-    async listByDiamonds(options?:any): Promise<Owner[]> {
+    listByDiamonds(options?:PaginationOptions): Owner[] {
         return this.ownerRepository.listByDiamonds(options)
     }
 
-    async listByOffChainDiamonds(options?:any): Promise<Owner[]> {
+    listByOffChainDiamonds(options?:PaginationOptions): Owner[] {
         return this.ownerRepository.listByOffChainDiamonds(options)
     }
 
-    async put(owner:Owner, options?:any) {
-        return this.ownerRepository.put(owner, options)
-    }
-
-    async removeUserId(owner:Owner, options?:any) {
-        return this.ownerRepository.removeUserId(owner, options)
+    put(owner:Owner) {
+        return this.ownerRepository.put(owner)
     }
 
     // async syncOffChainBalances(options?:any) {
@@ -171,23 +163,18 @@ class OwnerService {
     }
 
 
-    async count(options?:any): Promise<number> {
-        return this.ownerRepository.count(options)
+    count(): number {
+        return this.ownerRepository.count()
     }
 
 
 
-    async putAll(owners:Owner[], options?:any) {
-        return this.ownerRepository.putAll(owners, options)
+    putAll(owners:Owner[]) {
+        return this.ownerRepository.putAll(owners)
     }
 
-    async getByIds(_ids:string[], options?:any) : Promise<Owner[]> {
+    getByIds(_ids:string[], options?:PaginationOptions) : Owner[] {
         return this.ownerRepository.getByIds(_ids, options)
-    }
-
-
-    async clearAllTransactions( options?:any ): Promise<void> {
-        return this.ownerRepository.clearAllTransactions(options)
     }
 
 

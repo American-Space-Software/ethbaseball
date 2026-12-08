@@ -2,10 +2,9 @@ import { inject, injectable } from "inversify";
 import { v4 as uuidv4 } from 'uuid';
 
 
-import { TeamQueueRepository } from "../../repository/team-queue-repository.js";
-import { TeamQueue, TeamQueueMatchup } from "../../dto/team-queue.js";
-import { Team } from "../../dto/team.js";
-import { League } from "../../dto/league.js";
+import { TeamQueueRepository} from "../../repository/team-queue-repository.js";
+import { League, Team, TeamQueue, TeamQueueMatchup } from "../../repository/dtos.js";
+
 
 
 @injectable()
@@ -17,29 +16,29 @@ class TeamQueueService {
     constructor(
     ) {}
 
-    async get(_id:string, options?:any) : Promise<TeamQueue> {
-        return this.teamQueueRepository.get(_id, options)
+    get(_id:string): TeamQueue | undefined {
+        return this.teamQueueRepository.get(_id)
     }
 
-    async put(tq:TeamQueue, options?:any) {
-        return this.teamQueueRepository.put(tq, options)
+    put(tq:TeamQueue) {
+        return this.teamQueueRepository.put(tq)
     }
 
-    async list(limit:number, offset:number, options?:any) : Promise<TeamQueue[]> {
-        return this.teamQueueRepository.list(limit, offset, options)
+    list(limit:number, offset:number): TeamQueue[] {
+        return this.teamQueueRepository.list(limit, offset)
     }
 
-    async listByLeague(league:League, limit:number, offset:number, options?: any): Promise<TeamQueue[]> {
-        return this.teamQueueRepository.listByLeague(league, limit, offset, options)
+    listByLeague(league:League, limit:number, offset:number): TeamQueue[] {
+        return this.teamQueueRepository.listByLeague(league, limit, offset)
     }
 
-    async clear(options?:any) {
-        return this.teamQueueRepository.clear(options)
+    clear() {
+        return this.teamQueueRepository.clear()
     }
 
-    async queueTeam(team:Team, league:League, teamRating:number, maxRatingDiff:number, expandRange:boolean, options?: any): Promise<TeamQueue> {
+    queueTeam(team:Team, league:League, teamRating:number, maxRatingDiff:number, expandRange:boolean): TeamQueue {
 
-        const tq = Object.assign(new TeamQueue(), {
+        const tq:TeamQueue = {
             _id: uuidv4(),
             teamId: team._id,
             leagueId: league._id,
@@ -48,34 +47,34 @@ class TeamQueueService {
             expandRange: expandRange,
             dateCreated: null,
             lastUpdated: null
-        })
+        }
 
-        return this.teamQueueRepository.put(tq, options)
+        return this.teamQueueRepository.put(tq)
     }
 
-    async dequeueTeam(team:Team, options?: any): Promise<void> {
+    dequeueTeam(team:Team): void {
 
-        let existing = await this.teamQueueRepository.getByTeam(team, options)
+        let existing = this.teamQueueRepository.getByTeam(team)
 
         if (existing) {
-            await this.teamQueueRepository.delete(existing, options)
+            this.teamQueueRepository.delete(existing)
         }
 
     }
 
 
-    async isTeamQueued(team:Team, options?: any): Promise<boolean> {
-        return this.teamQueueRepository.isTeamQueued(team, options)
+    isTeamQueued(team:Team): boolean {
+        return this.teamQueueRepository.isTeamQueued(team)
     }
 
-    async count(options?: any): Promise<number> {
-        return this.teamQueueRepository.count(options)
+    count(): number {
+        return this.teamQueueRepository.count()
     }
 
-    async processQueuePairs( league: League, options?: any ): Promise<TeamQueueMatchup[]> {
+    processQueuePairs(league:League): TeamQueueMatchup[] {
 
         const pairs: TeamQueueMatchup[] = []
-        const queue = await this.teamQueueRepository.listByLeagueTeamRatingDesc(league, 10000, 0, options)
+        const queue = this.teamQueueRepository.listByLeagueTeamRatingDesc(league, 10000, 0)
 
         const used = new Set<string>()
         const forceMatchAfterMs = 60 * 60 * 1000

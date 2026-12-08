@@ -57,8 +57,8 @@
         </div>
 
 
-        
-     
+
+
     </div>
 
   </div>
@@ -87,14 +87,15 @@
   // import OffChainEvents from "../activity/offchain-events.f7.html"
   // import OnChainEvents from "../activity/onchain-events.f7.html"
   import GameTransactions from "../activity/game-transaction-events.f7.html"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
 
   export default (props, { $on, $, $f7, $update }) => {
 
     let env = ContainerService.getInstance("env")()
     let eventTarget = ContainerService.getInstance("eventTarget")
     let universeWebService = ContainerService.getInstance(UniverseWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
 
     let model = props.model
@@ -122,21 +123,21 @@
           tabLink: "/l/standings", breadcrumbs: [
               {
               text: "Standings",
-              path: universeWebService.startDateLink(`/l/standings/${teamComponentService.team.leagueRank}`)
+              path: universeWebService.startDateLink(`/l/standings/${teamRosterComponentService.team.leagueRank}`)
               }, 
               { 
-                  text: teamWebService.getTeamName(teamComponentService.team), 
-                  path: universeWebService.startDateLink(`/t/${teamComponentService.team.tokenId}`) 
+                  text: teamWebService.getTeamName(teamRosterComponentService.team), 
+                  path: universeWebService.startDateLink(`/t/${teamRosterComponentService.team.tokenId}`) 
               }, { text: 'Activity'}]
           }
       }))
 
 
       universeWebService.setMetadata(
-              `${teamComponentService.team.city.name} ${teamComponentService.team.name} Activity - Ethereum Baseball League`, 
+              `${teamRosterComponentService.team.city.name} ${teamRosterComponentService.team.name} Activity - Ethereum Baseball League`, 
               window.location.href, 
-              `${env.WEB}/image/thumbnail/1024/${teamComponentService.team.logoId}`, 
-              `View the activity for ${teamComponentService.team.city.name} ${teamComponentService.team.name} in Ethereum Baseball League.`
+              `${env.WEB}/image/thumbnail/1024/${teamRosterComponentService.team.logoId}`, 
+              `View the activity for ${teamRosterComponentService.team.city.name} ${teamRosterComponentService.team.name} in Ethereum Baseball League.`
       ) 
 
       await $update()
@@ -152,15 +153,3 @@
 
   }
 </script>
-
-
-
-
-
-
-
-
-
-
-
-

@@ -1,9 +1,9 @@
 import { inject, injectable } from "inversify";
 
 import { DiamondMintPassRepository } from "../repository/diamond-mint-pass-repository.js";
-import { DiamondMintPass } from "../dto/diamond-mint-pass.js";
 import { AbiPayloadService, SignatureInfo } from "./abi-payload-service.js";
 import { TeamMintPassRepository } from "../repository/team-mint-pass-repository.js";
+import { DiamondMintPass } from "../repository/dtos.js";
 
 
 @injectable()
@@ -20,14 +20,14 @@ class MintPassIndexerService {
     ) {}
 
 
-    async getUnsigned(options?:any): Promise<DiamondMintPass[]> {
-        return this.diamondMintPassRepository.getUnsigned(options)
+    getUnsigned(): DiamondMintPass[] {
+        return this.diamondMintPassRepository.getUnsigned()
     }
 
-    async processUnsignedMintPasses(options?:any) {
+    async processUnsignedMintPasses() {
 
         //Diamonds
-        let unsignedMintPasses = await this.getUnsigned(options)
+        let unsignedMintPasses = this.getUnsigned()
 
         if (unsignedMintPasses?.length > 0) {
 
@@ -44,7 +44,7 @@ class MintPassIndexerService {
                 mintPass.v = signatureInfo.v
                 mintPass.r = signatureInfo.r
 
-                await this.diamondMintPassRepository.put(mintPass, options)
+                this.diamondMintPassRepository.put(mintPass)
             }
         }
 

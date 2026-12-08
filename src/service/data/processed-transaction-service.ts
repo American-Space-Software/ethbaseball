@@ -2,22 +2,16 @@ import { inject, injectable } from "inversify"
 
 
 import { ERCIndexResult } from "../universe-indexer-service.js"
-import { Block } from "../../dto/block.js"
+import { Block, Transaction, PaginationOptions, ProcessedEvent, ProcessedTransaction, Player } from "../../repository/dtos.js"
 import { BlockService } from "./block-service.js"
-import { Transaction } from "../../dto/transaction.js"
 import { TransactionService } from "../transaction-service.js"
 import { ProcessedTransactionRepository } from "../../repository/processed-transaction-repository.js"
 import { OwnerService } from "./owner-service.js"
-import { ProcessedEvent, ProcessedTransaction } from "../../dto/processed-transaction.js"
 import { TeamService } from "../data/team-service.js"
 import { ethers } from "ethers"
-import { TeamLeagueSeason } from "../../dto/team-league-season.js"
 import { TeamLeagueSeasonService } from "./team-league-season-service.js"
 import { SeasonService } from "./season-service.js"
-import { Season } from "../../dto/season.js"
-import { Team } from "../../dto/team.js"
 import { PlayerService } from "./player-service.js"
-import { Player } from "../../dto/player.js"
 
 @injectable()
 class ProcessedTransactionService {
@@ -36,21 +30,21 @@ class ProcessedTransactionService {
         @inject("config") private config:Function
     ) {}
 
-    async get(_id:string, options?:any) {
-        return this.processedTransactionRepository.get(_id,options)
+    get(_id:string) {
+        return this.processedTransactionRepository.get(_id)
     }
 
-    async getByIds(_ids:string[], options?:any) : Promise<ProcessedTransaction[]> {
+    getByIds(_ids:string[], options?:PaginationOptions) : ProcessedTransaction[] {
         return this.processedTransactionRepository.getByIds(_ids, options)
     }
 
-    async getViewModel(_id:string, options?:any) : Promise<TransactionViewModel> {
+    getViewModel(_id:string) : TransactionViewModel | undefined {
 
-        let transaction = await this.processedTransactionRepository.get(_id, options)
+        let transaction = this.processedTransactionRepository.get(_id)
         if (!transaction) return
 
 
-        let events = await this.processedTransactionRepository.getEventsByTransaction(transaction)
+        let events = this.processedTransactionRepository.getEventsByTransaction(transaction)
 
         return {
             transaction: this._translateProcessedTransactionToViewModel(transaction),
@@ -60,8 +54,8 @@ class ProcessedTransactionService {
 
     }
 
-    async put(processedTransaction:ProcessedTransaction, options?:any) {
-        return this.processedTransactionRepository.put(processedTransaction, options)
+    put(processedTransaction:ProcessedTransaction) {
+        return this.processedTransactionRepository.put(processedTransaction)
     }
 
     /**
@@ -69,54 +63,54 @@ class ProcessedTransactionService {
      * @param ercEvents 
      * @returns 
     */
-    async putAll(transactions:ProcessedTransaction[], options?:any) {
-        return this.processedTransactionRepository.putAll(transactions, options)
+    putAll(transactions:ProcessedTransaction[]) {
+        return this.processedTransactionRepository.putAll(transactions)
     }
 
-    async putEvent(event: ProcessedEvent, options?:any): Promise<ProcessedEvent> {
-        return this.processedTransactionRepository.putEvent(event, options)
+    putEvent(event: ProcessedEvent): ProcessedEvent {
+        return this.processedTransactionRepository.putEvent(event)
     }
 
-    async putEvents(events:ProcessedEvent[], options?:any) {
-        return this.processedTransactionRepository.putEvents(events, options)
+    putEvents(events:ProcessedEvent[]) {
+        return this.processedTransactionRepository.putEvents(events)
     }
 
-    async list(limit: number, skip: number, options?:any) : Promise<ProcessedTransaction[]> {
-        return this.processedTransactionRepository.list(limit, skip, options)
+    list(limit: number, skip: number) : ProcessedTransaction[] {
+        return this.processedTransactionRepository.list(limit, skip)
     }
 
-    async listByTokens(tokenIds:number[], limit:number, options?:any) : Promise<ProcessedTransaction[]> {
-        return this.processedTransactionRepository.listByTokens(tokenIds, options)
+    listByTokens(tokenIds:number[], limit:number, options?:PaginationOptions) : ProcessedTransaction[] {
+        return this.processedTransactionRepository.listByTokens(tokenIds, { ...options, limit: limit })
     }
 
-    async listIdByToken(tokenId:number, limit:number, options?:any) : Promise<string[]> {
-        return this.processedTransactionRepository.listIdByToken(tokenId, options)
+    listIdByToken(tokenId:number, limit:number, options?:PaginationOptions) : string[] {
+        return this.processedTransactionRepository.listIdByToken(tokenId, { ...options, limit: limit })
     }
 
-    async listByTrader(owner:string, options?:any) : Promise<ProcessedTransaction[]> {
+    listByTrader(owner:string, options?:PaginationOptions) : ProcessedTransaction[] {
         return this.processedTransactionRepository.listByTrader(owner, options)
     }
 
-    async listIdsByTrader(owner:string, offset:number, limit:number, options?:any) : Promise<string[]> {
-        return this.processedTransactionRepository.listIdsByTrader(owner, offset, limit, options)
+    listIdsByTrader(owner:string, offset:number, limit:number) : string[] {
+        return this.processedTransactionRepository.listIdsByTrader(owner, limit, offset)
     }
 
-    async listIds(limit:number, offset:number, options?:any) : Promise<string[]> {
-        return this.processedTransactionRepository.listIds(limit, offset, options)
+    listIds(limit:number, offset:number) : string[] {
+        return this.processedTransactionRepository.listIds(limit, offset)
     }
 
-    async getLatest(contractAddress:string, beforeBlock?:number, options?:any) : Promise<ProcessedTransaction> {
+    getLatest(contractAddress:string, beforeBlock?:number) : ProcessedTransaction | undefined {
 
-        return this.processedTransactionRepository.getLatest(contractAddress, beforeBlock, options)
+        return this.processedTransactionRepository.getLatest(contractAddress, beforeBlock)
 
     }
 
-    async getLatestViewModel(contractAddress:string, beforeBlock?:number, options?:any) : Promise<TransactionViewModel> {
+    getLatestViewModel(contractAddress:string, beforeBlock?:number) : TransactionViewModel | undefined {
 
-        let transaction = await this.processedTransactionRepository.getLatest(contractAddress, beforeBlock, options)
+        let transaction = this.processedTransactionRepository.getLatest(contractAddress, beforeBlock)
         if (!transaction) return
 
-        let events = await this.processedTransactionRepository.getEventsByTransaction(transaction)
+        let events = this.processedTransactionRepository.getEventsByTransaction(transaction)
 
         return {
             transaction: this._translateProcessedTransactionToViewModel(transaction),
@@ -125,53 +119,53 @@ class ProcessedTransactionService {
 
     }
 
-    public async getEventsByOwner(contractAddress:string, ownerId:string, options?:any) : Promise<ProcessedEvent[]> {
+    public getEventsByOwner(contractAddress:string, ownerId:string, options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getEventsByOwner(contractAddress, ownerId, options)
     }
 
-    public async getAllEvents(options?:any) : Promise<ProcessedEvent[]> {
+    public getAllEvents(options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getAllEvents(options)
     }
 
-    public async getAllEventsByToken(tokenId:number, options?:any) : Promise<ProcessedEvent[]> {
+    public getAllEventsByToken(tokenId:number, options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getAllEventsByToken(tokenId, options)
     }
 
-    public async getAllEventsByAddress(address:string, options?:any) : Promise<ProcessedEvent[]> {
+    public getAllEventsByAddress(address:string, options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getAllEventsByAddress(address, options)
     }
 
-    public async getAllEventsByTransactionIds(transactionIds:string[], options?:any) : Promise<ProcessedEvent[]> {
+    public getAllEventsByTransactionIds(transactionIds:string[], options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getAllEventsByTransactionIds(transactionIds, options)
     }
 
-    public async getLastTransferByToken(contractAddress:string, tokenId:number, options?:any) : Promise<ProcessedEvent> {
-        return this.processedTransactionRepository.getLastTransferByToken(contractAddress, tokenId, options)
+    public getLastTransferByToken(contractAddress:string, tokenId:number) : ProcessedEvent | undefined {
+        return this.processedTransactionRepository.getLastTransferByToken(contractAddress, tokenId)
     }
 
-    public getUnprocessedDepositEvents(contractAddress:string, options?:any) : Promise<ProcessedEvent[]> {
+    public getUnprocessedDepositEvents(contractAddress:string, options?:PaginationOptions) : ProcessedEvent[] {
         return this.processedTransactionRepository.getUnprocessedDepositEvents(contractAddress, options)
     }
 
-    public async listWithEvents(options?:any) {
-        let events = await this.getAllEvents( options)
+    public listWithEvents(options?:PaginationOptions) {
+        let events = this.getAllEvents( options)
         return this.buildListWithEvents(events, options)
     }
 
-    public async listWithEventsByToken(tokenId:number, options?:any) {
+    public listWithEventsByToken(tokenId:number, options?:PaginationOptions) {
 
-        let events = await this.getAllEventsByToken(tokenId, options)
+        let events = this.getAllEventsByToken(tokenId, options)
         return this.buildListWithEvents(events, options)
     }
 
-    public async listWithEventsByAddress(address:string, options?:any) {
+    public listWithEventsByAddress(address:string, options?:PaginationOptions) {
 
-        let events = await this.getAllEventsByAddress(address, options)
+        let events = this.getAllEventsByAddress(address, options)
         return this.buildListWithEvents(events, options)
 
     }
 
-    async buildListWithEvents(events:ProcessedEvent[], options?:any) {
+    buildListWithEvents(events:ProcessedEvent[], options?:PaginationOptions) {
 
         if (events.length <= 0) {
             return {
@@ -180,10 +174,10 @@ class ProcessedTransactionService {
             }
         } 
 
-        let transactions = await this.getByIds( events.map( e => e.processedTransactionId), options)
+        let transactions = this.getByIds( events.map( e => e.processedTransactionId), options)
 
         // let season:Season = await this.seasonService.getMostRecent()
-        let players:Player[] = await this.playerService.getByTokenIds(events.map( e => e.tokenId), options)
+        let players:Player[] = this.playerService.getByTokenIds(events.map( e => e.tokenId).filter((id): id is number => id != null), options)
 
         return {
             transactions: transactions.map( t => {
@@ -221,7 +215,7 @@ class ProcessedTransactionService {
       return transactions
     }
 
-    public async getEnsFromEvents(processedEvents, options) {
+    public getEnsFromEvents(processedEvents, options) {
 
         let ens = {}
 
@@ -237,22 +231,22 @@ class ProcessedTransactionService {
                 addresses.push(processedEvent.toAddress)
             }
 
-            if (processedEvent.namedArgs.owner?.length > 0  && !addresses.includes(processedEvent.namedArgs.owner) ) {
+            if (processedEvent.namedArgs?.owner?.length > 0  && !addresses.includes(processedEvent.namedArgs.owner) ) {
                 addresses.push(processedEvent.namedArgs.owner)
             }
 
 
-            if (processedEvent.namedArgs.operator?.length > 0  && !addresses.includes(processedEvent.namedArgs.operator) ) {
+            if (processedEvent.namedArgs?.operator?.length > 0  && !addresses.includes(processedEvent.namedArgs.operator) ) {
                 addresses.push(processedEvent.namedArgs.operator)
             }
 
-            if (processedEvent.namedArgs.approved?.length > 0  && !addresses.includes(processedEvent.namedArgs.approved)) {
+            if (processedEvent.namedArgs?.approved?.length > 0  && !addresses.includes(processedEvent.namedArgs.approved)) {
                 addresses.push(processedEvent.namedArgs.approved)
             }            
 
         }
 
-        let tokenOwners = await this.ownerService.getByIds(addresses, options)
+        let tokenOwners = this.ownerService.getByIds(addresses, options)
 
 
         // for (let tokenOwner of tokenOwners) {
@@ -371,17 +365,17 @@ class ProcessedTransactionService {
 
     //     for (let transaction of transactions) {
     //         // console.log(`Clearing transaction #${transaction._id}`)
-    //         await this.transactionService.remove(transaction, options)
+    //         this.transactionService.remove(transaction)
     //     }
 
 
     // }
 
-    async deleteERCBetweenBlocks(result:ERCIndexResult, options?:any)  {
+    deleteERCBetweenBlocks(result:ERCIndexResult)  {
 
         // console.log(`Deleting between block #${result.startBlock} - ${result.endBlock}`)
-        let processedTransactions:ProcessedTransaction[] = await this.processedTransactionRepository.findBetweenBlocks(result.startBlock, result.endBlock, options)
-        let processedEvents:ProcessedEvent[] = await this.processedTransactionRepository.findEventsBetweenBlocks(result.startBlock, result.endBlock, options)
+        let processedTransactions:ProcessedTransaction[] = this.processedTransactionRepository.findBetweenBlocks(result.startBlock, result.endBlock)
+        let processedEvents:ProcessedEvent[] = this.processedTransactionRepository.findEventsBetweenBlocks(result.startBlock, result.endBlock)
 
         //Make sure we're not trying to delete anything that is already processed.
         for (let e of processedEvents) {
@@ -390,23 +384,23 @@ class ProcessedTransactionService {
 
 
         //Get affected tokens. Reset lastTransactionId and owner
-        const tokenIds = Array.from(new Set(processedTransactions.flatMap(({ tokenIds }) => tokenIds)))
+        const tokenIds = Array.from(new Set(processedTransactions.flatMap(({ tokenIds }) => tokenIds ?? [])))
 
         for (let tokenId of tokenIds) {
 
             if (!result.tokensToUpdate[tokenId]) {
-                result.tokensToUpdate[tokenId] = await this.playerService.getByTokenId(tokenId, options)
+                result.tokensToUpdate[tokenId] = this.playerService.getByTokenId(tokenId)
             }
 
         }
 
         //Get affected traders. Reset latestTransactionId
-        const tokenTraders = Array.from(new Set(processedTransactions.flatMap(({ tokenTraderIds }) => tokenTraderIds)))
+        const tokenTraders = Array.from(new Set(processedTransactions.flatMap(({ tokenTraderIds }) => tokenTraderIds ?? [])))
         
         for (let user of tokenTraders) {
 
             if (!result.ownersToUpdate[user]) {
-                result.ownersToUpdate[user] = await this.ownerService.getOrCreate(user, options)
+                result.ownersToUpdate[user] = this.ownerService.getOrCreate(user)
             }
 
         }
@@ -415,12 +409,12 @@ class ProcessedTransactionService {
 
 
         //Get affected traders.
-        const diamondTraders = Array.from(new Set(processedTransactions.flatMap(({ diamondTraderIds }) => diamondTraderIds)))
+        const diamondTraders = Array.from(new Set(processedTransactions.flatMap(({ diamondTraderIds }) => diamondTraderIds ?? [])))
         
         for (let user of diamondTraders) {
 
             if (!result.ownersToUpdate[user]) {
-                result.ownersToUpdate[user] = await this.ownerService.getOrCreate(user, options)
+                result.ownersToUpdate[user] = this.ownerService.getOrCreate(user)
             }
 
         }
@@ -428,7 +422,7 @@ class ProcessedTransactionService {
         //Delete transactions
         for (let transaction of processedTransactions) {
 
-            await this.processedTransactionRepository.remove(transaction, options)
+            this.processedTransactionRepository.removeForReindex(transaction)
 
             //Remove from results so we don't retain it.
             delete result.processedTransactionViewModels[transaction._id]
@@ -436,32 +430,54 @@ class ProcessedTransactionService {
 
 
         //Delete any actual blocks or underlying transactions that are more than blockConfirmations old
-        let blocks:Block[] = await this.blockService.findBetweenBlocks(result.startBlock, result.endBlock, options)
-        let transactions:Transaction[] = await this.transactionService.findBetweenBlocks(result.startBlock, result.endBlock, options)
+        let blocks:Block[] = this.blockService.findBetweenBlocks(result.startBlock, result.endBlock)
+        let transactions:Transaction[] = this.transactionService.findBetweenBlocks(result.startBlock, result.endBlock)
         
         for (let block of blocks) {
             // console.log(`Clearing block #${block._id}`)
-            await this.blockService.remove(block, options)
+            this.blockService.remove(block)
         }
 
         for (let transaction of transactions) {
             // console.log(`Clearing transaction #${transaction._id}`)
-            await this.transactionService.remove(transaction, options)
+            this.transactionService.remove(transaction)
         }
 
     }
 
-    async remove(processedTransaction:ProcessedTransaction, options?:any) : Promise<void> {
-        return this.processedTransactionRepository.remove(processedTransaction, options)
+    remove(processedTransaction:ProcessedTransaction) : void {
+        return this.processedTransactionRepository.remove(processedTransaction)
     }
 
-    async getPreviousByInitiator(address:string, blockNumber:number, transactionIndex:number, options?:any) : Promise<ProcessedTransaction> {
-        return this.processedTransactionRepository.getPreviousByInitiator(address, blockNumber, transactionIndex, options)
+    getPreviousByInitiator(address:string, blockNumber:number, transactionIndex:number) : ProcessedTransaction | undefined {
+        return this.processedTransactionRepository.getPreviousByInitiator(address, blockNumber, transactionIndex)
     }
 
-    createProcessedEventUniverse(currentTransaction:ProcessedTransaction, e:any) {
+    createProcessedEventUniverse(currentTransaction:ProcessedTransaction, e:any): ProcessedEvent {
 
-        let processedEvent:ProcessedEvent = new ProcessedEvent()
+        let processedEvent:ProcessedEvent = {
+            _id: "",
+            transactionIndex: null,
+            blockNumber: null,
+            processedTransactionId: currentTransaction._id,
+            offChainEventId: null,
+            logIndex: null,
+            isMint: null,
+            isBurn: null,
+            isTransfer: null,
+            namedArgs: null,
+            amount: null,
+            data: null,
+            topics: null,
+            args: null,
+            tokenId: null,
+            contractAddress: null,
+            fromAddress: null,
+            toAddress: null,
+            event: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
         processedEvent.contractAddress = ethers.getAddress(e.address)
         processedEvent.processedTransactionId = currentTransaction._id
         processedEvent.blockNumber = currentTransaction.blockNumber
@@ -470,16 +486,16 @@ class ProcessedTransactionService {
         processedEvent._id = `${processedEvent.processedTransactionId}-${processedEvent.logIndex}`
         // processedEvent.isMint = e.isMint
         // processedEvent.isBurn = e.isBurn
-        processedEvent.event = e.event
+        processedEvent.event = e.event ?? null
         processedEvent.namedArgs = {}
 
-        processedEvent.data = e.data
-        processedEvent.topics = e.topics
+        processedEvent.data = e.data ?? null
+        processedEvent.topics = e.topics ?? null
          
             //Convert BigInt args to strings    
-        processedEvent.args = e.args?.map(a => a.toString())
+        processedEvent.args = e.args?.map(a => a.toString()) ?? null
 
-        processedEvent.event = this.getEventName(e.topics[0])
+        processedEvent.event = this.getEventName(e.topics[0]) ?? null
         
         if (processedEvent.event) {
 
@@ -487,19 +503,19 @@ class ProcessedTransactionService {
 
                 case "Transfer":
                     processedEvent.isTransfer = true
-                    processedEvent.namedArgs.fromAddress = processedEvent.args[0]
-                    processedEvent.namedArgs.toAddress = processedEvent.args[1]
-                    processedEvent.namedArgs.tokenId = processedEvent.args[2]
+                    processedEvent.namedArgs.fromAddress = processedEvent.args![0]
+                    processedEvent.namedArgs.toAddress = processedEvent.args![1]
+                    processedEvent.namedArgs.tokenId = processedEvent.args![2]
                     break
                 case "Approval":
-                    processedEvent.namedArgs.owner = processedEvent.args[0]
-                    processedEvent.namedArgs.approved = processedEvent.args[1]
-                    processedEvent.namedArgs.tokenId = processedEvent.args[2]
+                    processedEvent.namedArgs.owner = processedEvent.args![0]
+                    processedEvent.namedArgs.approved = processedEvent.args![1]
+                    processedEvent.namedArgs.tokenId = processedEvent.args![2]
                     break
                 case "ApprovalForAll":
-                    processedEvent.namedArgs.owner = processedEvent.args[0]
-                    processedEvent.namedArgs.operator = processedEvent.args[1]
-                    processedEvent.namedArgs.approved = processedEvent.args[2]
+                    processedEvent.namedArgs.owner = processedEvent.args![0]
+                    processedEvent.namedArgs.operator = processedEvent.args![1]
+                    processedEvent.namedArgs.approved = processedEvent.args![2]
                     break
             }
 
@@ -538,7 +554,29 @@ class ProcessedTransactionService {
 
     createProcessedEventDiamond(currentTransaction:ProcessedTransaction, e:any) : ProcessedEvent {
 
-        let processedEvent:ProcessedEvent = new ProcessedEvent()
+        let processedEvent:ProcessedEvent = {
+            _id: "",
+            transactionIndex: null,
+            blockNumber: null,
+            processedTransactionId: currentTransaction._id,
+            offChainEventId: null,
+            logIndex: null,
+            isMint: null,
+            isBurn: null,
+            isTransfer: null,
+            namedArgs: null,
+            amount: null,
+            data: null,
+            topics: null,
+            args: null,
+            tokenId: null,
+            contractAddress: null,
+            fromAddress: null,
+            toAddress: null,
+            event: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
         processedEvent.contractAddress = ethers.getAddress(e.address)
         processedEvent.processedTransactionId = currentTransaction._id
         processedEvent.blockNumber = currentTransaction.blockNumber
@@ -547,38 +585,38 @@ class ProcessedTransactionService {
         processedEvent._id = `${processedEvent.processedTransactionId}-${processedEvent.logIndex}`
         // processedEvent.isMint = e.isMint
         // processedEvent.isBurn = e.isBurn
-        processedEvent.event = e.event
+        processedEvent.event = e.event ?? null
         processedEvent.namedArgs = {}
 
-        processedEvent.data = e.data
-        processedEvent.topics = e.topics
+        processedEvent.data = e.data ?? null
+        processedEvent.topics = e.topics ?? null
         
     
-        processedEvent.event = this.getEventName(e.topics[0])
+        processedEvent.event = this.getEventName(e.topics[0]) ?? null
         
 
         //Convert BigInt args to strings    
-        processedEvent.args = e.args?.map(a => a.toString())
+        processedEvent.args = e.args?.map(a => a.toString()) ?? null
 
 
         switch(processedEvent.event) {
 
             case "Transfer":
                 processedEvent.isTransfer = true
-                processedEvent.namedArgs.fromAddress = processedEvent.args[0]
-                processedEvent.namedArgs.toAddress = processedEvent.args[1]
-                processedEvent.namedArgs.amount = processedEvent.args[2]
+                processedEvent.namedArgs.fromAddress = processedEvent.args![0]
+                processedEvent.namedArgs.toAddress = processedEvent.args![1]
+                processedEvent.namedArgs.amount = processedEvent.args![2]
                 break
 
             case "MintReward":
-                processedEvent.namedArgs.toAddress = processedEvent.args[0]
-                processedEvent.namedArgs.mintPassId = processedEvent.args[1]
-                processedEvent.namedArgs.amount = processedEvent.args[2]
+                processedEvent.namedArgs.toAddress = processedEvent.args![0]
+                processedEvent.namedArgs.mintPassId = processedEvent.args![1]
+                processedEvent.namedArgs.amount = processedEvent.args![2]
                 break
 
             case "DepositToTeam":
-                processedEvent.namedArgs.fromAddress = processedEvent.args[0]
-                processedEvent.namedArgs.amount = processedEvent.args[1]
+                processedEvent.namedArgs.fromAddress = processedEvent.args![0]
+                processedEvent.namedArgs.amount = processedEvent.args![1]
                 break
         }
 
@@ -679,26 +717,26 @@ interface TransactionsViewModel {
 }
 
 interface ProcessedTransactionViewModel {
-    _id?:string
-    _rev?:string 
-    blockNumber?:number
-    transactionIndex?:number
-    transactionFrom?:string
-    tokenTraders?:string[]
-    timestamp?:number
-    tokenIds?:number[]
+    _id?:string | null
+    _rev?:string | null 
+    blockNumber?:number | null
+    transactionIndex?:number | null
+    transactionFrom?:string | null
+    tokenTraders?:string[] | null
+    timestamp?:number | null
+    tokenIds?:number[] | null
     // transactionValue?:TransactionValue
-    previousId?:string
+    previousId?:string | null
 }
 
 interface ProcessedEventViewModel {
-    isMint: boolean
-    isBurn: boolean
+    isMint: boolean | null | undefined
+    isBurn: boolean | null | undefined
     namedArgs: any
-    tokenId: number
-    fromAddress: string
-    toAddress: string
-    event: string
+    tokenId: number | null | undefined
+    fromAddress: string | null | undefined
+    toAddress: string | null | undefined
+    event: string | null | undefined
 }
 
 interface TransactionViewModel {

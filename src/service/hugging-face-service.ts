@@ -1,6 +1,5 @@
 import { HfInference } from "@huggingface/inference";
 import { inject, injectable } from "inversify";
-import { Team } from "../dto/team.js";
 
 @injectable()
 class HuggingFaceService {

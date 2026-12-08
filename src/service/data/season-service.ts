@@ -1,9 +1,9 @@
 import { inject, injectable } from "inversify";
-;
+
 import { SeasonRepository } from "../../repository/season-repository.js";
-import { Season } from "../../dto/season.js";
 import dayjs from "dayjs";
 import { SeasonInfo } from "../enums.js";
+import { Season } from "../../repository/dtos.js";
 
 
 @injectable()
@@ -15,35 +15,35 @@ class SeasonService {
     constructor(
     ) {}
 
-    async getMostRecent(options?: any): Promise<Season> {
-        return this.seasonRepository.getMostRecent(options)
+    getMostRecent(): Season | undefined {
+        return this.seasonRepository.getMostRecent()
     }
-    async getCurrent(options?: any): Promise<Season> {
-        return this.seasonRepository.getCurrent(options)
-    }
-
-    async getMostRecentCompleted(options?: any): Promise<Season> {
-        return this.seasonRepository.getMostRecentCompleted(options)
+    getCurrent(): Season | undefined {
+        return this.seasonRepository.getCurrent()
     }
 
-    async getByDate(date:Date, options?: any): Promise<Season> {
-        return this.seasonRepository.getByDate(date, options)
+    getMostRecentCompleted(): Season | undefined {
+        return this.seasonRepository.getMostRecentCompleted()
     }
 
-    async get(id:string, options?:any): Promise<Season> {
-        return this.seasonRepository.get(id, options)
-    }
-    async getByIds(ids:string[], options?:any): Promise<Season[]> {
-        return this.seasonRepository.getByIds(ids, options)
+    getByDate(date:Date): Season | undefined {
+        return this.seasonRepository.getByDate(date)
     }
 
-    async put(season:Season, options?:any) : Promise<Season> {
-        return this.seasonRepository.put(season, options)
+    get(id:string): Season | undefined {
+        return this.seasonRepository.get(id)
+    }
+    getByIds(ids:string[]): Season[] {
+        return this.seasonRepository.getByIds(ids)
+    }
+
+    put(season:Season) : Season {
+        return this.seasonRepository.put(season)
 
     }
 
-    async list(limit:number, offset:number, options?:any) : Promise<Season[]> {
-        return this.seasonRepository.list(limit, offset, options)
+    list(limit:number, offset:number) : Season[] {
+        return this.seasonRepository.list(limit, offset)
     }
 
     getSeasonInfo(season:Season, currentDate:Date) : SeasonInfo {

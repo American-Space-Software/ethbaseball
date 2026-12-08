@@ -3,15 +3,13 @@ import { inject, injectable } from "inversify"
 import svgToMiniDataURI from 'mini-svg-data-uri'
 
 import Hash from 'ipfs-only-hash'
+import { ethers } from "ethers"
 
-import { Image } from "../../dto/image.js"
 import { ImageRepository } from "../../repository/image-repository.js"
-import { Player } from "../../dto/player.js"
 import { toSvg } from "jdenticon"
 
-import invert, { RGB, RgbArray, HexColor, BlackWhite } from 'invert-color';
-import { City } from "../../dto/city.js"
-import { Team } from "../../dto/team.js"
+import invert from 'invert-color';
+import { City, Team, Player, Image } from "../../repository/dtos.js"
 
 
 
@@ -27,26 +25,107 @@ class ImageService {
   constructor(
   ) { }
 
-  async get(_id: string, options?:any): Promise<Image> {
-    return this.imageRepository.get(_id, options)
+  get(_id: string): Image | undefined {
+    return this.imageRepository.get(_id)
   }
 
-  async put(image: Image, options?:any) {
-    return this.imageRepository.put(image, options)
+  put(image: Image): Image {
+    return this.imageRepository.put(image)
   }
 
-  async newFromSvg(svg: string) {
+  putIfAbsent(image: Image): Image {
 
-    const image: Image = new Image()
+    let existing = this.get(image.cid)
 
-    image.svg = svg
-    image.cid = await Hash.of(image.svg)
+    if (!existing) {
+      existing = this.imageRepository.create({
+        cid: image.cid,
+        svg: image.svg,
+        dataFull: image.dataFull,
+        data60x60: image.data60x60,
+        data100x100: image.data100x100,
+        data1024x1024: image.data1024x1024
+      })
+    }
+
+    return existing
+
+  }
+
+  private encodeVarint(value: number): Uint8Array {
+
+    let bytes: number[] = []
+
+    while (value >= 128) {
+      bytes.push((value % 128) | 128)
+      value = Math.floor(value / 128)
+    }
+
+    bytes.push(value)
+
+    return new Uint8Array(bytes)
+
+  }
+
+  public getSvgCid(svg: string): string {
+
+    const data = new TextEncoder().encode(svg)
+
+    if (data.length == 0 || data.length > 262144) {
+      throw new Error("SVG must fit within a single IPFS block.")
+    }
+
+    // UnixFS File message
+    const unixfs = ethers.concat([
+      new Uint8Array([0x08, 0x02]),
+      new Uint8Array([0x12]),
+      this.encodeVarint(data.length),
+      data,
+      new Uint8Array([0x18]),
+      this.encodeVarint(data.length)
+    ])
+
+    const unixfsBytes = ethers.getBytes(unixfs)
+
+    // DAG-PB node containing the UnixFS message
+    const dag = ethers.concat([
+      new Uint8Array([0x0a]),
+      this.encodeVarint(unixfsBytes.length),
+      unixfsBytes
+    ])
+
+    // SHA-256 multihash
+    const multihash = ethers.concat([
+      new Uint8Array([0x12, 0x20]),
+      ethers.sha256(dag)
+    ])
+
+    // CIDv0
+    return ethers.encodeBase58(multihash)
+
+  }
+
+  newFromSvg(svg: string): Image {
+
+    const cid = this.getSvgCid(svg)
+
+    const image: Image = {
+      _id: cid,
+      svg: svg,
+      cid: cid,
+      dataFull: null,
+      data60x60: null,
+      data100x100: null,
+      data1024x1024: null,
+      dateCreated: null,
+      lastUpdated: null
+    }
 
     return image
 
   }
 
-  async getUrl(image: Image) {
+  getUrl(image: Image): string {
 
     if (!image.svg) return ""
 
@@ -54,19 +133,16 @@ class ImageService {
 
   }
 
-  async getSVGURL(image: Image) {
+  getSVGURL(image: Image): string {
 
     if (!image.svg) return ""
     return this.svgToDataURL(image.svg)
 
   }
 
-  public bufferToBlob(buffer: Uint8Array): Promise<Blob> {
+  public bufferToBlob(buffer: Uint8Array): Blob {
 
-    if (Blob != undefined) {
-      //@ts-ignore
-      return new Blob([buffer], { type: "image/jpg" })
-    }
+    return new Blob([new Uint8Array(buffer)], { type: "image/jpg" })
 
   }
 
@@ -78,9 +154,13 @@ class ImageService {
 
       const fr = new FileReader()
 
-      fr.onload = async function () {
+      fr.onload = function () {
         dataUrl = fr.result
         resolve(dataUrl)
+      }
+
+      fr.onerror = function () {
+        reject(fr.error)
       }
 
       fr.readAsDataURL(blob)
@@ -94,29 +174,23 @@ class ImageService {
     // return "data:image/svg+xml;base64," + Buffer.from(svgStr).toString("base64")
   }
 
-  async getImageContent(image: Image) {
-    return new TextEncoder().encode(image.svg)
+  getImageContent(image: Image): Uint8Array {
+    return new TextEncoder().encode(image.svg ?? "")
   }
 
-  public async generateImage(player: Player) : Promise<Image> {
+  public generateImage(player: Player): Image {
 
-    let image:Image = new Image()
+    let svg = this.getSVG(player._id)
 
-    image.svg = this.getSVG(player._id)
-    image.cid = await Hash.of(image.svg)
-
-    return image
+    return this.newFromSvg(svg)
 
   }
 
-  public async generateGeneratingImage() : Promise<Image> {
+  public generateGeneratingImage(): Image {
 
-    let image:Image = new Image()
+    let svg = this.getSVG('generating')
 
-    image.svg = this.getSVG('generating')
-    image.cid = await Hash.of(image.svg)
-
-    return image
+    return this.newFromSvg(svg)
 
   }
 
@@ -124,26 +198,26 @@ class ImageService {
 
     return toSvg(`${_id}`, 500)
 
-
   }
 
-  async createImageFromContent(data, thumbnail60Data, thumbnail100Data, thumbnail1024Data, options?:any) {
+  async createImageFromContent(data, thumbnail60Data, thumbnail100Data, thumbnail1024Data): Promise<Image> {
 
-      let logo = new Image()
-      logo.dataFull = data
-      logo.data60x60 = thumbnail60Data
-      logo.data100x100 = thumbnail100Data
-      logo.data1024x1024 = thumbnail1024Data
-      logo.cid = await Hash.of(logo.dataFull)
-      logo._id = logo.cid
+    const cid = await Hash.of(data)
 
-      let existing = await this.get(logo._id, options)
+    let logo: Image = {
+      _id: cid,
+      svg: null,
+      dataFull: data,
+      data60x60: thumbnail60Data ?? null,
+      data100x100: thumbnail100Data ?? null,
+      data1024x1024: thumbnail1024Data ?? null,
+      cid: cid,
+      dateCreated: null,
+      lastUpdated: null
+    }
 
-      if (!existing) {
-          existing = await this.put(logo, options)
-      }
+    return this.putIfAbsent(logo)
 
-      return existing
   }
 
 
@@ -176,6 +250,7 @@ class ImageService {
         // Remove the leading 0
         numStr = numStr.replace(/^0/, '')
     }
+
     // Return the formatted string
     return numStr
   }
@@ -208,7 +283,7 @@ class ImageService {
         h = 0,
         s = 0,
         l = 0;
-  
+
     if (delta == 0)
       h = 0;
     else if (cmax == r)
@@ -217,17 +292,17 @@ class ImageService {
       h = (b - r) / delta + 2;
     else
       h = (r - g) / delta + 4;
-  
+
     h = Math.round(h * 60);
-  
+
     if (h < 0)
       h += 360;
-  
+
     l = (cmax + cmin) / 2;
     s = delta == 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
     s = +(s * 100).toFixed(1);
     l = +(l * 100).toFixed(1);
-  
+
     return {
       h: h,
       s: s,
@@ -249,16 +324,16 @@ class ImageService {
 
     const leftLetter = city.name[0].toUpperCase()
     const rightLetter = team.name[0].toUpperCase()
-    
+
     const color1 = team.colors.color1; // Left background
     const color2 = team.colors.color2; // Right background
-  
+
     return `
       <svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
         <!-- Background split vertically -->
         <rect x="0" y="0" width="50" height="100" fill="${color1}" />
         <rect x="50" y="0" width="50" height="100" fill="${color2}" />
-  
+
         <!-- Left letter: white fill, gray stroke -->
         <text x="25" y="70" text-anchor="middle"
               font-family="Arial Black, sans-serif"
@@ -267,7 +342,7 @@ class ImageService {
               stroke="#7a7a7a" stroke-width="1.5">
           ${leftLetter}
         </text>
-  
+
         <!-- Right letter: same style -->
         <text x="75" y="70" text-anchor="middle"
               font-family="Arial Black, sans-serif"
@@ -279,19 +354,19 @@ class ImageService {
       </svg>
     `;
   }
-  
+
   getTeamLogoSVG( team) {
 
     const leftLetter = team.name[0].toUpperCase()
-    
+
     const color1 = team.colors.color1; // Left background
     const color2 = team.colors.color2; // Right background
-  
+
     return `
       <svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
         <!-- Background split vertically -->
         <rect x="0" y="0" width="100" height="100" fill="${color1}" />  
-        
+
         <!-- Left letter: white fill, gray stroke -->
         <text x="50" y="75" text-anchor="middle"
               font-family="Arial Black, sans-serif"
@@ -305,40 +380,40 @@ class ImageService {
     `;
   }
 
-  
-  async createCityTeamLogo(city:City, team:Team, options?:any) {
 
-    let logo = new Image()
+  prepareCityTeamLogo(city:City, team:Team): Image {
 
-    logo.svg = this.getCityTeamLogoSVG(city, team)
-    logo.cid = await Hash.of(logo.svg)
-    logo._id = logo.cid
+    let svg = this.getCityTeamLogoSVG(city, team)
 
-    let existing = await this.get(logo._id, options)
+    return this.newFromSvg(svg)
 
-    if (!existing) {
-        existing = await this.put(logo, options)
-    }
-
-    return existing
   }
 
-  
-  async createTeamLogo(team:Team, options?:any) {
 
-    let logo = new Image()
+  prepareTeamLogo(team:Team): Image {
 
-    logo.svg = this.getTeamLogoSVG(team)
-    logo.cid = await Hash.of(logo.svg)
-    logo._id = logo.cid
+    let svg = this.getTeamLogoSVG(team)
 
-    let existing = await this.get(logo._id, options)
+    return this.newFromSvg(svg)
 
-    if (!existing) {
-        existing = await this.put(logo, options)
-    }
+  }
 
-    return existing
+
+  createCityTeamLogo(city:City, team:Team): Image {
+
+    let logo = this.prepareCityTeamLogo(city, team)
+
+    return this.putIfAbsent(logo)
+
+  }
+
+
+  createTeamLogo(team:Team): Image {
+
+    let logo = this.prepareTeamLogo(team)
+
+    return this.putIfAbsent(logo)
+
   }
 
 
@@ -350,4 +425,3 @@ class ImageService {
 export {
   ImageService
 }
-

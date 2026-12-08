@@ -1,28 +1,20 @@
 import { inject, injectable } from "inversify";
 
-import {  DiamondMintPass, Team, TEAM_COLORS } from "../../dto/team.js";
+import { Team, Player, TeamRecord, Game, League, Season, TeamLeagueSeason, PlayerLeagueSeason, User } from "../../repository/dtos.js";
+import { TEAM_COLORS } from "../../repository/team-repository.js";
+
 import { TeamRepository } from "../../repository/team-repository.js";
 
-import { Player } from "../../dto/player.js";
 import {   PlayerService } from "./player-service.js";
-import { City } from "../../dto/city.js";
 import {  ContractType, DEFAULT_ROSTER_CONSTRAINTS, DevelopmentStrategy, FinanceSeason, GLICKO_SETTINGS, Lineup, OverallRecord, PlayerRowViewModel, Rating, SeasonInfo, TEAMS_PER_TIER, TeamViewModel } from "../enums.js";
-import {  TeamRecord } from "../../repository/node/team-repository-impl.js";
 import { GameRepository } from "../../repository/game-repository.js";
-import { Game } from "../../dto/game.js";
 import dayjs from "dayjs";
-import { Stadium } from "../../dto/stadium.js";
-import { League } from "../../dto/league.js";
 import { FinanceService } from "../finance-service.js";
-import { Season } from "../../dto/season.js";
 import {  ethers, Wallet } from "ethers";
-import { TeamLeagueSeason } from "../../dto/team-league-season.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
-import { PlayerLeagueSeason } from "../../dto/player-league-season.js";
 import { PlayerLeagueSeasonService } from "./player-league-season-service.js";
 import { OffchainEventService } from "./offchain-event-service.js";
 import { GameService, GameSummaryViewModel } from "./game-service.js";
-import { User } from "../../dto/user.js";
 import { v4 as uuidv4 } from 'uuid';
 import { ImageService } from "./image-service.js";
 import { LineupService } from "../lineup-service.js";
@@ -44,9 +36,6 @@ class TeamService {
     @inject("GameRepository")
     private gameRepository: GameRepository
 
-    @inject("sequelize")
-    private sequelize:Function
-n
 
     constructor(
         private playerService: PlayerService,
@@ -63,90 +52,87 @@ n
     ) { }
 
 
-    async get(_id: string, options?: any): Promise<Team> {
-        return this.teamRepository.get(_id, options)
+    get(_id: string) : Team | undefined {
+        return this.teamRepository.get(_id)
     }
 
-    async getByIds(_ids: string[], options?: any): Promise<Team[]> {
-        return this.teamRepository.getByIds(_ids, options)
+    getByIds(_ids: string[]) : Team[] {
+        return this.teamRepository.getByIds(_ids)
     }
 
-    async getWithCityAndStadium(_id: string, options?: any): Promise<Team> {
-        return this.teamRepository.getWithCityAndStadium(_id, options)
+    getWithCityAndStadium(_id: string) : Team | undefined {
+        return this.teamRepository.getWithCityAndStadium(_id)
     }
 
-    async put(team: Team, options?: any) {
-        return this.teamRepository.put(team, options)
+    put(team: Team) {
+        return this.teamRepository.put(team)
     }
 
-    async getByUser(user: User, options?: any): Promise<Team[]> {
-        return this.teamRepository.getByUser(user, options)
+    getByUser(user: User) : Team[] {
+        return this.teamRepository.getByUser(user)
     }
 
-    async getRatings(options?: any) {
-        return this.teamRepository.getRatings(options)
+    getRatings() {
+        return this.teamRepository.getRatings()
     }
 
-    async getUpdatedSince(lastUpdated: Date, options?: any): Promise<Team[]> {
-        return this.teamRepository.getUpdatedSince(lastUpdated, options)
+    getUpdatedSince(lastUpdated: Date) : Team[] {
+        return this.teamRepository.getUpdatedSince(lastUpdated)
     }
 
-    async getOverallRecordsBySeason(season: Season, options?: any): Promise<TeamRecord[]> {
-        return this.teamRepository.getOverallRecordsBySeason(season, options)
+    getOverallRecordsBySeason(season: Season) : TeamRecord[] {
+        return this.teamRepository.getOverallRecordsBySeason(season)
     }
 
 
-    async getOverallRecordBySeason(team:Team, season:Season, options?:any): Promise<TeamRecord> {
-        return this.teamRepository.getOverallRecordBySeason(team, season, options)
+    getOverallRecordBySeason(team:Team, season:Season) : TeamRecord | undefined {
+        return this.teamRepository.getOverallRecordBySeason(team, season)
     }
 
-    async listByLeagueAndSeason(league: League, season: Season, options?: any) {
-        return this.teamRepository.listByLeagueAndSeason(league, season, options)
+    listByLeagueAndSeason(league: League, season: Season) {
+        return this.teamRepository.listByLeagueAndSeason(league, season)
     }
 
-    async listBySeason(season: Season, options?: any): Promise<Team[]> {
-        return this.teamRepository.listBySeason(season, options)
+    listBySeason(season: Season) : Team[] {
+        return this.teamRepository.listBySeason(season)
     }
 
-    async list(limit: number, offset: number, options?: any) {
-        return this.teamRepository.list(limit, offset, options)
+    list(limit: number, offset: number) {
+        return this.teamRepository.list(limit, offset)
     }
 
-    async count(options?: any): Promise<number> {
-        return this.teamRepository.count(options)
+    count() : number {
+        return this.teamRepository.count()
     }
 
-    async countByLeague(league: League, options?: any): Promise<number> {
-        return this.teamRepository.countByLeague(league, options)
+    countByLeague(league: League) : number {
+        return this.teamRepository.countByLeague(league)
     }
 
-    async getClosetRatedBot(rating:number, options?:any): Promise<Team> {
-        return this.teamRepository.getClosetRatedBot(rating, options)
+    getClosetRatedBot(rating:number) : Team | undefined {
+        return this.teamRepository.getClosetRatedBot(rating)
     }
 
-    async addToLeagueSeason(team: Team, league: League, season: Season, options?: any) {
-        return this.teamRepository.addToLeagueSeason(team, league, season, options)
+
+    getTeamIdsBySeason(season:Season) : string[] {
+        return this.teamRepository.getTeamIdsBySeason(season)
     }
 
-    async getTeamIdsBySeason(season:Season, options?:any) : Promise<string[]> {
-        return this.teamRepository.getTeamIdsBySeason(season, options)
+    getTeamIdsByGameDate(date:Date) : string[] {
+        return this.teamRepository.getTeamIdsByGameDate(date)
     }
 
-    async getTeamIdsByGameDate(date:Date, options?:any) : Promise<string[]> {
-        return this.teamRepository.getTeamIdsByGameDate(date, options)
+    getRatingsForIds(teamIds:string[]) {
+        return this.teamRepository.getRatingsForIds(teamIds)
     }
 
-    async getRatingsForIds(teamIds:string[], options?:any) {
-        return this.teamRepository.getRatingsForIds(teamIds, options)
-    }
+    getSeasonHistory(team: Team) : SeasonHistory[] {
 
-    async getSeasonHistory(team: Team, options?: any): Promise<SeasonHistory[]> {
-
-        let tlss: TeamLeagueSeason[] = await this.teamLeagueSeasonService.getByTeam(team, options)
+        let tlss: TeamLeagueSeason[] = this.teamLeagueSeasonService.getByTeam(team)
 
         return tlss.map(tls => {
 
-            let t: TeamLeagueSeason = tls.get({ plain: true })
+            let t: TeamLeagueSeason = tls
 
             return {
                 overallRecord: t.overallRecord,
@@ -159,26 +145,26 @@ n
         })
     }
 
-    async getTeamViewModel(team: Team, season: Season, seasonInfo:SeasonInfo, userOwner:User, options?: any): Promise<TeamViewModel> {
+    getTeamViewModel(team: Team, season: Season, seasonInfo:SeasonInfo, userOwner:User) : TeamViewModel {
 
-        let tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
-        let plss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+        let tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, season)
+        let plss: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
 
-        let t = tls.get({ plain: true })
+        let t = tls
 
-        let diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id, options)
+        let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
         let nextStarter:RotationPitcher = this.getStartingPitcherFromPLS(tls.lineups[0].rotation, plss)
 
-        let isQueued = await this.teamQueueService.isTeamQueued(team, options)
+        let isQueued = this.teamQueueService.isTeamQueued(team)
 
-        let games:Game[] = await this.gameService.getRecentByTeam(team, Object.assign({ limit: 5 }, options) )
+        let games:Game[] = this.gameService.getRecentByTeam(team, Object.assign({ limit: 5 }) )
 
         let minimumPlayerSalary = this.playerService.getFreeAgentSalary(1, 50, 365)
 
-        let events = await this.offchainEventService.getByTeamId(team._id, Object.assign({ limit: 5, offset: 0 }, options) )
-        let eventsViewModel = await this.offchainEventService.getOffChainEventViewModels(events, season, options)
+        let events = this.offchainEventService.getByTeamId(team._id, Object.assign({ limit: 5, offset: 0 }) )
+        let eventsViewModel = this.offchainEventService.getOffChainEventViewModels(events, season)
         
-        let plainPLSS = plss.map(p => p.get({ plain: true }))
+        let plainPLSS = plss
 
         let minimumGames = this.teamLeagueSeasonService.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
 
@@ -249,8 +235,8 @@ n
             zodiacSign: player.zodiacSign,
             throws: player.throws,
             hits: player.hits,
-            lastGamePlayed: player.lastGamePlayed,
-            lastGamePitched: player.lastGamePitched,
+            lastGamePlayed: player.lastGamePlayed ? new Date(player.lastGamePlayed) : undefined,
+            lastGamePitched: player.lastGamePitched ? new Date(player.lastGamePitched) : undefined,
 
             overallRating: player.overallRating,
             pitchRatings: pls.pitchRatings,
@@ -270,11 +256,11 @@ n
 
     }
 
-    async getBasicTeamViewModel(team: Team, season:Season, options?:any){
+    getBasicTeamViewModel(team: Team, season:Season) {
 
-        let tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
+        let tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
         return {
             _id: team._id,
@@ -293,19 +279,19 @@ n
 
     }
 
-    async getTeamGameLogViewModels(team: Team, start: Date, end: Date, options?: any): Promise<GameSummaryViewModel[]> {
+    getTeamGameLogViewModels(team: Team, start: Date, end: Date) : GameSummaryViewModel[] {
 
-        let gameIds = await this.gameRepository.getIdsByTeamAndPeriod(team, start, end, options)
+        let gameIds = this.gameRepository.getIdsByTeamAndPeriod(team, start, end)
 
         if (gameIds.length == 0) return []
 
-        return this.getTeamGameViewModelsById(gameIds, options)
+        return this.getTeamGameViewModelsById(gameIds)
 
     }
 
-    private async getTeamGameViewModelsById(gameIds, options?: any) {
+    private getTeamGameViewModelsById(gameIds) {
 
-        let games: Game[] = await this.gameRepository.getByIds(gameIds, options)
+        let games: Game[] = this.gameRepository.getByIds(gameIds)
 
         //Sort so it matches ids order
         games.sort(function (a, b) {
@@ -417,17 +403,17 @@ n
 
     }
 
-    async getStandingsViewModel(currentDate:Date, seasons: Season[], leagues:League[], league: League, season: Season, options?: any) {
+    getStandingsViewModel(currentDate:Date, seasons: Season[], leagues:League[], league: League, season: Season) {
 
         let leagueVm 
 
-        let qualifiyingTeams: TeamLeagueSeason[] = await this.teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(league, season, currentDate, options)
-        let nonQualifyingTeams:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listNonQualifyingTeamsByLeagueAndSeason(league, season, currentDate,  { limit: 25, offset: 0 })
+        let qualifiyingTeams: TeamLeagueSeason[] = this.teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(league, season, currentDate)
+        let nonQualifyingTeams:TeamLeagueSeason[] = this.teamLeagueSeasonService.listNonQualifyingTeamsByLeagueAndSeason(league, season, currentDate,  { limit: 25, offset: 0 })
 
         let teamIds = [].concat(qualifiyingTeams.map( t => t.teamId)).concat(nonQualifyingTeams.map( t => t.teamId))
 
 
-        let allTeams:Team[] = await this.getByIds(teamIds, options)
+        let allTeams:Team[] = this.getByIds(teamIds)
 
         let viewModels = qualifiyingTeams.map((tls, index) => {
             let team = allTeams.find( t => t._id == tls.teamId)
@@ -446,7 +432,7 @@ n
         }
 
 
-        let seasonInfo:SeasonInfo = await this.seasonService.getSeasonInfo(season, currentDate)
+        let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
         let minimumCompletedGamesForStandings = this.teamLeagueSeasonService.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
 
         return {
@@ -471,16 +457,15 @@ n
 
     }
 
-    async listBasicViewModels(leagues: League[], season: Season, options?: any) {
+    listBasicViewModels(leagues: League[], season: Season) {
 
         let leagueVms = []
 
         for (let league of leagues) {
 
-            let teams: TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season, options)
+            let teams: TeamLeagueSeason[] = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
 
             let teamViewModels = teams.map((t, index) => {
-                t = t.get({ plain: true })
 
                 return {
                     _id: t.team._id,
@@ -801,7 +786,7 @@ n
 
         const getPlayer = (pls?: PlayerLeagueSeason) => {
             if (!pls) return undefined
-            return (pls as any).player ?? pls.get({ plain: true }).player
+            return pls.player
         }
 
         let selected: RotationPitcher | undefined
@@ -820,7 +805,7 @@ n
                 continue
             }
 
-            if (player.isNextStarter === true) {
+            if ("isNextStarter" in player && player.isNextStarter === true) {
                 return JSON.parse(JSON.stringify(pitcher))
             }
 
@@ -843,7 +828,7 @@ n
 
     getNextStartDate(team: Team): Date {
 
-        let mostRecentStartDate: Date = team.lastGamePlayed
+        let mostRecentStartDate = team.lastGamePlayed
 
         let nextStartDate
 
@@ -885,7 +870,6 @@ n
 
     optimizeLineup(team:Team, tls:TeamLeagueSeason, plss:PlayerLeagueSeason[], date:Date) {
 
-        let originalLineup = JSON.parse(JSON.stringify(tls.lineups[0]))
         
         let hitters = plss.filter( p => p.player.primaryPosition != Position.PITCHER)
         let pitchers = plss.filter( p => p.player.primaryPosition == Position.PITCHER)
@@ -919,42 +903,37 @@ n
         let startingPitcher: RotationPitcher = this.getStartingPitcherFromPLS(tls.lineups[0].rotation, plss)
         this.validateLineup(team, tls.lineups[0], plss, startingPitcher)
 
-        if (originalLineup != tls.lineups[0]) {
-            tls.changed("lineups", true)
-        }
 
     }
 
-    async createForUser(user:User, league:League, season:Season, options?:any) : Promise<{team:Team, tls:TeamLeagueSeason}> {
+    createForUser(user:User, league:League, season:Season) : {team:Team, tls:TeamLeagueSeason} {
 
         let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason()
 
-        let team:Team = new Team()
-        team._id = uuidv4()
-        team.name = user.discordProfile.global_name
-        team.userId = user._id
-
         const colors = TEAM_COLORS[Math.floor(Math.random() * TEAM_COLORS.length)]
 
-        team.colors = {
-            color1: colors.color1,
-            color2: colors.color2
-        }
-
-        team.seasonRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-        team.longTermRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-        team.developmentStrategy = { budgetPercent: 50 }
-
-        await this.teamRepository.put(team, options)
+        let team = this.teamRepository.create({
+            _id: uuidv4(),
+            name: user.discordProfile.global_name,
+            abbrev: null,
+            mintKey: null,
+            userId: user._id,
+            colors: {
+                color1: colors.color1,
+                color2: colors.color2
+            },
+            seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+            longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+            developmentStrategy: { budgetPercent: 50 },
+            lastGamePlayed: null
+        })
 
         let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(team, league, season, undefined, undefined, financeSeason)
 
-        let logo = await this.imageService.createTeamLogo(team, options)
+        let logo = this.imageService.createTeamLogo(team)
         tls.logoId = logo._id
 
-        await this.imageService.put(logo, options)
-
-        await this.teamLeagueSeasonService.put(tls, options)
+        tls = this.teamLeagueSeasonService.put(tls)
 
         return {
             team: team,
@@ -964,12 +943,11 @@ n
     }
 
 
-    async updateSeasonRecord(team:Team, season:Season, tls:TeamLeagueSeason, options?:any) : Promise<OverallRecord> {
+    updateSeasonRecord(team:Team, season:Season, tls:TeamLeagueSeason) : OverallRecord {
 
-        let result = await this.getOverallRecordBySeason(team, season, options)
+        let result = this.getOverallRecordBySeason(team, season)
 
         tls.overallRecord = JSON.parse(JSON.stringify(result.overallRecord))
-        tls.changed("overallRecord", true)
 
         return tls.overallRecord
 
@@ -988,58 +966,61 @@ n
     }
 
 
-    async transferPlayerToTeam(player:Player, fromTeam:Team, toTeam:Team, season:Season, offChainEventTransactionId:string, options?:any): Promise<void> {
+    transferPlayerToTeam(player:Player, fromTeam:Team, toTeam:Team, season:Season, offChainEventTransactionId:string) : void {
 
         let nowDate = new Date(new Date().toUTCString())
 
-        let pls:PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let pls:PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (pls.teamId != fromTeam._id) {
             throw new Error("Player is not currently on this team.")
         }
 
-        let toTls:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(toTeam, season, options)
+        let toTls:TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(toTeam, season)
 
-        pls.endDate = nowDate
+        pls.endDate = nowDate.toISOString()
 
-        await this.playerLeagueSeasonService.put(pls, options)
+        this.playerLeagueSeasonService.put(pls)
 
-        let nextPLS = new PlayerLeagueSeason()
-
-        nextPLS.playerId = pls.playerId
-        nextPLS.seasonId = season._id
-        nextPLS.leagueId = toTls.leagueId
-        nextPLS.teamId = toTls.teamId
-        nextPLS.seasonIndex = pls.seasonIndex + 1
-        nextPLS.primaryPosition = pls.primaryPosition
-        nextPLS.overallRating = pls.overallRating
-        nextPLS.hittingRatings = pls.hittingRatings
-        nextPLS.pitchRatings = pls.pitchRatings
-        nextPLS.potentialOverallRating = pls.potentialOverallRating
-        nextPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextPLS.startDate = nowDate
-        nextPLS.endDate = season.endDate
-        nextPLS.age = player.age
-
-        nextPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
+        let nextPLS: PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: season._id,
+            leagueId: toTls.leagueId,
+            teamId: toTls.teamId,
+            userId: null,
+            seasonIndex: pls.seasonIndex + 1,
+            primaryPosition: pls.primaryPosition,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            percentileRatings: null,
+            startDate: nowDate.toISOString(),
+            endDate: season.endDate,
+            age: player.age,
+            dateCreated: null,
+            lastUpdated: null,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            }
         }
 
-        await this.playerLeagueSeasonService.put(nextPLS, options)
+        this.playerLeagueSeasonService.put(nextPLS)
 
-        await this.offchainEventService.createPlayerTransferEvent(
+        this.offchainEventService.createPlayerTransferEvent(
             fromTeam._id,
             toTeam._id,
             player._id,
-            offChainEventTransactionId,
-            options
+            offChainEventTransactionId
         )
 
-        await this.playerService.put(player, options)
+        this.playerService.put(player)
 
     }
 
@@ -1051,8 +1032,8 @@ n
 interface SeasonHistory {
     rating: Rating
     leagueRank: number
-    startDate: Date
-    endDate: Date
+    startDate: string
+    endDate: string
     overallRecord?: {
         wins: number
         losses: number
@@ -1065,7 +1046,7 @@ interface TeamGame {
     isComplete: boolean
     currentInning: number
     isTopInning: boolean
-    startDate: Date
+    startDate: string
     winningPitcher?: {
         _id: string
         name: string

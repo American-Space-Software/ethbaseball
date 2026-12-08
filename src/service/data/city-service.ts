@@ -1,35 +1,29 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable } from "inversify"
 
-
-import { CityRepository } from "../../repository/city-repository.js";
-import { City } from "../../dto/city.js";
+import { CityRepository } from "../../repository/city-repository.js"
+import { City } from "../../repository/dtos.js"
 
 
 @injectable()
 class CityService {
 
-    @inject("CityRepository")
-    private cityRepository:CityRepository
+    public constructor(@inject("CityRepository") private readonly cityRepository: CityRepository) {}
 
-    constructor(
-    ) {}
-
-    async get(_id:string, options?:any) : Promise<City> {
-        return this.cityRepository.get(_id, options)
+    public get(_id: string): City | undefined {
+        return this.cityRepository.get(_id)
     }
 
-    async getByIds(ids:string[], options?:any) : Promise<City[]> {
-        return this.cityRepository.getByIds(ids, options)
+    public getByIds(ids: string[]): City[] {
+        return this.cityRepository.getByIds(ids)
     }
 
-    async put(city:City, options?:any) {
-        return this.cityRepository.put(city, options)
+    public put(city: City): City {
+        return this.cityRepository.put(city)
     }
 
-    async list(limit:number, offset:number, options?:any) : Promise<City[]> {
-        return this.cityRepository.list(limit, offset, options)
+    public list(limit: number = -1, offset: number = 0): City[] {
+        return this.cityRepository.list(limit, offset)
     }
-
 
 }
 

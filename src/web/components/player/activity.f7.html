@@ -3,7 +3,7 @@
     <div class="block">
 
         ${model?.transactions?.length > 0 ? $h`
-                    
+
             <div class="stat-table-wrapper">
                 <table class="stat-table game-transactions">
                     <thead>
@@ -19,23 +19,23 @@
                         <td class="label-cell">
 
                             ${t.events.map( e => $h`
-                    
+
                             ${e.signing ? $h`
                                 <a href="${universeWebService.startDateLink(`/t/${e.team.tokenId}`)}">${getTeam(e.team._id).cityName} ${getTeam(e.team._id).name}</a> signed <a href="${universeWebService.startDateLink(`/p/${e.signing.playerId}`)}">${getPlayer(e.signing.playerId).name}</a> to a 
                                 ${e.signing.contract.isRookie ? $h` rookie contract.` : $h` ${e.signing.contract.years.length}-year contract @ ${universeWebService.displayDiamonds(e.signing.contract.years[0].salary)}.`}
-                                
+
                             ` : $h` `}
-                    
+
                             ${e.dropping ? $h`
                                 <a href="${universeWebService.startDateLink(`/t/${e.team.tokenId}`)}">${getTeam(e.team._id).cityName} ${getTeam(e.team._id).name}</a> released <a href="${universeWebService.startDateLink(`/p/${e.dropping.playerId}`)}">${getPlayer(e.dropping.playerId).name}</a>.
                             ` : $h` `}
-                    
+
                             `)}
 
                         </td>
                         </tr>
 
-            
+
                     `)}
 
                     </tbody>
@@ -62,7 +62,7 @@
                 <a data-reload-current="true" data-force="true" data-browser-history="true" href="/players/activity/?page=${nextPage}&startDate=${universeWebService.getStartDate()}&rank=${universeWebService.getRank()}" class="button button-fill">Next</a>
                 ` : $h` `}
             </div>
-      
+
         </div>
 
 
@@ -95,7 +95,6 @@
     import { TeamWebService } from "../../service/team-web-service.ts"
     import { Position } from 'baseball-sim-engine';
 
-    import { TeamComponentService } from "../../service/team-component-service.ts"
     import { GameTransactionWebService } from "../../service/game-transaction-web-service.ts"
 
     export default (props, { $on, $, $f7, $onMounted, $update }) => {

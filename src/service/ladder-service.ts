@@ -1,54 +1,51 @@
+import { Team, TeamRating, Game, League, Season, TeamLeagueSeason, PlayerLeagueSeason, Player, Universe, GameHitResult, GamePitchResult, TeamQueueMatchup } from "../repository/dtos.js"
 import { inject, injectable } from "inversify"
+import { SchemaService } from "./data/schema-service.js"
 
 import { PlayerService } from "./data/player-service.js"
 
 import { GameService } from "./data/game-service.js"
-import { Team } from "../dto/team.js"
+
 import {  MINIMUM_PLAYER_POOL, Rating, ContractType, TeamSeasonId, DIAMONDS_PER_DAY, RewardPerTeam, OffChainEventSource, PLAYER_LEAGUE_AVERAGE_RATING, GLICKO_SETTINGS, PLAYER_RETIREMENT_AGE, FinanceSeason, WIN_EXPECTANCY_CHART, DEFAULT_PLAYER_STARTING_AGE, Lineup, DEFAULT_MAX_PITCH_COUNT, NotificationEntityType, NotificationEventType, NotificationChannel, NotificationStatus } from "./enums.js"
-import { Game, GamePlayer as GP } from "../dto/game.js"
+
 import { TeamService } from "./data/team-service.js"
 
 import dayjs from "dayjs"
 
 import glicko2 from "glicko2"
-import { TeamRating } from "../repository/node/team-repository-impl.js"
 import { LeagueService } from "./data/league-service.js"
-import { League } from "../dto/league.js"
+
 import { SeasonService } from "./data/season-service.js"
-import { Season } from "../dto/season.js"
+
 import { FinanceService } from "./finance-service.js"
-import { TeamLeagueSeason } from "../dto/team-league-season.js"
+
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js"
 import { PlayerLeagueSeasonService } from "./data/player-league-season-service.js"
-import { PlayerLeagueSeason } from "../dto/player-league-season.js"
+
 import { v4 as uuidv4 } from 'uuid';
-import { Player } from "../dto/player.js"
+
 import { SeedService } from "./data/seed-service.js"
-import { Universe } from "../dto/universe.js"
 import { UniverseRepository } from "../repository/universe-repository.js"
 import { StatService } from "./stat-service.js"
 import { faker } from '@faker-js/faker'
 import { OffchainEventService } from "./data/offchain-event-service.js"
-import { GameHitResult } from "../dto/game-hit-result.js"
-import { GamePitchResult } from "../dto/game-pitch-result.js"
 import { GameHitResultRepository } from "../repository/game-hit-result-repository.js"
 import { GamePitchResultRepository } from "../repository/game-pitch-result-repository.js"
 import { ethers } from "ethers"
 import { TeamQueueService } from "./data/team-queue-service.js"
-import { TeamQueueMatchup } from "../dto/team-queue.js"
+
 import { GamePlayer, HitResultCount, PitchResultCount, Position, Rolls, RotationPitcher, Player as SimPlayer, Lineup as SimLineup, PitchingRoleType }  from 'baseball-sim-engine';
 import { SimSharedService, WPAReward } from "./shared/sim-shared-service.js"
 import { PlayerSharedService } from "./shared/player-shared-service.js"
 import { NotificationService } from "./data/notification-service.js"
-import { Notification } from "../dto/notification.js"
 import { NotificationRepository } from "../repository/notification-repository.js"
 
 
 @injectable()
 class LadderService {
 
-    @inject("sequelize")
-    private sequelize:Function
+    @inject(SchemaService)
+    private schemaService:SchemaService
 
     @inject("UniverseRepository")
     private universeRepository: UniverseRepository
@@ -80,47 +77,46 @@ class LadderService {
     ) {}
 
 
-    async runGameRunner(universeId:string) : Promise<{ allGameIds: string[], startedGameIds: string[]}> {
-
-        let s = await this.sequelize()
+    runGameRunner(universeId:string) : { allGameIds: string[], startedGameIds: string[]} {
 
         let allGameIds:string[] = []
         let startedGameIds:string[] = []
 
-        await s.transaction(async (t1) => {
+        this.schemaService.transaction(() => {
 
-            let options = { transaction: t1 }
-            let rng = await this.seedService.getRNG()
+            let rng = this.seedService.getRNG()
 
-            let universe:Universe = await this.universeRepository.get(universeId, options)
+            let universe:Universe = this.universeRepository.get(universeId)
 
-            if (!this.isDateBeforeOrEqualToToday(universe.currentDate)) return
+            if (!universe?.currentDate) return
 
-            let leagues:League[] = await this.leagueService.listByRankAsc(options)
-            let season:Season = await this.seasonService.getByDate(universe.currentDate, options)
+            if (!this.isDateBeforeOrEqualToToday(new Date(universe.currentDate))) return
+
+            let leagues:League[] = this.leagueService.listByRankAsc()
+            let season:Season = this.seasonService.getByDate(new Date(universe.currentDate))
 
             if (!season) {
                 
-                let mostRecentSeason:Season = await this.seasonService.getMostRecent(options)
+                let mostRecentSeason:Season = this.seasonService.getMostRecent()
 
                 if (mostRecentSeason.isComplete) {
                     throw new Error("Season is complete but no new season has been created. Something went wrong.")
                 }
 
                 console.time(`Finishing season...`)
-                await this.finishSeason(mostRecentSeason, leagues, options)
+                this.finishSeason(mostRecentSeason, leagues)
                 console.timeEnd(`Finishing season...`)
 
                 // startDay() / finishSeason() may move us into a new season
-                season = await this.seasonService.getByDate(universe.currentDate, options)
+                season = this.seasonService.getByDate(new Date(universe.currentDate))
 
             }
 
 
-            const shouldStartDay = await this.shouldStartDay(universe)
+            const shouldStartDay = this.shouldStartDay(universe)
 
             if (shouldStartDay) {
-                await this.startDay(universe, options)
+                this.startDay(universe)
             }
 
             let logDate = dayjs(universe.currentDate).format("YYYY/MM/DD")
@@ -128,11 +124,11 @@ class LadderService {
 
             //Start games
             for (let league of leagues) {
-                startedGameIds.push(...await this.startGames(universe.currentDate, league, season, rng, options))
+                startedGameIds.push(...this.startGames(new Date(universe.currentDate), league, season, rng))
             }
             
             // Play games
-            allGameIds.push(...await this.processGames(leagues, universe.currentDate, false, rng, options))
+            allGameIds.push(...this.processGames(leagues, new Date(universe.currentDate), false, rng))
 
             console.timeEnd(`Running game runner (${logDate})...`)
 
@@ -145,12 +141,10 @@ class LadderService {
 
     }
 
-    private async startDay(universe: Universe, options?: any) {
+    private startDay(universe: Universe) {
 
-        universe.currentDate.setUTCDate(universe.currentDate.getUTCDate() + 1)        
-        universe.changed('currentDate', true)
-
-        await this.universeRepository.put(universe, options)
+        universe.currentDate = dayjs.utc(universe.currentDate).add(1, "day").toISOString()        
+        this.universeRepository.put(universe)
 
         const newDay = dayjs(universe.currentDate).format("YYYY-MM-DD")
         console.log(`Started day ${newDay} `)
@@ -158,7 +152,7 @@ class LadderService {
 
     }
 
-    private async shouldStartDay(universe: Universe): Promise<boolean> {
+    private shouldStartDay(universe: Universe): boolean {
 
         const nowEt = dayjs().tz("America/New_York")
         const todayEt = nowEt.startOf("day")
@@ -174,7 +168,7 @@ class LadderService {
 
     }
 
-    private async distributeRewards(rewardsPerTeam:RewardPerTeam[], rewardTeams:Team[], rewardTlss:TeamLeagueSeason[], season:Season, source:OffChainEventSource, offChainEventTransactionId:string, options?:any) {
+    private distributeRewards(rewardsPerTeam:RewardPerTeam[], rewardTeams:Team[], rewardTlss:TeamLeagueSeason[], season:Season, source:OffChainEventSource, offChainEventTransactionId:string) {
         
         //Distribute rewards and save.
         for (let team of rewardTeams) {
@@ -186,7 +180,7 @@ class LadderService {
                 let tls = rewardTlss.find( t => t.teamId == team._id)
                 let rewardTotal = ethers.parseUnits(reward.amount.toString(), 'ether')
 
-                await this.distributeReward(team, tls, season, rewardTotal, source, offChainEventTransactionId, options )
+                this.distributeReward(team, tls, season, rewardTotal, source, offChainEventTransactionId )
             
             }
 
@@ -194,18 +188,16 @@ class LadderService {
 
     }
 
-    private async distributeReward(team:Team, tls:TeamLeagueSeason, season:Season, rewardAmount:bigint, source:OffChainEventSource, offChainEventTransactionId:string, options?:any) {
+    private distributeReward(team:Team, tls:TeamLeagueSeason, season:Season, rewardAmount:bigint, source:OffChainEventSource, offChainEventTransactionId:string) {
 
-        await this.offchainEventService.createTeamMintEvent(team._id, rewardAmount.toString(), source, offChainEventTransactionId, options )
+        this.offchainEventService.createTeamMintEvent(team._id, rewardAmount.toString(), source, offChainEventTransactionId )
 
         //Calculate my season rewards
-        let seasonRewards = await this.offchainEventService.getRewardsForTeamSeason(ContractType.DIAMONDS, team, season, options)
-        let diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id, options)
+        let seasonRewards = this.offchainEventService.getRewardsForTeamSeason(ContractType.DIAMONDS, team, season)
+        let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
 
         tls.financeSeason.revenue.seasonToDate.total = BigInt(seasonRewards).toString()
         tls.financeSeason.diamondBalance = BigInt(diamondBalance).toString()
-
-        tls.changed("financeSeason", true)
 
     }
 
@@ -229,23 +221,23 @@ class LadderService {
         return compareUTC <= todayUTC
     }
 
-    async processGames(leagues:League[], date:Date, completeGames:boolean, rng, options?:any) : Promise<string[]> {
+    processGames(leagues:League[], date:Date, completeGames:boolean, rng) : string[] {
 
         let allGameIds:string[] = []
 
         for (let league of leagues) {
             
-            let gameIds:string[] = await this.gameService.getUnfinishedByLeagueIds(league, options)
+            let gameIds:string[] = this.gameService.getUnfinishedByLeagueIds(league)
             if (gameIds.length == 0) continue            
 
             allGameIds.push(...gameIds)
 
             console.time(`Processing ${dayjs(date).format("YYYY/MM/DD")} and league #${league.rank} (${gameIds.length} games)`)
             
-            let inProgressGames:Game[] = await this.gameService.getByIds(gameIds, options)
+            let inProgressGames:Game[] = this.gameService.getByIds(gameIds)
 
             for (let game of inProgressGames) {
-                await this.processGame(game, rng, completeGames, options)
+                this.processGame(game, rng, completeGames)
             }
 
             console.timeEnd(`Processing ${dayjs(date).format("YYYY/MM/DD")} and league #${league.rank} (${gameIds.length} games)`)
@@ -256,40 +248,40 @@ class LadderService {
 
     }
 
-    async processGame(game:Game, rng, completeGame:boolean, options?:any) {
+    processGame(game:Game, rng, completeGame:boolean) {
 
         this.gameService.incrementGame(game, completeGame, rng)
 
         if (game.isComplete == true && game.isFinished == false) {
-            await this.finishGame(game, options)
+            this.finishGame(game)
         }
 
-        await this.gameService.put(game, options)
+        this.gameService.put(game)
         
     }
 
-    private async startGames(currentDate:Date, league:League, season:Season, rng, options?: any ) : Promise<string[]> {
+    private startGames(currentDate:Date, league:League, season:Season, rng) : string[] {
 
         let gameIds:string[] = []
 
-        let pairs:TeamQueueMatchup[] =  await this.teamQueueService.processQueuePairs(league, options)
+        let pairs:TeamQueueMatchup[] =  this.teamQueueService.processQueuePairs(league)
 
         for (let pair of pairs) {
 
             //Get team1 deets
-            let team1 = await this.teamService.get(pair.team1.teamId, options)
-            let team1Bundle = await this.getTeamBundle(team1, season, options)
+            let team1 = this.teamService.get(pair.team1.teamId)
+            let team1Bundle = this.getTeamBundle(team1, season)
             
             //Get team2
-            let team2 = await this.teamService.get(pair.team2.teamId, options)
-            let team2Bundle = await this.getTeamBundle(team2, season, options)
+            let team2 = this.teamService.get(pair.team2.teamId)
+            let team2Bundle = this.getTeamBundle(team2, season)
 
             const [home, away] = Rolls.getRoll(rng, 0, 1) === 0 ? [team1Bundle, team2Bundle] : [team2Bundle, team1Bundle]
 
 
             //Clear teams from queue
-            await this.teamQueueService.dequeueTeam(team1, options)
-            await this.teamQueueService.dequeueTeam(team2, options)
+            this.teamQueueService.dequeueTeam(team1)
+            this.teamQueueService.dequeueTeam(team2)
 
 
             //Calculate and distribute rewards
@@ -302,7 +294,7 @@ class LadderService {
             const team2RewardAmount = pair.rewardAsCloseMatchup  ? baseReward : this.teamService.calculateProjectedReward(baseReward, team2GapDown)
 
             //Create game
-            let game:Game = await this.createGame(home, away, league, season, currentDate, options)
+            let game:Game = this.createGame(home, away, league, season, currentDate)
 
             //Set finances for each team so we can access it when the game finishes.
             if (game.away._id == team1._id) {
@@ -313,25 +305,24 @@ class LadderService {
                 game.away.finances.totalRevenue = team2RewardAmount.toString()
             }
 
-            game.changed('home', true)
-            game.changed('away', true)
-
-            await this.gameService.put(game, options)
+            this.gameService.put(game)
 
 
-            let notification = Object.assign(new Notification(), {
+            this.notificationsRepository.create({
                 entityType: NotificationEntityType.GAME,
                 entityId: game._id,
                 eventType: NotificationEventType.GAME_STARTED,
                 channel: NotificationChannel.DISCORD,
-                status: NotificationStatus.PENDING
+                status: NotificationStatus.PENDING,
+                attempts: 0,
+                lastError: null,
+                processedAt: null,
+                lastAttemptedAt: null
             })
 
-            await this.notificationsRepository.put(notification, options)
 
-
-            await this.teamLeagueSeasonService.put(team1Bundle.tls, options)
-            await this.teamLeagueSeasonService.put(team2Bundle.tls, options)
+            this.teamLeagueSeasonService.put(team1Bundle.tls)
+            this.teamLeagueSeasonService.put(team2Bundle.tls)
 
             gameIds.push(game._id)
 
@@ -340,23 +331,23 @@ class LadderService {
         return gameIds
     }
 
-    private async createGame( homeBundle: TeamBundle, awayBundle:TeamBundle, league: League, season: Season, date: Date,  options?: any ) {
+    private createGame( homeBundle: TeamBundle, awayBundle:TeamBundle, league: League, season: Season, date: Date) {
 
-        const game: Game = await this.gameService.scheduleGame({
+        const game: Game = this.gameService.scheduleGame({
             league,
             season,
             awayTLS: awayBundle.tlsPlain,
             homeTLS: homeBundle.tlsPlain,
             startDate: date,
-        }, options)
+        })
 
         const playerIds = []
             .concat(awayBundle.plss.map(pls => pls.playerId))
             .concat(homeBundle.plss.map(pls => pls.playerId))
 
-        const players: Player[] = await this.playerService.getByIds(playerIds, options)
+        const players: Player[] = this.playerService.getByIds(playerIds)
 
-        await this.gameService.createGamePlayers(game, playerIds, options)
+        this.gameService.createGamePlayers(game, playerIds)
 
 
         const getTeamOptions = (teamBundle:TeamBundle) => {
@@ -385,8 +376,8 @@ class LadderService {
         }
 
 
-        const awayPlayers = awayBundle.plss.map(pls => pls.get({ plain: true }).player).map(player => this.translatePlayerToSimPlayer(player))
-        const homePlayers = homeBundle.plss.map(pls => pls.get({ plain: true }).player).map(player => this.translatePlayerToSimPlayer(player))
+        const awayPlayers = awayBundle.plss.map(pls => pls.player).map(player => this.translatePlayerToSimPlayer(player))
+        const homePlayers = homeBundle.plss.map(pls => pls.player).map(player => this.translatePlayerToSimPlayer(player))
 
         const awayLineup = this.translateLineupToSimLineup(awayBundle.tls.lineups[0], awayBundle.startingPitcher) 
         const homeLineup = this.translateLineupToSimLineup(homeBundle.tls.lineups[0], homeBundle.startingPitcher) 
@@ -421,33 +412,25 @@ class LadderService {
 
         })
 
-        game.changed('pitchEnvironmentTarget', true)
-        game.changed('away', true)
-        game.changed('home', true)
-        game.changed('startDate', true)
-        game.changed('isStarted', true)
-        game.changed('substitutions', true)
-        game.changed('useDH', true)
+        this.gameService.put(game)
 
-        await this.gameService.put(game, options)
+        homeBundle.team.lastGamePlayed = date.toISOString()
+        awayBundle.team.lastGamePlayed = date.toISOString()
 
-        homeBundle.team.lastGamePlayed = date
-        awayBundle.team.lastGamePlayed = date
-
-        await this.teamService.put(homeBundle.team, options)
-        await this.teamService.put(awayBundle.team, options)
+        this.teamService.put(homeBundle.team)
+        this.teamService.put(awayBundle.team)
 
         for (const player of players) {
             player.lastGamePlayed = game.startDate
         }
 
         const homePitcher = players.find(p => p._id === homeBundle.startingPitcher._id) as Player
-        homePitcher.lastGamePitched = date
+        homePitcher.lastGamePitched = date.toISOString()
 
         const awayPitcher = players.find(p => p._id === awayBundle.startingPitcher._id) as Player
-        awayPitcher.lastGamePitched = date
+        awayPitcher.lastGamePitched = date.toISOString()
 
-        await this.playerService.updateGameFields(players, options)
+        this.playerService.updateGameFields(players)
 
         return game
     }
@@ -505,15 +488,15 @@ class LadderService {
     }
 
 
-    private async getTeamBundle( theTeam: Team, season: Season, options?: any) : Promise<TeamBundle> {
+    private getTeamBundle( theTeam: Team, season: Season) : TeamBundle {
 
-        const tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(theTeam, season, options)
+        const tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(theTeam, season)
 
-        const tlsPlain: TeamLeagueSeason = tls.get({ plain: true })
+        const tlsPlain: TeamLeagueSeason = tls
 
-        const plss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(theTeam, season, options)
+        const plss: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(theTeam, season)
 
-        const plssPlain = plss.map(pls => pls.get({ plain: true }))
+        const plssPlain = plss.map(pls => pls)
 
         const startingPitcher: RotationPitcher = this.teamService.getStartingPitcherFromPLS( tls.lineups[0].rotation, plssPlain )
 
@@ -530,26 +513,26 @@ class LadderService {
 
 
 
-    async finishGame(game:Game, options?:any) {
+    finishGame(game:Game) {
 
-        let season:Season = await this.seasonService.get(game.seasonId, options)
+        let season:Season = this.seasonService.get(game.seasonId)
         
-        let away:Team = await this.teamService.get(game.away._id, options)
-        let home:Team = await this.teamService.get(game.home._id, options)
+        let away:Team = this.teamService.get(game.away._id)
+        let home:Team = this.teamService.get(game.home._id)
 
-        let awayTLS:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(away, season, options)
-        let homeTLS:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(home, season, options)
+        let awayTLS:TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(away, season)
+        let homeTLS:TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(home, season)
 
         let players:Player[] = []
         let plss:PlayerLeagueSeason[] = []
 
         for (let team of [game.home, game.away]) {
 
-            let teamPlayers = await this.playerService.getByIds( team.players.map( p => p._id), options )
+            let teamPlayers = this.playerService.getByIds( team.players.map( p => p._id) )
             let t = [home, away].find( t => t._id == team._id)
             
             players.push(...teamPlayers)
-            plss.push(...await this.playerLeagueSeasonService.getMostRecentByPlayersTeamSeason(teamPlayers, t,  season, options))
+            plss.push(...this.playerLeagueSeasonService.getMostRecentByPlayersTeamSeason(teamPlayers, t,  season))
 
         }
 
@@ -573,15 +556,7 @@ class LadderService {
 
 
 
-        game.changed('home', true)
-        game.changed('away', true)
-        game.changed('winningPitcherId', true)
-        game.changed('losingPitcherId', true)
-        game.changed('winningTeamId', true)
-        game.changed('losingTeamId', true)        
-        game.changed('substitutions', true)
-
-        await this.gameService.put(game, options)
+        this.gameService.put(game)
 
         //Update results for players
         let ghr:GameHitResult[] = []
@@ -592,29 +567,23 @@ class LadderService {
             gpr.push(this.gameService.createPitchResult(game, gp))
         }
 
-        await this.gameHitResultRepository.updateGameHitResults(ghr, options)
-        await this.gamePitchResultRepository.updateGamePitchResults(gpr, options)
+        this.gameHitResultRepository.updateGameHitResults(ghr)
+        this.gamePitchResultRepository.updateGamePitchResults(gpr)
         
         if (game.seasonId != undefined) {
-            await this.finishSeasonGame(away, awayTLS, home, homeTLS, season, game, players, plss, ghr, gpr, options)
+            this.finishSeasonGame(away, awayTLS, home, homeTLS, season, game, players, plss, ghr, gpr)
         } else {
-            await this.finishNonSeasonGame(away, home, game, options)
+            this.finishNonSeasonGame(away, home, game)
         }
 
     }
 
 
-    private async finishSeasonGame(away: Team, awayTLS: TeamLeagueSeason, home: Team, homeTLS: TeamLeagueSeason,
-                                season: Season, game: Game, players: Player[],
-                                plss: PlayerLeagueSeason[],
-                                ghr: GameHitResult[],
-                                gpr: GamePitchResult[],
-                                options?: any
-                            ) {
+    private finishSeasonGame(away: Team, awayTLS: TeamLeagueSeason, home: Team, homeTLS: TeamLeagueSeason, season: Season, game: Game, players: Player[], plss: PlayerLeagueSeason[], ghr: GameHitResult[], gpr: GamePitchResult[]) {
 
         //Update team record.
-        let homeRecord = await this.teamService.updateSeasonRecord(home, season, homeTLS, options)
-        let awayRecord = await this.teamService.updateSeasonRecord(away, season, awayTLS, options)
+        let homeRecord = this.teamService.updateSeasonRecord(home, season, homeTLS)
+        let awayRecord = this.teamService.updateSeasonRecord(away, season, awayTLS)
 
         game.home.overallRecord.after = JSON.parse(JSON.stringify(homeRecord))
         game.away.overallRecord.after = JSON.parse(JSON.stringify(awayRecord))
@@ -622,15 +591,15 @@ class LadderService {
         //Distribute rewards to teams.
         const txId = uuidv4()
 
-        await this.distributeReward(away, awayTLS, season, BigInt(game.away.finances.totalRevenue), { type: "reward", rewardType: "game", fromDate: game.gameDate, fromGameId: game._id }, txId, options)
-        await this.distributeReward(home, homeTLS, season, BigInt(game.home.finances.totalRevenue), { type: "reward", rewardType: "game", fromDate: game.gameDate, fromGameId: game._id }, txId, options)
+        this.distributeReward(away, awayTLS, season, BigInt(game.away.finances.totalRevenue), { type: "reward", rewardType: "game", fromDate: new Date(game.gameDate), fromGameId: game._id }, txId)
+        this.distributeReward(home, homeTLS, season, BigInt(game.home.finances.totalRevenue), { type: "reward", rewardType: "game", fromDate: new Date(game.gameDate), fromGameId: game._id }, txId)
 
         //Spend development budget
         const awayDevelopmentExpense = this.teamService.getDevelopmentExpenseForReward(away, BigInt(game.away.finances.totalRevenue))
         const homeDevelopmentExpense = this.teamService.getDevelopmentExpenseForReward(home, BigInt(game.home.finances.totalRevenue))
 
-        await this.offchainEventService.createTeamBurnEventWithSource(away._id, awayDevelopmentExpense.toString(), txId, { fromGameId: game._id, type: "playerDevelopment" }, options)
-        await this.offchainEventService.createTeamBurnEventWithSource(home._id, homeDevelopmentExpense.toString(), txId, { fromGameId: game._id, type: "playerDevelopment" }, options)
+        this.offchainEventService.createTeamBurnEventWithSource(away._id, awayDevelopmentExpense.toString(), txId, { fromGameId: game._id, type: "playerDevelopment" })
+        this.offchainEventService.createTeamBurnEventWithSource(home._id, homeDevelopmentExpense.toString(), txId, { fromGameId: game._id, type: "playerDevelopment" })
 
         const awayDevelopmentXpMultiplier = this.teamService.getDevelopmentXpMultiplier(away)
         const homeDevelopmentXpMultiplier = this.teamService.getDevelopmentXpMultiplier(home)
@@ -641,11 +610,11 @@ class LadderService {
         //Update the player's season and career stats
         const playerIds = players.map(p => p._id)
 
-        const careerHitRows = await this.gameHitResultRepository.getPlayersCareerHitResults(playerIds, options)
-        const seasonHitRows = await this.gameHitResultRepository.getPlayersSeasonHitResults(playerIds, season._id, options)
+        const careerHitRows = this.gameHitResultRepository.getPlayersCareerHitResults(playerIds)
+        const seasonHitRows = this.gameHitResultRepository.getPlayersSeasonHitResults(playerIds, season._id)
 
-        const careerPitchRows = await this.gamePitchResultRepository.getPlayersCareerPitchResults(playerIds, options)
-        const seasonPitchRows = await this.gamePitchResultRepository.getPlayersSeasonPitchResults(playerIds, season._id, options)
+        const careerPitchRows = this.gamePitchResultRepository.getPlayersCareerPitchResults(playerIds)
+        const seasonPitchRows = this.gamePitchResultRepository.getPlayersSeasonPitchResults(playerIds, season._id)
 
         const careerHitByPlayerId = new Map((careerHitRows as any).map(r => [r.playerId, r]))
         const seasonHitByPlayerId = new Map((seasonHitRows as any).map(r => [r.playerId, r]))
@@ -670,14 +639,10 @@ class LadderService {
                 pitching: this.statService.pitchResultToPitcherStatLine(careerPitchResult)
             }
 
-            player.changed("careerStats", true)
-
             pls.stats = {
                 hitting: this.statService.hitResultToHitterStatLine(seasonHitResult),
                 pitching: this.statService.pitchResultToPitcherStatLine(seasonPitchResult)
             }
-
-            pls.changed("stats", true)
 
             let gamePlayer: GamePlayer = gamePlayers.find(gp => gp._id == player._id)
 
@@ -745,23 +710,13 @@ class LadderService {
                 const teamDevelopmentXpMultiplier = pls.teamId == away._id ? awayDevelopmentXpMultiplier : homeDevelopmentXpMultiplier
                 gameExperience = gameExperience * teamDevelopmentXpMultiplier / 100n
 
-                await this.offchainEventService.createPlayerExperienceEvent(pls.teamId, player._id, gameExperience.toString(), { fromGameId: game._id }, txId, options)
+                this.offchainEventService.createPlayerExperienceEvent(pls.teamId, player._id, gameExperience.toString(), { fromGameId: game._id }, txId)
 
-                player.totalExperience = await this.offchainEventService.getBalanceByPlayerIdAndContractType(ContractType.EXPERIENCE, player._id, options)
+                player.totalExperience = this.offchainEventService.getBalanceByPlayerIdAndContractType(ContractType.EXPERIENCE, player._id)
 
                 player.potentialOverallRating = this.playerService.experienceToOverallRating(BigInt(player.totalExperience))
 
                 this.playerService.updateHittingPitchingRatings(player)
-
-                player.changed("totalExperience")
-
-                player.changed("overallRating", true)
-                player.changed("hittingRatings", true)
-                player.changed("pitchRatings", true)
-
-                player.changed("potentialOverallRating", true)
-                player.changed("potentialHittingRatings", true)
-                player.changed("potentialPitchRatings", true)
 
                 pls.overallRating = player.overallRating
                 pls.hittingRatings = player.hittingRatings
@@ -771,24 +726,16 @@ class LadderService {
                 pls.potentialHittingRatings = player.potentialHittingRatings
                 pls.potentialPitchRatings = player.potentialPitchRatings
 
-                pls.changed("overallRating", true)
-                pls.changed("hittingRatings", true)
-                pls.changed("pitchRatings", true)
-
-                pls.changed("potentialOverallRating", true)
-                pls.changed("potentialHittingRatings", true)
-                pls.changed("potentialPitchRatings", true)
-
             }
 
             //Adjust stamina
-            await this.adjustPitcherStamina(game, gamePlayer, player)
+            this.adjustPitcherStamina(game, gamePlayer, player)
 
         }
 
 
-        await this.playerLeagueSeasonService.updateGameFields(plss, options)
-        await this.playerService.updateGameFields(players, options)
+        this.playerLeagueSeasonService.updateGameFields(plss)
+        this.playerService.updateGameFields(players)
 
         let teams = [away, home]
         let tlss = [awayTLS, homeTLS]
@@ -796,11 +743,11 @@ class LadderService {
         this.updateTeamRankings(teams, tlss, game)
 
         for (let team of teams) {
-            await this.teamService.put(team, options)
+            this.teamService.put(team)
         }
 
         for (let tls of tlss) {
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamLeagueSeasonService.put(tls)
         }
 
         game.home.seasonRating.after = home.seasonRating.rating
@@ -809,19 +756,17 @@ class LadderService {
         game.home.longTermRating.after = home.longTermRating.rating
         game.away.longTermRating.after = away.longTermRating.rating
 
-        game.changed("away", true)
-        game.changed("home", true)
-
-
-        let notification = Object.assign(new Notification(), {
+        this.notificationsRepository.create({
             entityType: NotificationEntityType.GAME,
             entityId: game._id,
             eventType: NotificationEventType.GAME_FINISHED,
             channel: NotificationChannel.DISCORD,
-            status: NotificationStatus.PENDING
+            status: NotificationStatus.PENDING,
+            attempts: 0,
+            lastError: null,
+            processedAt: null,
+            lastAttemptedAt: null
         })
-
-        await this.notificationsRepository.put(notification, options)
 
     }
 
@@ -848,7 +793,6 @@ class LadderService {
 
             if (pitchesThrown >= currentMaxPitchCount && currentMaxPitchCount < targetMaxPitchCount) {
                 player.maxPitchCount = Math.min(targetMaxPitchCount, currentMaxPitchCount + 10)
-                player.changed("maxPitchCount", true)
             }
 
         } else {
@@ -857,17 +801,15 @@ class LadderService {
 
         player.stamina = Number(player.stamina.toFixed(2))
 
-        player.changed("stamina", true)
-
     }
 
-    private async finishNonSeasonGame(away:Team, home:Team,game:Game, options?:any ) {
+    private finishNonSeasonGame(away:Team, home:Team,game:Game) {
 
         //Distribute 1 to teams.
         const txId = uuidv4()
 
-        await this.offchainEventService.createTeamMintEvent(away._id, ethers.parseUnits("1", "ether").toString(), { type: "reward", rewardType: "exhibition", fromDate: game.gameDate, fromGameId: game._id  }, txId, options )
-        await this.offchainEventService.createTeamMintEvent(home._id, ethers.parseUnits("1", "ether").toString(), { type: "reward", rewardType: "exhibition", fromDate: game.gameDate, fromGameId: game._id  }, txId, options )
+        this.offchainEventService.createTeamMintEvent(away._id, ethers.parseUnits("1", "ether").toString(), { type: "reward", rewardType: "exhibition", fromDate: new Date(game.gameDate), fromGameId: game._id  }, txId )
+        this.offchainEventService.createTeamMintEvent(home._id, ethers.parseUnits("1", "ether").toString(), { type: "reward", rewardType: "exhibition", fromDate: new Date(game.gameDate), fromGameId: game._id  }, txId )
 
         game.home.seasonRating.after = home.seasonRating.rating
         game.away.seasonRating.after = away.seasonRating.rating
@@ -877,7 +819,7 @@ class LadderService {
 
     }
 
-    async buildNextSeasonLeagueStructure(season: Season, leagues: League[], teamsToMove: number, options?: any): Promise<{ structure: { league: League, teamInfo: { cityId: string, teamId: string, previousRank: number, previousLeagueId: string }[] }[], promotionRelegationLog: { _id: string, rank: number, previousRank: number }[] }> {
+    buildNextSeasonLeagueStructure(season: Season, leagues: League[], teamsToMove: number): { structure: { league: League, teamInfo: { cityId: string, teamId: string, previousRank: number, previousLeagueId: string }[] }[], promotionRelegationLog: { _id: string, rank: number, previousRank: number }[] } {
 
         let sortedLeagues = [...leagues].sort((a, b) => a.rank - b.rank)
 
@@ -887,7 +829,7 @@ class LadderService {
             }
         }
 
-        let allTls = await this.teamLeagueSeasonService.listBySeason(season, options)
+        let allTls = this.teamLeagueSeasonService.listBySeason(season)
 
         let originalStructure = sortedLeagues.map(league => {
 
@@ -1008,14 +950,14 @@ class LadderService {
 
     }
 
-    async finishSeason(season: Season, leagues: League[], options?: any) {
+    finishSeason(season: Season, leagues: League[]) {
 
         const TEAMS_TO_RELEGATE = 3
 
         let rewardTlss: TeamLeagueSeason[] = []
 
         for (let league of leagues) {
-            rewardTlss.push(...await this.teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(league, season, season.endDate, options))
+            rewardTlss.push(...this.teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(league, season, new Date(season.endDate)))
         }
 
         let leagueById = new Map<string, League>(leagues.map(league => [league._id, league]))
@@ -1024,7 +966,7 @@ class LadderService {
 
         for (let tls of rewardTlss) {
 
-            let team: Team = await this.teamService.get(tls.teamId, options)
+            let team: Team = this.teamService.get(tls.teamId)
             let league: League = leagueById.get(tls.leagueId)
 
             if (!league) {
@@ -1039,7 +981,7 @@ class LadderService {
                 continue
             }
 
-            await this.distributeReward(
+            this.distributeReward(
                 team,
                 tls,
                 season,
@@ -1047,25 +989,29 @@ class LadderService {
                 {
                     type: "reward",
                     rewardType: "season",
-                    fromDate: season.endDate
+                    fromDate: new Date(season.endDate)
                 },
-                offChainEventTransactionId,
-                options
+                offChainEventTransactionId
             )
 
         }
 
-        let nextSeason = new Season()
+        let nextSeasonStartDate = dayjs(season.endDate).add(1, "days").toISOString()
 
-        nextSeason._id = uuidv4()
-        nextSeason.startDate = dayjs(season.endDate).add(1, "days").toDate()
-        nextSeason.endDate = dayjs(nextSeason.startDate).add(161, "day").toDate()
-        nextSeason.isComplete = false
-        nextSeason.isInitialized = false
+        let nextSeason:Season = {
+            _id: uuidv4(),
+            startDate: nextSeasonStartDate,
+            endDate: dayjs(nextSeasonStartDate).add(161, "day").toISOString(),
+            isComplete: false,
+            isInitialized: false,
+            promotionRelegationLog: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
 
-        await this.seasonService.put(nextSeason, options)
+        nextSeason = this.seasonService.put(nextSeason)
 
-        let nextLeagueStructure = await this.buildNextSeasonLeagueStructure(season, leagues, TEAMS_TO_RELEGATE, options)
+        let nextLeagueStructure = this.buildNextSeasonLeagueStructure(season, leagues, TEAMS_TO_RELEGATE)
 
         season.promotionRelegationLog = nextLeagueStructure.promotionRelegationLog
 
@@ -1079,13 +1025,13 @@ class LadderService {
 
         let rolloverTeamIds = Array.from(nextLeagueByTeamId.keys())
 
-        let currentPLSIds = await this.playerLeagueSeasonService.getMostRecentIdsBySeason(season, options)
+        let currentPLSIds = this.playerLeagueSeasonService.getMostRecentIdsBySeason(season)
         let currentPLSSByTeamId = new Map<string, PlayerLeagueSeason[]>()
         let freeAgentPLSS: PlayerLeagueSeason[] = []
 
         for (let plsId of currentPLSIds) {
 
-            let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getById(plsId, options)
+            let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getById(plsId)
 
             if (!pls.teamId) {
                 freeAgentPLSS.push(pls)
@@ -1102,14 +1048,14 @@ class LadderService {
 
         for (let teamId of rolloverTeamIds) {
 
-            let team: Team = await this.teamService.get(teamId, options)
+            let team: Team = this.teamService.get(teamId)
 
             let teamSeasonId: TeamSeasonId = {
                 teamId: teamId,
                 seasonId: season._id
             }
 
-            let lastSeason: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeasonId(teamSeasonId, options)
+            let lastSeason: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeasonId(teamSeasonId)
 
             if (!lastSeason) {
                 throw new Error(`Team ${teamId} does not have a league season record for season ${season._id}.`)
@@ -1121,51 +1067,48 @@ class LadderService {
                 throw new Error(`Could not determine next league for team ${teamId}.`)
             }
 
-            await this.rolloverTeamToNextSeason(
+            this.rolloverTeamToNextSeason(
                 team,
                 season,
                 nextSeason,
                 nextLeague,
-                currentPLSSByTeamId.get(teamId) || [],
-                options
+                currentPLSSByTeamId.get(teamId) || []
             )
 
         }
 
-        await this.rolloverFreeAgentsToNextSeason(freeAgentPLSS, nextSeason, options)
+        this.rolloverFreeAgentsToNextSeason(freeAgentPLSS, nextSeason)
 
         season.isComplete = true
-        season.changed("promotionRelegationLog", true)
-
-        await this.seasonService.put(season, options)
+        this.seasonService.put(season)
 
         nextSeason.isInitialized = true
 
-        await this.seasonService.put(nextSeason, options)
+        this.seasonService.put(nextSeason)
 
     }
 
-    async rolloverTeamToNextSeason(team: Team, season: Season, nextSeason: Season, nextLeague: League, currentPLSS: PlayerLeagueSeason[], options?: any): Promise<{ tls: TeamLeagueSeason, plss: PlayerLeagueSeason[] }> {
+    rolloverTeamToNextSeason(team: Team, season: Season, nextSeason: Season, nextLeague: League, currentPLSS: PlayerLeagueSeason[]): { tls: TeamLeagueSeason, plss: PlayerLeagueSeason[] } {
 
         let teamSeasonId: TeamSeasonId = {
             teamId: team._id,
             seasonId: season._id
         }
 
-        let lastSeason: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeasonId(teamSeasonId, options)
+        let lastSeason: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeasonId(teamSeasonId)
 
         if (!lastSeason) {
             throw new Error("Team does not have a league season record for the previous season.")
         }
 
-        let tls: TeamLeagueSeason = await this.createTeamLeagueSeasonForNextSeason(team, lastSeason, nextSeason, nextLeague, options)
+        let tls: TeamLeagueSeason = this.createTeamLeagueSeasonForNextSeason(team, lastSeason, nextSeason, nextLeague)
 
         let nextPLSS: PlayerLeagueSeason[] = []
 
         for (let pls of currentPLSS) {
-            let player: Player = await this.playerService.get(pls.playerId, options)
+            let player: Player = this.playerService.get(pls.playerId)
 
-            let existingPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getByPlayersSeason([player], nextSeason, options)
+            let existingPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getByPlayersSeason([player], nextSeason)
             let existingPLS: PlayerLeagueSeason = existingPLSS.find(existing => existing.playerId == pls.playerId)
 
             if (existingPLS) {
@@ -1173,12 +1116,11 @@ class LadderService {
                 continue
             }
 
-            let nextPLS: PlayerLeagueSeason = await this.createPlayerLeagueSeasonForNextSeason(
+            let nextPLS: PlayerLeagueSeason = this.createPlayerLeagueSeasonForNextSeason(
                 pls,
                 player,
                 nextSeason,
-                nextLeague._id,
-                options
+                nextLeague._id
             )
 
             if (nextPLS) {
@@ -1230,14 +1172,14 @@ class LadderService {
     }
 
 
-    private async rolloverFreeAgentsToNextSeason(freeAgentPLSS: PlayerLeagueSeason[], nextSeason: Season, options?: any): Promise<PlayerLeagueSeason[]> {
+    private rolloverFreeAgentsToNextSeason(freeAgentPLSS: PlayerLeagueSeason[], nextSeason: Season): PlayerLeagueSeason[] {
 
         let nextPLSS: PlayerLeagueSeason[] = []
 
         for (let pls of freeAgentPLSS) {
-            let player: Player = await this.playerService.get(pls.playerId, options)
+            let player: Player = this.playerService.get(pls.playerId)
 
-            let existingPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getByPlayersSeason([player], nextSeason, options)
+            let existingPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getByPlayersSeason([player], nextSeason)
             let existingPLS: PlayerLeagueSeason = existingPLSS.find(existing => existing.playerId == pls.playerId)
 
             if (existingPLS) {
@@ -1245,12 +1187,11 @@ class LadderService {
                 continue
             }
 
-            let nextPLS: PlayerLeagueSeason = await this.createPlayerLeagueSeasonForNextSeason(
+            let nextPLS: PlayerLeagueSeason = this.createPlayerLeagueSeasonForNextSeason(
                 pls,
                 player,
                 nextSeason,
-                pls.leagueId,
-                options
+                pls.leagueId
             )
 
             if (nextPLS) {
@@ -1262,9 +1203,9 @@ class LadderService {
 
     }
 
-    private async createTeamLeagueSeasonForNextSeason(team: Team, lastSeason: TeamLeagueSeason, nextSeason: Season, league: League, options?: any): Promise<TeamLeagueSeason> {
+    private createTeamLeagueSeasonForNextSeason(team: Team, lastSeason: TeamLeagueSeason, nextSeason: Season, league: League): TeamLeagueSeason {
 
-        let existing: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, nextSeason, options)
+        let existing: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, nextSeason)
 
         if (existing) {
             return existing
@@ -1283,66 +1224,61 @@ class LadderService {
         tls.longTermRating = lastSeason.longTermRating
         tls.seasonRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
 
-        tls.changed("leagueId", true)
-        tls.changed("seasonId", true)
-        tls.changed("seasonRating", true)
-        tls.changed("longTermRating", true)
-        tls.changed("overallRecord", true)
-        tls.changed("financeSeason", true)
-
-        await this.teamLeagueSeasonService.put(tls, options)
+        tls = this.teamLeagueSeasonService.put(tls)
 
         team.longTermRating = tls.longTermRating
         team.seasonRating = tls.seasonRating
 
-        await this.teamService.put(team, options)
+        this.teamService.put(team)
 
         return tls
 
     }
 
-    private async createPlayerLeagueSeasonForNextSeason(pls: PlayerLeagueSeason, player: Player, nextSeason: Season, leagueId: string, options?: any): Promise<PlayerLeagueSeason> {
+    private createPlayerLeagueSeasonForNextSeason(pls: PlayerLeagueSeason, player: Player, nextSeason: Season, leagueId: string): PlayerLeagueSeason {
 
-        let playerSeasons = await this.playerLeagueSeasonService.getUniqueSeasonCountByPlayer(player, options)
+        let playerSeasons = this.playerLeagueSeasonService.getUniqueSeasonCountByPlayer(player)
 
         player.age = DEFAULT_PLAYER_STARTING_AGE + playerSeasons
 
         if (player.age > PLAYER_RETIREMENT_AGE) {
             player.isRetired = true
-            await this.playerService.put(player, options)
+            this.playerService.put(player)
             return undefined
         }
 
-        let nextSeasonPLS = new PlayerLeagueSeason()
-
-        nextSeasonPLS._id = uuidv4()
-        nextSeasonPLS.playerId = pls.playerId
-        nextSeasonPLS.seasonId = nextSeason._id
-        nextSeasonPLS.leagueId = leagueId
-        nextSeasonPLS.teamId = pls.teamId
-        nextSeasonPLS.userId = pls.userId
-        nextSeasonPLS.seasonIndex = 1
-        nextSeasonPLS.primaryPosition = pls.primaryPosition
-        nextSeasonPLS.overallRating = pls.overallRating
-        nextSeasonPLS.hittingRatings = pls.hittingRatings
-        nextSeasonPLS.pitchRatings = pls.pitchRatings
-        nextSeasonPLS.potentialOverallRating = pls.potentialOverallRating
-        nextSeasonPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextSeasonPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextSeasonPLS.startDate = nextSeason.startDate
-        nextSeasonPLS.endDate = nextSeason.endDate
-        nextSeasonPLS.age = player.age
-
-        nextSeasonPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
+        let nextSeasonPLS:PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: nextSeason._id,
+            leagueId: leagueId,
+            teamId: pls.teamId,
+            userId: pls.userId,
+            seasonIndex: 1,
+            primaryPosition: pls.primaryPosition,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            startDate: nextSeason.startDate,
+            endDate: nextSeason.endDate,
+            age: player.age,
+            percentileRatings: null,
+            dateCreated: null,
+            lastUpdated: null,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            }
         }
 
-        let savedPLS: PlayerLeagueSeason = await this.playerLeagueSeasonService.put(nextSeasonPLS, options)
+        let savedPLS: PlayerLeagueSeason = this.playerLeagueSeasonService.put(nextSeasonPLS)
 
-        await this.playerService.put(player, options)
+        this.playerService.put(player)
 
         return savedPLS
 
@@ -1423,7 +1359,7 @@ class LadderService {
 
 
 
-    async updateTeamRankings(teams:Team[], tlss:TeamLeagueSeason[], result:Game)  {
+    updateTeamRankings(teams:Team[], tlss:TeamLeagueSeason[], result:Game)  {
         
         let results = [{ winningTeamId: result.winningTeamId, losingTeamId: result.losingTeamId }]
 
@@ -1437,7 +1373,7 @@ class LadderService {
         let normalizedLongTermRatings = this.normalizeRatings(  updatedLongTermRatings  )
 
         //Get updated team records
-        // let teamRecords = await this.teamService.getOverallRecordsBySeason(season, options)
+        // let teamRecords = this.teamService.getOverallRecordsBySeason(season)
 
         //Set team ratings
         for (let seasonRating of updatedSeasonRatings) {
@@ -1452,19 +1388,12 @@ class LadderService {
 
             team.seasonRating = seasonRating.rating
             team.longTermRating = longTermRating.rating
-            team.changed("seasonRating", true)
-            team.changed("longTermRating", true)
-
             tls.seasonRating = seasonRating.rating
             tls.longTermRating = longTermRating.rating
             // tls.overallRecord = tr.overallRecord
             
             tls.fanInterestShortTerm = normalizedSeasonRating
             tls.fanInterestLongTerm = normalizedLongTermRating
-
-            tls.changed("seasonRating", true)
-            tls.changed("longTermRating", true)
-            tls.changed("overallRecord", true)
 
         }
 
@@ -1474,13 +1403,14 @@ class LadderService {
 
 
     //This should probably move
-    async generatePlayerPool(season:Season,  options?:any) {
+    generatePlayerPool(season:Season) {
 
         let created = 0
+        let preparedPlayers: Player[] = []
 
         while (created < MINIMUM_PLAYER_POOL ) {
 
-            let players = await this.playerService.scoutTeam(dayjs(season.startDate).format("YYYY-MM-DD"))
+            let players = this.playerService.scoutTeam(dayjs(season.startDate).format("YYYY-MM-DD"))
 
             for (let player of players) {
 
@@ -1515,11 +1445,6 @@ class LadderService {
 
                 this.playerService.updateHittingPitchingRatings( player)
 
-                await this.playerService.put(player, options)
-
-
-
-                let pls = await this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1, options)
                 
                 //Random contract years
                 let years = faker.helpers.weightedArrayElement([
@@ -1534,8 +1459,7 @@ class LadderService {
                 // this.playerService.createFreeAgentContract(player, 65, MIN_AAV_CONTRACT * 5, years, 1)
                 // pls.askingPrice = parseFloat(ethers.formatUnits(player.contract.years[0].salary, "ether")) 
 
-                await this.playerService.put(player, options)
-                await this.playerLeagueSeasonService.put(pls, options)                
+                preparedPlayers.push(player)                
 
                 created++
 
@@ -1543,6 +1467,12 @@ class LadderService {
         }
 
 
+        this.schemaService.transaction(() => {
+            for (let player of preparedPlayers) {
+                this.playerService.put(player)
+                this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1)
+            }
+        })
 
     }
 

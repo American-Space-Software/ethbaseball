@@ -1,34 +1,28 @@
 import { inject, injectable } from "inversify"
 
-import { PlayerRepository } from "../../repository/player-repository.js"
-import { Player } from "../../dto/player.js"
+import { PlayerRepository, createPlayer } from "../../repository/player-repository.js"
+import { v4 as uuidv4 } from "uuid"
 
 import { faker } from '@faker-js/faker'
-import { Owner } from "../../dto/owner.js"
 import { SeedService } from "./seed-service.js"
-import { Image } from "../../dto/image.js"
 
 
 import glicko2 from "glicko2"
 
 import { ImageService } from "./image-service.js"
 import { StatService } from "../stat-service.js"
-import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PlayerFinalContract,  PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, STARTING_FREE_AGENT_PRICE, FREE_AGENT_FLOOR_PRICE, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT } from "../enums.js"
+import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, STARTING_FREE_AGENT_PRICE, FREE_AGENT_FLOOR_PRICE, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT } from "../enums.js"
 
 
 import zodiacFn from 'zodiac-signs'
-import { League } from "../../dto/league.js"
 import { ethers } from "ethers"
-import { Season } from "../../dto/season.js"
 import { PlayerLeagueSeasonService } from "./player-league-season-service.js"
-import { PlayerLeagueSeason } from "../../dto/player-league-season.js"
 import { SeasonService } from "./season-service.js"
-import { TeamLeagueSeason } from "../../dto/team-league-season.js"
 import { TeamLeagueSeasonService } from "./team-league-season-service.js"
 import dayjs from "dayjs"
 import { PlayerSharedService } from "../shared/player-shared-service.js"
 import { ContactProfile, ContactTypeRollInput, FielderChance, Handedness, HittingHandednessRatings, HittingRatings, PitchingHandednessRatings, PitchRatings, PitchType, Position, PowerRollInput, Rolls, ShallowDeepChance, PlayerChange, PitchingRoleType } from 'baseball-sim-engine';
-import { Team } from "../../dto/team.js"
+import { Team, TeamLeagueSeason, PlayerLeagueSeason, Season, League, Image, Owner, Player, PaginationOptions } from "../../repository/dtos.js"
 
 
 const zodiac = zodiacFn("en")
@@ -55,127 +49,143 @@ class PlayerService {
 
 
 
-    async get(_id: string, options?: any) {
-        return this.playerRepository.get(_id, options)
+    get(_id: string)  {
+        return this.playerRepository.get(_id)
     }
 
-    async getWithTeam(_id: string, options?: any) {
-        return this.playerRepository.getWithTeam(_id, options)
+    getWithTeam(_id: string)  {
+        return this.playerRepository.getWithTeam(_id)
     }
 
-    async getWithTeamByIds(_ids: string[], options?: any) {
-        return this.playerRepository.getWithTeamByIds(_ids, options)
+    getWithTeamByIds(_ids: string[])  {
+        return this.playerRepository.getWithTeamByIds(_ids)
     }
 
-    async getFreeAgentsAfterSeason(season:Season, options?:any) : Promise<PlayerFinalContract[]> {
-        return this.playerRepository.getFreeAgentsAfterSeason(season, options)
+
+    put(player: Player)  {
+        return this.playerRepository.put(player)
     }
 
-    async put(player: Player, options?: any) {
-        return this.playerRepository.put(player, options)
-    }
-
-    async delete(player: Player, options?:any) {
-        return this.playerRepository.delete(player, options)
+    delete(player: Player)  {
+        return this.playerRepository.delete(player)
     }
 
     /**
      * @param ercEvents 
      * @returns 
      */
-    async putAll(players: Player[], options?: any) {
-        return this.playerRepository.putAll(players, options)
+    putAll(players: Player[])  {
+        return this.playerRepository.putAll(players)
     }
 
-    async getByTokenId(tokenId: number, options?: any) {
+    getByTokenId(tokenId: number, options?: PaginationOptions)  {
         return this.playerRepository.getByTokenId(tokenId, options)
     }
 
-    async getByTokenIdWithTeam(tokenId: number, options?: any) {
+    getByTokenIdWithTeam(tokenId: number, options?: PaginationOptions)  {
         return this.playerRepository.getByTokenIdWithTeam(tokenId, options)
     }
 
-    async getByIds(ids: string[], options?: any) {
+    getByIds(ids: string[], options?: PaginationOptions)  {
         return this.playerRepository.getByIds(ids, options)
     }
 
-    async getByTokenIds(tokenIds: number[], options?: any) {
+    getByTokenIds(tokenIds: number[], options?: PaginationOptions)  {
         return this.playerRepository.getByTokenIds(tokenIds, options)
     }
 
-    async getUpdatedLastGameSince(lastUpdated: Date, options?: any): Promise<Player[]> {
+    getUpdatedLastGameSince(lastUpdated: Date, options?: PaginationOptions): Player[]  {
         return this.playerRepository.getUpdatedLastGameSince(lastUpdated, options)
     }
 
-    async getIds(options?: any): Promise<string[]> {
-        return this.playerRepository.getIds(options)
+    getIds(): string[]  {
+        return this.playerRepository.getIds()
     }
 
-    async getPlayerPercentileRatings(options?:any) : Promise<PlayerPercentileRatings[]> {
-        return this.playerRepository.getPlayerPercentileRatings(options)
+    getPlayerPercentileRatings() : PlayerPercentileRatings[]  {
+        return this.playerRepository.getPlayerPercentileRatings()
     }
 
-    async getByOwner(owner: Owner, options?: any): Promise<Player[]> {
+    getByOwner(owner: Owner, options?: PaginationOptions): Player[]  {
         return this.playerRepository.getByOwner(owner, options)
     }
 
-    async countByOwner(owner: Owner, options?: any): Promise<number> {
-        return this.playerRepository.countByOwner(owner, options)
+    countByOwner(owner: Owner): number  {
+        return this.playerRepository.countByOwner(owner)
     }
 
-    async count(options?: any): Promise<number> {
-        return this.playerRepository.count(options)
+    count(): number  {
+        return this.playerRepository.count()
     }
 
-    async countActive(options?:any): Promise<number> {
-        return this.playerRepository.countActive(options)
+    countActive(): number  {
+        return this.playerRepository.countActive()
     }    
     
-    async scoutPlayer(command: ScoutPlayerCommand) {
+    scoutPlayer(command: ScoutPlayerCommand): Player {
 
-        let rng = await this.seedService.getRNG()
+        let rng = this.seedService.getRNG()
 
         let fakerSeed = rng()
 
         //Set faker seed.
         faker.seed(fakerSeed * 1000000000)
 
-        let player: Player = new Player()
-
-        //Random position
-        player.primaryPosition = command.type
+        let _id = uuidv4()
 
         //Generate a name.
-        player.firstName = faker.person.firstName()
-        player.lastName = faker.person.lastName()
-
+        let firstName = faker.person.firstName()
+        let lastName = faker.person.lastName()
 
         let sign = zodiac.getSignByDate()
+        let personalityType = this.randomPersonalityType(rng)
 
-        player.zodiacSign = sign.name
-        player.personalityType = this.randomPersonalityType(rng)
+        let throws = faker.helpers.weightedArrayElement([{ weight: 80, value: Handedness.R }, { weight: 20, value: Handedness.L }])
+        let hits = faker.helpers.weightedArrayElement([{ weight: 70, value: Handedness.R }, { weight: 20, value: Handedness.L }, { weight: 10, value: Handedness.S }])
 
-        player.throws = faker.helpers.weightedArrayElement([{ weight: 80, value: Handedness.R }, { weight: 20, value: Handedness.L }])
-        player.hits = faker.helpers.weightedArrayElement([{ weight: 70, value: Handedness.R }, { weight: 20, value: Handedness.L }, { weight: 10, value: Handedness.S }])
+        let hittingProfile = this.generateHittingProfile()
+        let pitchingProfile = this.generatePitchingProfile(command.type == Position.PITCHER)
 
-        player.potentialOverallRating = 70
-        player.age = DEFAULT_PLAYER_STARTING_AGE
-        player.stamina = 1
-        player.maxPitchCount = DEFAULT_MAX_PITCH_COUNT
-
-        player.isRetired = false
-
-        player.hittingProfile = await this.generateHittingProfile()
-        player.pitchingProfile = await this.generatePitchingProfile(player.primaryPosition == Position.PITCHER)
+        let player: Player = createPlayer({
+            _id: _id,
+            transactionHash: null,
+            firstName: firstName,
+            lastName: lastName,
+            primaryPosition: command.type,
+            tokenId: null,
+            zodiacSign: sign.name,
+            personalityType: personalityType,
+            ownerId: null,
+            pitchingProfile: pitchingProfile,
+            hittingProfile: hittingProfile,
+            throws: throws,
+            hits: hits,
+            isRetired: false,
+            careerStats: null,
+            coverImageCid: null,
+            age: DEFAULT_PLAYER_STARTING_AGE,
+            stamina: 1,
+            maxPitchCount: DEFAULT_MAX_PITCH_COUNT,
+            overallRating: 70,
+            pitchRatings: { pitches: pitchingProfile.pitches },
+            hittingRatings: {},
+            potentialOverallRating: 70,
+            potentialPitchRatings: { pitches: pitchingProfile.pitches },
+            potentialHittingRatings: {},
+            percentileRatings: null,
+            totalExperience: "0",
+            lastGamePitched: null,
+            lastGamePlayed: null,
+            lastTeamChange: null,
+            lastUpdated: null,
+            dateCreated: null
+        })
 
         //Calculate ratings
-        
-        this.updateHittingPitchingRatings( player)
+        this.updateHittingPitchingRatings(player)
 
-        let image: Image = await this.imageService.generateImage(player)
+        let image: Image = this.imageService.generateImage(player)
         player.coverImageCid = image.cid
-
-        
 
         player.careerStats = {
             //@ts-ignore
@@ -183,13 +193,13 @@ class PlayerService {
             //@ts-ignore
             pitching: this.statService.mergePitchResultsToStatLine({}, {})
         }
-        
+
         return player
     }
 
-    async generateHittingProfile(): Promise<HittingProfile> {
+    generateHittingProfile(): HittingProfile {
 
-        let rng = await this.seedService.getRNG()
+        let rng = this.seedService.getRNG()
 
         //Generate 9 distributed ratings
         let nums = this.getRatingDistribution(rng, 9)
@@ -244,9 +254,9 @@ class PlayerService {
 
     }
 
-    async generatePitchingProfile(isPitcher: boolean = true): Promise<PitchingProfile> {
+    generatePitchingProfile(isPitcher: boolean = true): PitchingProfile {
 
-        let rng = await this.seedService.getRNG()
+        let rng = this.seedService.getRNG()
 
         let pitches:PitchType[]
         let nums
@@ -393,7 +403,7 @@ class PlayerService {
 
     }
 
-    async scoutTeam(date:string) {
+    scoutTeam(date:string): Player[] {
 
         let positions = [
             Position.CATCHER,
@@ -414,16 +424,16 @@ class PlayerService {
         let scoutedPlayers: Player[] = []
 
         for (let position of positions) {
-            scoutedPlayers.push(await this.scoutPlayer({ type: position, onDate: date }))
+            scoutedPlayers.push(this.scoutPlayer({ type: position, onDate: date }))
         }
 
         return scoutedPlayers
 
     }
 
-    async draftPlayer(tokenId: number, position: Position, transactionHash: string, date:string) {
+    draftPlayer(tokenId: number, position: Position, transactionHash: string, date:string): Player {
 
-        let scoutedPlayer: Player = await this.scoutPlayer({ type: position, onDate: date })
+        let scoutedPlayer: Player = this.scoutPlayer({ type: position, onDate: date })
 
         scoutedPlayer.transactionHash = transactionHash
         scoutedPlayer.tokenId = tokenId
@@ -432,9 +442,9 @@ class PlayerService {
 
     }
 
-    async draftTeam(startTokenId: number, transactionHash: string, date:string) : Promise<Player[]> {
+    draftTeam(startTokenId: number, transactionHash: string, date:string) : Player[] {
 
-        let scoutedPlayers: Player[] = await this.scoutTeam(date)
+        let scoutedPlayers: Player[] = this.scoutTeam(date)
 
         let nextTokenId = startTokenId
 
@@ -750,24 +760,21 @@ class PlayerService {
 
     }
 
-    async getPlayerReport(options?: any) {
-        return this.playerRepository.getPlayerReport(options)
+
+    updateGameFields(players: Player[])  {
+        return this.playerRepository.updateGameFields(players)
     }
 
-    async updateGameFields(players: Player[], options?: any) {
-        return this.playerRepository.updateGameFields(players, options)
+    getMaxTokenId(): number  {
+        return this.playerRepository.getMaxTokenId()
     }
 
-    async getMaxTokenId(options?: any): Promise<number> {
-        return this.playerRepository.getMaxTokenId(options)
-    }
-
-    async list(options?: any): Promise<Player[]> {
+    list(options?: PaginationOptions): Player[]  {
         return this.playerRepository.list(options)
     }
 
-    async getPlayerIdsByGameDate(date:Date, options?:any) {
-        return this.playerRepository.getPlayerIdsByGameDate(date, options)
+    getPlayerIdsByGameDate(date:Date)  {
+        return this.playerRepository.getPlayerIdsByGameDate(date)
     }
 
     getHandednessFull(handedness: Handedness) {
@@ -815,13 +822,10 @@ class PlayerService {
         return PlayerService.getPositionFull(position)
     }
 
-    async clearAllTransactions(options?: any): Promise<void> {
-        return this.playerRepository.clearAllTransactions(options)
-    }
 
-    async getPlayerViewModels(startDate:Date, league:League, positions:Position[], sortColumn:string, sortDirection:string, options?:any) : Promise<any[]> {
+    getPlayerViewModels(startDate:Date, league:League, positions:Position[], sortColumn:string, sortDirection:string, options?:PaginationOptions) : any[] {
 
-        let season:Season = await this.seasonService.getByDate(startDate)
+        let season:Season = this.seasonService.getByDate(startDate)
 
         let tlss:TeamLeagueSeason[] = []
 
@@ -829,25 +833,25 @@ class PlayerService {
 
         if (league) {
 
-            plss = await this.playerLeagueSeasonService.getByLeagueSeason(league, season, positions, sortColumn, sortDirection, options)
+            plss = this.playerLeagueSeasonService.getByLeagueSeason(league, season, positions, sortColumn, sortDirection, options)
 
-            let teamIds = Array.from(new Set(plss.map( p => p.teamId )))
+            let teamIds = Array.from(new Set(plss.map( p => p.teamId ).filter((id): id is string => id != null)))
             let teamSeasonIds:TeamSeasonId[] = teamIds.map( t => { return { teamId: t, seasonId: season._id } })
 
-            tlss = await this.teamLeagueSeasonService.getByTeamSeasonIds( teamSeasonIds)
+            tlss = this.teamLeagueSeasonService.getByTeamSeasonIds( teamSeasonIds)
 
         } else {
 
-            plss = await this.playerLeagueSeasonService.getFreeAgentsBySeason(season, positions, sortColumn, sortDirection, options)
+            plss = this.playerLeagueSeasonService.getFreeAgentsBySeason(season, positions, sortColumn, sortDirection, options)
         }
 
     
         return plss.map(pls => {
 
-            let p:PlayerLeagueSeason = pls.get({ plain: true})
+            let p:PlayerLeagueSeason = pls
 
             let tls = tlss.find( tl => tl.teamId == p.teamId)
-            let t = tls?.get({ plain: true})
+            let t = tls
 
             let vm:any = {
                 _id: p.player._id,
@@ -908,7 +912,7 @@ class PlayerService {
 
     getAskingPrice(pls:PlayerLeagueSeason) {
 
-        let plsPlain = pls.get({ plain: true})
+        let plsPlain = pls
 
         const daysFreeAgent = Math.max( 0, dayjs().startOf('day').diff(  dayjs(pls.startDate).startOf('day'), 'day' ))
 
@@ -1027,17 +1031,16 @@ class PlayerService {
 
     }
 
-    async getFreeAgentPitcherIds(date:Date, options?:any): Promise<string[]> {
+    getFreeAgentPitcherIds(date:Date, options?: PaginationOptions): string[]  {
         return this.playerRepository.getFreeAgentPitcherIds(date, options)
     }
 
-    async getFreeAgentHitterIds(date:Date, options?:any): Promise<string[]> {
+    getFreeAgentHitterIds(date:Date, options?: PaginationOptions): string[]  {
         return this.playerRepository.getFreeAgentHitterIds(date, options)
-
     }
 
-    async getFreeAgentIdsByPositionAndSalary(position:Position, salary:bigint, date:Date, limit:number, offset:number, options?:any): Promise<string[]> {
-        return this.playerRepository.getFreeAgentIdsByPositionAndSalary(position, salary, date, limit, offset, options)
+    getFreeAgentIdsByPositionAndSalary(position:Position, salary:bigint, date:Date, limit:number, offset:number): string[]  {
+        return this.playerRepository.getFreeAgentIdsByPositionAndSalary(position, salary, date, limit, offset)
     }
 
     randomPersonalityType(rng) : PersonalityType {
@@ -1062,28 +1065,23 @@ class PlayerService {
         return this.playerSharedService.experienceToOverallRating(totalExperience)
     }
 
-    async updateAllRatings() {
+    updateAllRatings() {
 
-        let players = await this.playerRepository.list()
-        let season = await this.seasonService.getMostRecent()
+        let players = this.playerRepository.list()
+        let season = this.seasonService.getMostRecent()
 
         for (const player of players) {
 
-            let pls = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+            let pls = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
             player.potentialOverallRating = this.experienceToOverallRating(BigInt(player.totalExperience))
 
             this.updateHittingPitchingRatings(player)
 
-            player.changed("totalExperience")
 
-            player.changed("overallRating", true)
-            player.changed("hittingRatings", true)
-            player.changed("pitchRatings", true)
 
-            player.changed("potentialOverallRating", true)
-            player.changed("potentialHittingRatings", true)
-            player.changed("potentialPitchRatings", true)
+
+
 
 
             pls.overallRating = player.overallRating
@@ -1094,16 +1092,13 @@ class PlayerService {
             pls.potentialHittingRatings = player.potentialHittingRatings
             pls.potentialPitchRatings = player.potentialPitchRatings
 
-            pls.changed("overallRating", true)
-            pls.changed("hittingRatings", true)
-            pls.changed("pitchRatings", true)    
-            
-            pls.changed("potentialOverallRating", true)
-            pls.changed("potentialHittingRatings", true)
-            pls.changed("potentialPitchRatings", true)
 
-            await this.playerRepository.put(player)
-            await this.playerLeagueSeasonService.put(pls)
+
+
+
+
+            this.playerRepository.put(player)
+            this.playerLeagueSeasonService.put(pls)
 
 
         }

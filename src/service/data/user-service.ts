@@ -1,9 +1,7 @@
 import { inject, injectable } from "inversify";
-import { User } from "../../dto/user.js";
 import { UserRepository } from "../../repository/user-repository.js";
+import { User, Season, Team, TeamLeagueSeason } from "../../repository/dtos.js";
 import { TeamService } from "./team-service.js";
-import { Season } from "../../dto/season.js";
-import { Team } from "../../dto/team.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
 import { DiamondMintPassService } from "./diamond-mint-pass-service.js";
 import { OffchainEventService } from "../data/offchain-event-service.js";
@@ -11,7 +9,6 @@ import { ContractType, SeasonInfo } from "../enums.js";
 import dayjs from "dayjs";
 import { SeasonService } from "./season-service.js";
 
-import { TeamLeagueSeason } from "../../dto/team-league-season.js";
 import { v4 as uuidv4 } from 'uuid';
 import { ethers } from "ethers";
 import { PlayerLeagueSeasonService } from "./player-league-season-service.js";
@@ -24,8 +21,8 @@ class UserService {
 
     @inject("UserRepository")
     private userRepository:UserRepository
-    
-    
+
+
     constructor(
         private seasonService:SeasonService,
         private teamService:TeamService,
@@ -36,77 +33,79 @@ class UserService {
         private teamMarketOfferService:TeamMarketOfferService
     ) {}
 
-    async get(_id:string, options?:any) : Promise<User> {
-        return this.userRepository.get(_id, options)
+    get(_id:string): User | undefined {
+        return this.userRepository.get(_id)
     }
 
-    
-    async getByIds(ids: string[], options?: any): Promise<User[]> {
-        return this.userRepository.getByIds(ids, options)
+
+    getByIds(ids: string[]): User[] {
+        return this.userRepository.getByIds(ids)
     }
 
-    async put(user:User, options?:any) : Promise<void> {
-        return this.userRepository.put(user, options)
+    put(user:User): User {
+        return this.userRepository.put(user)
     }
 
-    async delete(user:User, options?:any) : Promise<void> {
-        return this.userRepository.delete(user, options)
+    delete(user:User): void {
+        return this.userRepository.delete(user)
     }
 
-    async getByAddress(address:string, options?:any) : Promise<User> {
-        return this.userRepository.getByAddress(address, options)
+    getByAddress(address:string): User | undefined {
+        return this.userRepository.getByAddress(address)
     }
 
-    async getByDiscordId(discordId:string, options?:any) : Promise<User> {
-        return this.userRepository.getByDiscordId(discordId, options)
+    getByDiscordId(discordId:string): User | undefined {
+        return this.userRepository.getByDiscordId(discordId)
     }
 
-    async getAuthInfo(user:User, season:Season) {
+    getAuthInfo(user:User, season:Season) {
 
-        let teams:Team[]  = await this.teamService.getByUser(user)
+        let teams:Team[] = this.teamService.getByUser(user)
         let primaryTeam = teams[0]
 
-        let tls:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(primaryTeam, season)
+        let tls:TeamLeagueSeason | undefined = primaryTeam
+            ? this.teamLeagueSeasonService.getByTeamSeason(primaryTeam, season)
+            : undefined
 
 
-        let authInfo:any = { 
-          _id: user._id, 
-          discordUsername: user.discordProfile?.global_name, 
+        let authInfo:any = {
+          _id: user._id,
+          discordUsername: user.discordProfile?.global_name,
           discordId: user.discordId,
-          address: user.address, 
+          address: user.address,
           teams: teams.map(t => ({ _id: t._id, name: t.name })),
           leagueId: tls?.leagueId,
         }
-    
+
         if (user.address) {
-            authInfo.diamondMintPasses = await this.diamondMintPassService.getUnmintedByUser(user)
+            authInfo.diamondMintPasses = this.diamondMintPassService.getUnmintedByUser(user)
         }
-        
+
         if (primaryTeam) {
-            authInfo.offChainDiamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, primaryTeam._id)
+            authInfo.offChainDiamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, primaryTeam._id)
         }
 
 
         return authInfo
     }
 
-    async getViewModel(currentDate:Date, user:User, season:Season) {
+    getViewModel(currentDate:Date, user:User, season:Season) {
 
         let vm:any = {}
 
-        let teams:Team[] = await this.teamService.getByUser(user)
+        let teams:Team[] = this.teamService.getByUser(user)
         let team = teams[0]
 
         let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
 
-        vm.teamInfo = await this.teamService.getTeamViewModel(team, season, seasonInfo, user, currentDate)
+        vm.teamInfo = this.teamService.getTeamViewModel(team, season, seasonInfo, user)
 
-        vm.teamInfo.team.diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
-        vm.teamInfo.team.diamondMintPasses = await this.diamondMintPassService.getUnmintedByUser(user)
-        
-        let inactivePlss = await this.playerLeagueSeasonService.getMostRecentInactiveByUserSeason(user, season)
-        let inactivePlainPlss = inactivePlss.map(pls => pls.get({ plain: true }))
-        
+        vm.teamInfo.team.diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
+        vm.teamInfo.team.diamondMintPasses = this.diamondMintPassService.getUnmintedByUser(user)
+
+        let inactivePlss = this.playerLeagueSeasonService.getMostRecentInactiveByUserSeason(user, season)
+        let inactivePlainPlss = inactivePlss
+
         let inactivePlainPitcherPlss = inactivePlainPlss.filter(pls => pls.player.primaryPosition == Position.PITCHER)
         let inactivePlainHitterPlss = inactivePlainPlss.filter(pls => pls.player.primaryPosition != Position.PITCHER)
 
@@ -114,7 +113,7 @@ class UserService {
         vm.inactiveHitters = inactivePlainHitterPlss.map(pls => this.teamService.translatePLSToPlayerRowViewModel(pls.player, pls, false))
 
 
-        let gamesPlayed = vm.teamInfo.team.overallRecord.wins + vm.teamInfo.team.overallRecord.losses 
+        let gamesPlayed = vm.teamInfo.team.overallRecord.wins + vm.teamInfo.team.overallRecord.losses
 
         if (vm.teamInfo?.inProgressGame?._id != undefined) {
             gamesPlayed++
@@ -134,34 +133,34 @@ class UserService {
                 gamesPlayed: gamesPlayed
             }
         }
-        
+
 
 
 
         return vm
-    
+
     }
 
-    async getOrCreateBotUser(options?:any): Promise<User> {
+    getOrCreateBotUser(): User {
 
-        let existingUser:User = await this.getByAddress(ethers.ZeroAddress, options)
+        let existingUser = this.getByAddress(ethers.ZeroAddress)
 
         if (existingUser) {
             return existingUser
         }
 
-        let user:User = new User()
+        let user:User = {
+            _id: uuidv4(),
+            address: ethers.ZeroAddress,
+            discordId: null,
+            discordAccessToken: null,
+            discordRefreshToken: null,
+            discordProfile: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
 
-        user._id = uuidv4()
-        user.address = ethers.ZeroAddress
-        user.discordId = undefined
-        user.discordAccessToken = undefined
-        user.discordRefreshToken = undefined
-        user.discordProfile = undefined
-
-        await this.put(user, options)
-
-        return user
+        return this.put(user)
 
     }
 

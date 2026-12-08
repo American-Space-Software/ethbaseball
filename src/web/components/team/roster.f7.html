@@ -1,14 +1,14 @@
 <template>
 
     <div>
-                
+
         <div class="block-title block-title-medium lineup-title">
             Lineup
 
             <div class="tx-toolbar-right">
 
-                ${teamComponentService.isTeamOwner() && !teamComponentService.team.isQueued ? $h`
-                    
+                ${teamRosterComponentService.isTeamOwner() && !teamRosterComponentService.team.isQueued ? $h`
+
                     <div class="segmented" style="margin-right: 10px;">
                         <a class="button button-small button-outline" href="${universeWebService.startDateLink(`/players/?rank=0`)}">➕ Add</a>
                         <a class="button button-small button-outline" @click="${dropPlayersClick}">${showDropButtons ? 'Cancel Drop' : '⛔ Drop'}</a>
@@ -25,15 +25,15 @@
 
         </div>
 
-        <div class=" block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-        
-            ${teamComponentService.selected == "stats" ? $h`
+        <div class=" block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+
+            ${teamRosterComponentService.selected == "stats" ? $h`
                 <hitter-stats hitters=${displayHitters} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('hitters', true)}" statprop="seasonStats" startindex="${0}">
                 </hitter-stats>
             ` : $h` `}
 
-            ${teamComponentService.selected == "ratings" ? $h`
+            ${teamRosterComponentService.selected == "ratings" ? $h`
                 <hitter-ratings hitters=${displayHitters} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('hitters', true)}" startindex="${0}">
                 </hitter-ratings>
@@ -45,15 +45,15 @@
             Bench
         </div>
 
-        <div class=" block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-        
-            ${teamComponentService.selected == "stats" ? $h`
+        <div class=" block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+
+            ${teamRosterComponentService.selected == "stats" ? $h`
                 <hitter-stats hitters=${displayAvailableHitters} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('hitters', true)}" statprop="seasonStats" startindex="${8}">
                 </hitter-stats>
             ` : $h` `}
 
-            ${teamComponentService.selected == "ratings" ? $h`
+            ${teamRosterComponentService.selected == "ratings" ? $h`
                 <hitter-ratings hitters=${displayAvailableHitters} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('hitters', true)}" startindex="${8}">
                 </hitter-ratings>
@@ -68,15 +68,15 @@
             Starting Pitchers <span class="block-title-detail">Set pitcher priority. The next starter has the highest stamina with rotation priority the tiebreaker.</span>
         </div>
 
-        <div class="block block-outline block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-            ${teamComponentService.selected == "stats" ? $h`
+        <div class="block block-outline block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+            ${teamRosterComponentService.selected == "stats" ? $h`
                 <pitcher-stats pitchers=${displayPitchers} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('pitchers', true)}" statprop="seasonStats" startindex="${0}">
                     <span />
                 </pitcher-stats>
             ` : $h` `}
 
-            ${teamComponentService.selected == "ratings" ? $h`
+            ${teamRosterComponentService.selected == "ratings" ? $h`
                 <pitcher-ratings pitchers=${displayPitchers} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters} movefilter="${moveFilter}" actions="${getActions('pitchers', true)}" startindex="${0}">
                     <span />
                 </pitcher-ratings>
@@ -88,15 +88,15 @@
             Bullpen
         </div>
 
-        <div class="block block-outline block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-            ${teamComponentService.selected == "stats" ? $h`
+        <div class="block block-outline block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+            ${teamRosterComponentService.selected == "stats" ? $h`
                 <pitcher-stats pitchers=${displayAvailablePitchers} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters}
                     movefilter="${moveFilter}" actions="${getActions('pitchers', true)}" statprop="seasonStats" startindex="${5}">
                     <span />
                 </pitcher-stats>
             ` : $h` `}
 
-            ${teamComponentService.selected == "ratings" ? $h`
+            ${teamRosterComponentService.selected == "ratings" ? $h`
                 <pitcher-ratings pitchers=${displayAvailablePitchers} sortable="false" pagesize=${PAGE_SIZE} filters=${rosterFilters} movefilter="${moveFilter}" actions="${getActions('pitchers', true)}" startindex="${5}">
                     <span />
                 </pitcher-ratings>
@@ -127,7 +127,7 @@
                             <p>
                             Are you sure you want to drop ${dropPlayer?.fullName}? They will become a free agent that can be signed by any team.
                             </p>
-                            
+
                             <p>
                               <strong>Player Buyout: </strong><br />
                               ${universeWebService.displayDiamonds(DEFAULT_DROP_PLAYER_DIAMONDS)}
@@ -135,12 +135,12 @@
 
                             <p>
                               <strong>Balance:</strong><br />
-                              ${universeWebService.displayDiamonds(teamComponentService.offChainDiamondBalance)}
+                              ${universeWebService.displayDiamonds(teamRosterComponentService.offChainDiamondBalance)}
                             </p>
 
 
                             <a @click="${dropButtonClick}" class="button button-fill color-red drop-button">Drop</a>
-                            
+
                         ` : $h`                         
                             You need a balance of at least ${universeWebService.displayDiamonds(DEFAULT_DROP_PLAYER_DIAMONDS)} to drop a player.
                         `}
@@ -163,7 +163,8 @@
 
   import { ContainerService } from "../../../service/container-service"
   import { UniverseWebService } from "../../service/universe-web-service"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
   import { PlayerWebService } from "../../service/player-web-service.ts"
 
   import { DEFAULT_DROP_PLAYER_DIAMONDS } from "../../../service/enums.ts"
@@ -173,20 +174,20 @@
 
     let universeWebService = ContainerService.getInstance(UniverseWebService)
     let env = ContainerService.getInstance("env")()
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
     let playerWebService = ContainerService.getInstance(PlayerWebService)
 
     let PAGE_SIZE = 25
 
-    let displayHitters = teamComponentService.getDisplayHitters()
-    let displayPitchers = teamComponentService.getDisplayPitchers()
+    let displayHitters = teamRosterComponentService.getDisplayHitters()
+    let displayPitchers = teamRosterComponentService.getDisplayPitchers()
 
-    let displayAvailableHitters = teamComponentService.getDisplayAvailableHitters()
-    let displayAvailablePitchers = teamComponentService.getDisplayAvailablePitchers()
+    let displayAvailableHitters = teamRosterComponentService.getDisplayAvailableHitters()
+    let displayAvailablePitchers = teamRosterComponentService.getDisplayAvailablePitchers()
 
 
     let dropPlayer
-    let canAffordDrop = teamComponentService.canAffordDrop()
+    let canAffordDrop = teamRosterComponentService.canAffordDrop()
 
     let showDropButtons = false
 
@@ -199,8 +200,8 @@
 
       try {
 
-        if (teamComponentService.hasChanges) {
-            await teamComponentService.save()
+        if (teamRosterComponentService.hasChanges) {
+            await teamRosterComponentService.save()
         }
 
         await playerWebService.dropPlayer(dropPlayer)
@@ -228,17 +229,17 @@
     const refreshLineup = () => {
 
         displayHitters.length = 0
-        displayHitters.push(...teamComponentService.getDisplayHitters())
+        displayHitters.push(...teamRosterComponentService.getDisplayHitters())
 
         displayPitchers.length = 0
-        displayPitchers.push(...teamComponentService.getDisplayPitchers())
+        displayPitchers.push(...teamRosterComponentService.getDisplayPitchers())
 
 
         displayAvailableHitters.length = 0
-        displayAvailableHitters.push(...teamComponentService.getDisplayAvailableHitters())
+        displayAvailableHitters.push(...teamRosterComponentService.getDisplayAvailableHitters())
 
         displayAvailablePitchers.length = 0
-        displayAvailablePitchers.push(...teamComponentService.getDisplayAvailablePitchers())
+        displayAvailablePitchers.push(...teamRosterComponentService.getDisplayAvailablePitchers())
 
         $f7.emit('roster-refresh-lineup')
 
@@ -247,9 +248,9 @@
     const saveClick = async (e) => {
 
         try {
-            await teamComponentService.save()
+            await teamRosterComponentService.save()
 
-            await teamComponentService.loadTeam(teamComponentService.team._id, universeWebService.getStartDate(), { forceRefresh: true })
+            await teamRosterComponentService.loadTeam(teamRosterComponentService.team._id, universeWebService.getStartDate(), { forceRefresh: true })
 
             resetMoves()
 
@@ -319,7 +320,7 @@
 
         //Get if move is already active
         let selectedId = moveActive[moveTarget]
-  
+
         //Reset all move buttons
         resetMoves()
 
@@ -331,7 +332,7 @@
 
             moveFilter.moveTarget = moveTarget
             moveFilter.isMoveTarget = true
-            moveFilter.position = teamComponentService.isBenchSpot(spot) ? teamComponentService.getPlayerBySpot(spot, false)?.primaryPosition : undefined
+            moveFilter.position = teamRosterComponentService.isBenchSpot(spot) ? teamRosterComponentService.getPlayerBySpot(spot, false)?.primaryPosition : undefined
             moveFilter.showEmpty = true
             moveFilter.hidePitcherSlot = true
 
@@ -346,15 +347,15 @@
 
 
         } else {
-            console.log(JSON.stringify(teamComponentService.teamViewModel.team.lineups))
+            console.log(JSON.stringify(teamRosterComponentService.teamViewModel.team.lineups))
 
             let currentPlayerId = $(e.srcElement).data('id')
-            
+
             if (currentPlayerId != selectedId) {
-                teamComponentService.moveToRoster(selectedId, currentPlayerId, parseInt(spot), 0, isPitcher)
+                teamRosterComponentService.moveToRoster(selectedId, currentPlayerId, parseInt(spot), 0, isPitcher)
             }
-            
-            console.log(JSON.stringify(teamComponentService.teamViewModel.team.lineups))
+
+            console.log(JSON.stringify(teamRosterComponentService.teamViewModel.team.lineups))
 
             resetMoves()
 
@@ -377,12 +378,12 @@
 
         let dropId = $(e.srcElement).data('id')
 
-        dropPlayer = teamComponentService.getPlayer(dropId)
+        dropPlayer = teamRosterComponentService.getPlayer(dropId)
         await $update()
 
         $f7.popup.open('.drop-popup')
 
-        //   teamComponentService.dropPlayer(dropId)
+        //   teamRosterComponentService.dropPlayer(dropId)
 
 
 
@@ -411,14 +412,14 @@
 
 
     const showMoveRoster = (p, moveTarget) => {
-        
+
         if (showDropButtons) return false
         if (moveFilter.hidePitcherSlot == true && p.fullName == "Pitcher Slot") return false
         if (moveFilter.moveTarget && moveFilter.moveTarget != moveTarget) return false
         if (moveTarget == "roster-pitchers" && moveFilter.showEmpty && p?._id == undefined) return true
         if (!p) return false
         if (moveActive[moveTarget] && moveTarget == "roster-hitters" && moveFilter.position && p._id && p.primaryPosition != moveFilter.position) return false
-        if (moveFilter.showEmpty && p?._id == undefined && !teamComponentService.hasLineupPosition(moveFilter.position)) return true
+        if (moveFilter.showEmpty && p?._id == undefined && !teamRosterComponentService.hasLineupPosition(moveFilter.position)) return true
         if (p._id) return true
         if (moveActive[moveTarget] && (p._id != undefined || p.primaryPosition == moveFilter.position)) return true
         if (moveFilter.position && moveFilter.position == p.primaryPosition) return true
@@ -443,7 +444,7 @@
         return () => {
 
 
-            if (teamComponentService.isTeamOwner() && !teamComponentService.team.isQueued ) {
+            if (teamRosterComponentService.isTeamOwner() && !teamRosterComponentService.team.isQueued ) {
 
                 switch (type) {
                     case "hitters":
@@ -502,7 +503,7 @@
 
     const statsChange = async (e) => {
 
-        teamComponentService.selected = $(e.srcElement).val()
+        teamRosterComponentService.selected = $(e.srcElement).val()
 
         refreshLineup()
 
@@ -510,7 +511,7 @@
 
     }
 
-    
+
     const fillButton = (element) => {
         element.removeClass("button-outline")
         element.addClass("button-fill")

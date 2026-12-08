@@ -1,7 +1,7 @@
+import { Player } from "../../repository/dtos.js"
 import { inject, injectable } from "inversify";
 import axios from "axios"
 import { HitterPitcher, PlayerGrade } from "../../service/enums.js";
-import { Player } from "../../dto/player.js";
 import { UniverseWebService } from "./universe-web-service.js";
 import { PlayerSharedService } from "../../service/shared/player-shared-service.js";
 import { PitchType, Position } from 'baseball-sim-engine';

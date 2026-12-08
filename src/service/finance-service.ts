@@ -1,16 +1,11 @@
 import { inject, injectable } from "inversify";
 
-import { Team } from "../dto/team.js";
+import { Team, TeamLeagueSeason } from "../repository/dtos.js";
 
-import { Player } from "../dto/player.js";
-
-import { FinanceSeason, GameTeamFinance, Revenue, RewardPerTeam} from "./enums.js";
+import { FinanceSeason, GameTeamFinance, Revenue, RewardPerTeam } from "./enums.js";
 
 import { LineupService } from "./lineup-service.js";
-import { Season } from "../dto/season.js";
-import { TeamLeagueSeason } from "../dto/team-league-season.js";
-import { PlayerLeagueSeason } from "../dto/player-league-season.js";
-import { PlayerChange, Position }  from 'baseball-sim-engine';
+import { PlayerChange } from 'baseball-sim-engine';
 
 
 const MIN_TICKET_PRICE = 1
@@ -53,16 +48,14 @@ class FinanceService {
         // financeSeason.revenue.seasonToDate.localMedia = (BigInt(financeSeason.revenue.seasonToDate.localMedia) + BigInt(gameTeamFinance.localTvRevenue)).toString()
         // financeSeason.revenue.seasonToDate.nationalMedia = (BigInt(financeSeason.revenue.seasonToDate.nationalMedia) + BigInt(gameTeamFinance.nationalTvRevenue)).toString()
         // financeSeason.revenue.seasonToDate.seasonTickets = (BigInt(financeSeason.revenue.seasonToDate.seasonTickets) + BigInt(gameTeamFinance.seasonTicketRevenue)).toString()
-        financeSeason.revenue.seasonToDate.total = (BigInt(financeSeason.revenue.seasonToDate.total) + 
+        financeSeason.revenue.seasonToDate.total = (BigInt(financeSeason.revenue.seasonToDate.total) +
                                                    BigInt(gameTeamFinance.totalRevenue)).toString()
         financeSeason.revenue.seasonToDate.perGame = BigInt(financeSeason.totalGamesPlayed) > 0 ? (BigInt(financeSeason.revenue.seasonToDate.total) / BigInt(financeSeason.totalGamesPlayed)).toString() : BigInt(0).toString()
 
 
     }
 
-    setFinancialProjections(
-                          tls:TeamLeagueSeason
-                        ) {
+    setFinancialProjections(tls:TeamLeagueSeason) {
 
 
         //Set projected revenue remaining
@@ -71,14 +64,12 @@ class FinanceService {
 
         //And totals
         tls.financeSeason.revenue.projectedTotal.total = BigInt(0).toString() //this.calculateTotalRevenue(tls.financeSeason.revenue.projectedTotal).toString()
-                    
-        tls.changed('financeSeason', true)
 
     }
 
 
     calculateTotalFanInterest(tls:TeamLeagueSeason) {
-        return tls.fanInterestShortTerm * .5 + tls.fanInterestLongTerm * .5
+        return (tls.fanInterestShortTerm ?? 0) * .5 + (tls.fanInterestLongTerm ?? 0) * .5
     }
 
     // calculateTicketPrice(leagueRank:number, fanInterestShortTerm:number, fanInterestLongTerm:number, cityPopulation:number, stadiumCapacity:number) : bigint {
@@ -101,12 +92,12 @@ class FinanceService {
 
         Array.from({ length: leagueRank - 1 }, () => {
             leagueRankFactor *= .5
-        })    
-        
-        const interestFactor = (fanInterestShortTerm + fanInterestLongTerm) / 2 
-        const populationFactor = (cityPopulation / stadiumCapacity) * .1 
+        })
 
-        
+        const interestFactor = (fanInterestShortTerm + fanInterestLongTerm) / 2
+        const populationFactor = (cityPopulation / stadiumCapacity) * .1
+
+
         //Is there more or less demand than average?
         return PlayerChange.getChange(1, (1 * leagueRankFactor * interestFactor * populationFactor))
 
@@ -141,7 +132,7 @@ class FinanceService {
         return ticketPrice * BigInt(tickets)
     }
 
-    calculateSeasonTicketRevenuePerGame(ticketPrice:bigint,  tickets:number) : bigint {
+    calculateSeasonTicketRevenuePerGame(ticketPrice:bigint, tickets:number) : bigint {
         return ticketPrice * BigInt(tickets)
     }
 
@@ -166,7 +157,7 @@ class FinanceService {
 
     //     let ticketsSold = Math.floor(gateTicketsPercent * stadiumCapacity)
 
-    //     if (ticketsSold < minTicketsSold) ticketsSold = minTicketsSold 
+    //     if (ticketsSold < minTicketsSold) ticketsSold = minTicketsSold
     //     if (ticketsSold > maxTicketsSold) ticketsSold = maxTicketsSold
 
     //     if (ticketsSold < 0) {
@@ -174,7 +165,7 @@ class FinanceService {
     //     }
 
     //     return ticketsSold
-        
+
     // }
 
     getLeagueRankModifier(leagueRank:number) {
@@ -183,7 +174,7 @@ class FinanceService {
 
         Array.from({ length: leagueRank - 1 }, () => {
             leagueRankModifier *= .5
-        })    
+        })
 
         return leagueRankModifier
     }
@@ -239,14 +230,14 @@ class FinanceService {
     }
 
     /**
-     * Rewards are split based on a blended rating that uses both your team’s long-term strength and its current-season performance. 
-     * Higher-rated teams receive a larger share of the pool, lower-rated teams receive a smaller share, and every team always earns something. 
+     * Rewards are split based on a blended rating that uses both your team’s long-term strength and its current-season performance.
+     * Higher-rated teams receive a larger share of the pool, lower-rated teams receive a smaller share, and every team always earns something.
      * The system scales smoothly, so even small rating improvements increase your rewards, while bigger jumps make a noticeable difference.
-     * @param totalRewards 
-     * @param teams 
-     * @returns 
+     * @param totalRewards
+     * @param teams
+     * @returns
      */
-    calculateRewardsPerTeam( totalRewards: number, teams: Team[] ) : RewardPerTeam[] {
+    calculateRewardsPerTeam(totalRewards:number, teams:Team[]) : RewardPerTeam[] {
 
         const BASE_RATING = 1500
         const STEP = 300

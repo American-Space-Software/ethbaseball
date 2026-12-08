@@ -1,6 +1,5 @@
 import { Wallet, ethers } from "ethers"
 import { inject, injectable } from "inversify"
-import { Universe } from "../dto/universe.js"
 import { WalletService } from "./wallet-service.js"
 
 

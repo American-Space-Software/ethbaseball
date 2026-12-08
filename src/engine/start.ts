@@ -1,3 +1,4 @@
+import { Universe } from "../repository/dtos.js"
 import { getContainer, setConfig, setDiamondsAddress, setFees, setUniverse } from "./inversify.config.js"
 
 import { ProcessConfig } from "../process-config.js"
@@ -6,12 +7,8 @@ import { DeployService } from "../service/deploy-service.js"
 import { DiamondService } from "../service/diamond-service.js"
 import { UniverseService } from "../service/universe-service.js"
 import { IPFSService } from "../service/ipfs-service.js"
-import { Universe } from "../dto/universe.js"
 import dayjs from "dayjs"
 import { ERCIndexResult, UniverseIndexerService } from "../service/universe-indexer-service.js"
-import { ContractState } from "../dto/contract-state.js"
-import { ProcessedEvent, ProcessedTransaction, ProcessedTransactionToken, ProcessedTransactionTrader } from "../dto/processed-transaction.js"
-import { Owner } from "../dto/owner.js"
 import { MintPassIndexerService } from "../service/mint-pass-indexer-service.js"
 import { SchemaService } from "../service/data/schema-service.js"
 
@@ -49,6 +46,7 @@ let startEngine = async () => {
   let container = await getContainer()
  
   let schemaService: SchemaService = container.get(SchemaService)
+  await schemaService.load()
   let deployService: DeployService = container.get(DeployService)
   let diamondService: DiamondService = container.get(DiamondService)
   let universeService: UniverseService = container.get(UniverseService)
@@ -58,13 +56,8 @@ let startEngine = async () => {
   let minterWalletAddress: string = container.get("minterWalletAddress")
   let adminWalletAddress:string = container.get("adminWalletAddress")
   let teamTransactionService:TeamTransactionService = container.get(TeamTransactionService)
-  let sequelize = container.get("sequelize")
-
-  let s = await sequelize()
 
   let discordService:DiscordService = container.get(DiscordService)
-
-  await schemaService.load()
 
   console.log(`Loaded admin wallet ${adminWalletAddress} with minter wallet ${minterWalletAddress}`)
   
@@ -72,16 +65,20 @@ let startEngine = async () => {
 
     console.time('Clearing processed transaction data...')
 
-    ContractState.destroy({ where: {} })
-
-    ProcessedTransactionToken.destroy({ where: {}})
-    ProcessedTransactionTrader.destroy({ where: {} })
-    ProcessedEvent.destroy({ where: {} })
-    ProcessedTransaction.destroy({ where: {} })
-
-    Owner.destroy({ where: {} })
-
-
+    schemaService.transaction(() => {
+      const database = schemaService.getDatabase()
+      database.exec(`
+        UPDATE diamond_mint_pass SET processedTransactionId = NULL;
+        UPDATE processed_event SET offChainEventId = NULL;
+        DELETE FROM offchain_event WHERE processedEventId IS NOT NULL;
+        DELETE FROM processed_event;
+        DELETE FROM processed_transaction_token;
+        DELETE FROM processed_transaction_trader;
+        DELETE FROM processed_transaction;
+        DELETE FROM contract_state;
+        DELETE FROM owner;
+      `)
+    })
 
     console.timeEnd('Clearing processed transaction data...')
 
@@ -91,28 +88,32 @@ let startEngine = async () => {
   //First load the universe.
   let universe: Universe
 
-  await s.transaction(async (t1) => {
+  schemaService.transaction(() => {
   
-      let options = { transaction: t1 }
 
-        universe = await universeService.getActive(options)
+        universe = universeService.getActive()
 
         if (!universe) {
 
-          universe = new Universe()
-
-          universe._id = uuidv4()
-          universe.name = "Ethereum Baseball League"
-          universe.symbol = "EBLD"
-
-          universe.currentDate = SIM_DATE
-          universe.adminAddress = adminWalletAddress
-          universe.minterAddress = minterWalletAddress
+          universe = {
+            _id: uuidv4(),
+            name: "Ethereum Baseball League",
+            symbol: "EBLD",
+            currentDate: SIM_DATE.toISOString(),
+            adminAddress: adminWalletAddress,
+            minterAddress: minterWalletAddress,
+            diamondAddress: null,
+            ipfsCid: null,
+            descriptionMarkdown: null,
+            coverImageId: null,
+            dateCreated: null,
+            lastUpdated: null
+          }
 
           //Make sure we have leagues/teams, etc.
-          await universeService.setup(universe, config, options)
+          universeService.setup(universe, config)
 
-          await universeService.put(universe, options)
+          universe = universeService.put(universe)
 
         }
 

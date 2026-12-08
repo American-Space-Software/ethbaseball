@@ -1,8 +1,8 @@
+import { Player, Universe, User, Team, TeamLeagueSeason, PlayerLeagueSeason, Season, League, Game } from "../repository/dtos.js"
 import { inject, injectable } from 'inversify';
 
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, ChatInputCommandInteraction, Client, EmbedBuilder,  Events,  InteractionResponse,  Message,  TextChannel,  bold } from 'discord.js';
 
-import { Player } from '../dto/player.js';
 import { ASCIIService } from './ascii-service.js';
 import { ethers } from 'ethers';
 import commands from "../engine/commands/commands.js"
@@ -14,21 +14,10 @@ import { GameService } from './data/game-service.js';
 import { TeamQueueService } from './data/team-queue-service.js';
 import { UniverseService } from './universe-service.js';
 import { LeagueService } from './data/league-service.js';
-import { Universe } from '../dto/universe.js';
 import { PlayerLeagueSeasonService } from './data/player-league-season-service.js';
 import { TeamLeagueSeasonService } from './data/team-league-season-service.js';
-import { User } from '../dto/user.js';
 import { ContractType, SeasonInfo } from './enums.js';
-import { Team } from '../dto/team.js';
-import { TeamLeagueSeason } from 'src/dto/team-league-season.js';
-import { PlayerLeagueSeason } from 'src/dto/player-league-season.js';
-import { Season } from '../dto/season.js';
-import { League } from '../dto/league.js';
 import { RotationPitcher } from 'baseball-sim-engine';
-import { Game } from '../dto/game.js';
-
-
-
 const NO_WALLET = "Not connected to wallet."
 
 
@@ -53,7 +42,7 @@ class DiscordService {
         private universeService:UniverseService,
         private leagueService:LeagueService,
         @inject("discord") private discord:Client,
-        @inject("universe") private universe:Universe,
+        @inject("universe") private universe:Function,
         private playerLeagueSeasonService:PlayerLeagueSeasonService,
         private teamLeagueSeasonService:TeamLeagueSeasonService,    
     ) {}
@@ -176,7 +165,7 @@ class DiscordService {
             let offset = pageNumber * limit
 
             let plss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
-            let plssPlain = plss.map(p => p.get({ plain: true }))
+            let plssPlain = plss
 
 
             let players:Player[] = plssPlain.map(p => p.player)
@@ -245,7 +234,7 @@ class DiscordService {
             }
 
 
-            let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, universe.currentDate)
+            let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, new Date(universe.currentDate))
             let gamesPlayed = tls.overallRecord.wins + tls.overallRecord.losses 
 
             const inProgressGames = await this.gameService.getInProgressByTeam(team)
@@ -264,7 +253,7 @@ class DiscordService {
             let plss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
             let startingPitcher:RotationPitcher = this.teamService.getStartingPitcherFromPLS(tls.lineups[0].rotation, plss)
 
-            this.teamService.validateLineup(team, tls.lineups[0], plss.map( pls => pls.get({ plain: true})), startingPitcher)
+            this.teamService.validateLineup(team, tls.lineups[0], plss, startingPitcher)
 
 
             let teamRating = (team.longTermRating.rating + team.seasonRating.rating) / 2

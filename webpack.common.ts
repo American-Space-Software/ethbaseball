@@ -282,7 +282,7 @@ let serviceWorkerConfig = {
 let engineConfig = {
   entry: "./src/engine/index.ts",
   target: "node",
-  externals: ['sequelize', 'sequelize-typescript', 'mariadb', 'discord.js', 'umzug', 'libp2p', 'chatgpt' ],
+  externals: ['better-sqlite3', 'discord.js', 'umzug', 'libp2p', 'chatgpt' ],
   externalsPresets: { 
     node: true 
   },    
@@ -375,7 +375,7 @@ let engineConfig = {
 let webServerConfig = {
   entry: "./src/web-server/index.ts",
   target: "node",
-  externals: ['sequelize', 'sequelize-typescript', 'mariadb', 'express', 'discord.js', 'umzug', 'chatgpt'],
+  externals: ['better-sqlite3', 'express', 'discord.js', 'umzug', 'chatgpt'],
   externalsPresets: { 
     node: true 
   },    
@@ -440,7 +440,7 @@ let webServerConfig = {
 let indexConfig = {
   entry: "./src/index.ts",
   target: "node",
-  externals: ['sequelize', 'sequelize-typescript', 'mariadb', 'discord.js', 'umzug', 'libp2p', 'chatgpt', 'express' ],
+  externals: ['better-sqlite3', 'discord.js', 'umzug', 'libp2p', 'chatgpt', 'express' ],
   externalsPresets: { 
     node: true 
   },    
@@ -516,7 +516,7 @@ let indexConfig = {
 let deployCommandsConfig = {
   entry: "./src/engine/deploy-commands.ts",
   target: "node",
-  externals: ['sequelize', 'sequelize-typescript', 'mariadb', 'express', 'discord.js', 'umzug'],
+  externals: ['better-sqlite3', 'express', 'discord.js', 'umzug'],
   externalsPresets: { 
     node: true 
   },    

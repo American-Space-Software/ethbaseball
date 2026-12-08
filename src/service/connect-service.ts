@@ -1,13 +1,11 @@
 import { inject, injectable } from "inversify";
 import { ConnectLinkRepository } from "../repository/connect-link-repository.js";
-import { ConnectLink } from "../dto/connect-link.js";
 import dayjs from "dayjs";
 import { ethers } from "ethers";
-import { Owner } from "../dto/owner.js";
-import { OwnerService } from "./data/owner-service.js";
 import { SignatureTokenRepository } from "../repository/signature-token-repository.js";
 import { UserService } from "./data/user-service.js";
-import { User } from "../dto/user.js";
+import { SchemaService } from "./data/schema-service.js";
+import { ConnectLink, User } from "../repository/dtos.js";
 
 @injectable()
 class ConnectService {
@@ -18,100 +16,95 @@ class ConnectService {
     @inject("SignatureTokenRepository")
     private signatureTokenRepository:SignatureTokenRepository
 
-    @inject("sequelize")
-    private sequelize:Function
-
     constructor(
-        private ownerService:OwnerService,
-        private userService:UserService
+        private userService:UserService,
+        private schemaService:SchemaService
     ) {}
 
-    async createConnectLink(discordId:string, discordUsername:string, options?:any) {
+    createConnectLink(discordId:string, discordUsername:string): ConnectLink {
 
-        //Expire/remove any existing.
-        let existing:ConnectLink[] = await this.connectLinkRepository.getByDiscordId(discordId)
-        
-        for (let c of existing) {
-            await this.connectLinkRepository.delete(c, options)
-        }
+        return this.schemaService.transaction(() => {
 
-        //Now create a new one.
-        let connectLink:ConnectLink = new ConnectLink()
+            //Expire/remove any existing.
+            let existing:ConnectLink[] = this.connectLinkRepository.getByDiscordId(discordId)
 
-        connectLink.discordId = discordId
-        connectLink.discordUsername = discordUsername
+            for (let c of existing) {
+                this.connectLinkRepository.delete(c)
+            }
 
-        //Save it.
-        await this.connectLinkRepository.put(connectLink, options)
+            //Now create a new one.
+            return this.connectLinkRepository.create({
+                discordId: discordId,
+                discordUsername: discordUsername,
+                discordMessageId: null,
+                discordChannelId: null,
+                discordGuildId: null
+            })
 
-        return connectLink
+        })
 
     }
 
-    async validateConnectLink(connectLink:ConnectLink, options?:any) {
+    validateConnectLink(connectLink:ConnectLink) {
 
         if (!connectLink) {
             throw new Error(`Connect link not found. Please /connect again in Discord.`)
         }
 
         let diff = dayjs().diff(dayjs(connectLink.dateCreated), 'minute')
-    
+
         if (diff > 15) {
             throw new Error(`Connect link has expired. Please /connect again in Discord.`)
         }
 
-
     }
 
-    async get(id:string, options?:any): Promise<ConnectLink> {
-        return this.connectLinkRepository.get(id, options)
+    get(id:string): ConnectLink | undefined {
+        return this.connectLinkRepository.get(id)
     }
 
-    async put(connectLink:ConnectLink, options?:any): Promise<ConnectLink> {
-        return this.connectLinkRepository.put(connectLink, options)
+    put(connectLink:ConnectLink): ConnectLink {
+        return this.connectLinkRepository.put(connectLink)
     }
 
-    async connectAddressToUser(userId, message:string, signature:string) : Promise<String> {
+    connectAddressToUser(userId:string, message:string, signature:string): string {
 
-        let recoveredAddress
+        return this.schemaService.transaction(() => {
 
-        let s = await this.sequelize()
-        await s.transaction(async (t1) => {
-        
-            let options = { transaction: t1 }
+            let user:User = this.userService.get(userId)
 
-            let user:User = await this.userService.get(userId, options)
+            if (!user) {
+                throw new Error("User not found.")
+            }
 
-            recoveredAddress = await this.validateSignature(message, signature, options)
+            let recoveredAddress = this.validateSignature(message, signature)
 
             //Find any existing users using this address and remove it.
-            let existing:User = await this.userService.getByAddress(recoveredAddress, options)
+            let existing:User = this.userService.getByAddress(recoveredAddress)
 
-            if (existing) {
+            if (existing && existing._id != user._id) {
 
                 existing.address = null
-                
+
                 if (existing.discordId) {
-                    await this.userService.put(existing, options)
+                    this.userService.put(existing)
                 } else {
-                    await this.userService.delete(existing, options)
+                    this.userService.delete(existing)
                 }
-                
+
             }
 
             user.address = recoveredAddress
-            user.changed("address", true)
 
-            await this.userService.put(user, options)
+            this.userService.put(user)
 
+            return recoveredAddress
 
         })
 
-        return recoveredAddress
-
     }
 
-    async validateSignature(message:string, signature:string, options?:any) {
+    validateSignature(message:string, signature:string): string {
 
         //Check if it has a valid signature.
         const recoveredAddress = ethers.verifyMessage(message, signature)
@@ -122,18 +115,15 @@ class ConnectService {
 
         const token = message.slice(message.indexOf("@") + 1).trim()
 
-        let signatureToken = await this.signatureTokenRepository.get(recoveredAddress, options)
+        let signatureToken = this.signatureTokenRepository.get(recoveredAddress)
 
-        if (token != signatureToken.token || signatureToken.expires < new Date(new Date().toUTCString())) {
+        if (!signatureToken || !signatureToken.expires || token != signatureToken.token || dayjs(signatureToken.expires).isBefore(dayjs())) {
             throw new Error("Invalid signature token.")
         }
 
         return recoveredAddress
     }
 
-    async removeUserId(owner:Owner, options?:any) {
-        return this.ownerService.removeUserId(owner, options)
-    }
 }
 
 

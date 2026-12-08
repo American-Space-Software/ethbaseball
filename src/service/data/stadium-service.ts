@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 
 import { StadiumRepository } from "../../repository/stadium-repository.js";
-import { Stadium } from "../../dto/stadium.js";
+import { Stadium } from "../../repository/dtos.js";
 
 
 @injectable()
@@ -14,12 +14,12 @@ class StadiumService {
     constructor(
     ) {}
 
-    async get(_id:string, options?:any) {
-        return this.stadiumRepository.get(_id, options)
+    get(_id:string) {
+        return this.stadiumRepository.get(_id)
     }
 
-    async put(stadium:Stadium, options?:any) {
-        return this.stadiumRepository.put(stadium, options)
+    put(stadium:Stadium) {
+        return this.stadiumRepository.put(stadium)
     }
 
 }

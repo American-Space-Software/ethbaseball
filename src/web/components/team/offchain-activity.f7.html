@@ -41,8 +41,8 @@
 
         </div>
 
-        
-     
+
+
     </div>
 
   </div>
@@ -65,7 +65,8 @@
   import { TeamWebService } from "../../service/team-web-service.ts"
   import { UniverseWebService } from "../../service/universe-web-service.ts"
 
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
 
 
   import { Position } from 'baseball-sim-engine';
@@ -80,7 +81,7 @@
     let env = ContainerService.getInstance("env")()
     let eventTarget = ContainerService.getInstance("eventTarget")
     let teamWebService = ContainerService.getInstance(TeamWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
     let universeWebService = ContainerService.getInstance(UniverseWebService)
 
 
@@ -109,18 +110,18 @@
             tabLink: "/l/standings", breadcrumbs: [
                 { text: "Home", path: "/"},
                 { 
-                    text: teamWebService.getTeamName(teamComponentService.team), 
-                    path: universeWebService.startDateLink(`/t/index/${teamComponentService.team._id}`) 
+                    text: teamWebService.getTeamName(teamRosterComponentService.team), 
+                    path: universeWebService.startDateLink(`/t/index/${teamRosterComponentService.team._id}`) 
                 }, { text: 'Transactions'}]
             }
         }))
 
 
         universeWebService.setMetadata(
-                `${teamComponentService.team.city?.name ? teamComponentService.team.city.name : ''} ${teamComponentService.team.name} Activity - Ethereum Baseball League`, 
+                `${teamRosterComponentService.team.city?.name ? teamRosterComponentService.team.city.name : ''} ${teamRosterComponentService.team.name} Activity - Ethereum Baseball League`, 
                 window.location.href, 
-                `${env.WEB}/image/thumbnail/1024/${teamComponentService.team.logoId}`, 
-                `View the activity for ${teamComponentService.team.city?.name ? teamComponentService.team.city.name : ''} ${teamComponentService.team.name} in Ethereum Baseball League.`
+                `${env.WEB}/image/thumbnail/1024/${teamRosterComponentService.team.logoId}`, 
+                `View the activity for ${teamRosterComponentService.team.city?.name ? teamRosterComponentService.team.city.name : ''} ${teamRosterComponentService.team.name} in Ethereum Baseball League.`
         ) 
 
 
@@ -134,15 +135,3 @@
 
   }
 </script>
-
-
-
-
-
-
-
-
-
-
-
-

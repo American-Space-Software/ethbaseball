@@ -1,14 +1,11 @@
 import { inject, injectable } from "inversify";
 
 import { TeamMarketOfferRepository } from "../../repository/team-market-offer-repository.js";
-import { TeamMarketOffer } from "../../dto/team-market-offer.js";
+import { TeamMarketOffer, PaginationOptions, User, Team, Player } from "../../repository/dtos.js";
 import { TeamMarketOfferStatus } from "../enums.js";
 import { UserService } from "./user-service.js";
 import { TeamService } from "./team-service.js";
 import { PlayerService } from "./player-service.js";
-import { User } from "../../dto/user.js";
-import { Team } from "../../dto/team.js";
-import { Player } from "../../dto/player.js";
 import { UserRepository } from "../../repository/user-repository.js";
 
 @injectable()
@@ -19,51 +16,49 @@ class TeamMarketOfferService {
 
     @inject("UserRepository")
     private userRepository:UserRepository
-    
 
     constructor(
         private teamService:TeamService,
         private playerService:PlayerService
     ) { }
 
-    async get(id:string, options?:any): Promise<TeamMarketOffer> {
-        return this.teamMarketOfferRepository.get(id, options)
+    get(id:string): TeamMarketOffer | undefined {
+        return this.teamMarketOfferRepository.get(id)
     }
 
-    async put(tmo:TeamMarketOffer, options?:any): Promise<TeamMarketOffer> {
-        return this.teamMarketOfferRepository.put(tmo, options)
+    put(tmo:TeamMarketOffer): TeamMarketOffer {
+        return this.teamMarketOfferRepository.put(tmo)
     }
 
-    async getPendingSaleListingByPlayerId(playerId:string, options?:any): Promise<TeamMarketOffer | undefined> {
-        return this.teamMarketOfferRepository.getPendingSaleListingByPlayerId(playerId, options)
+    getPendingSaleListingByPlayerId(playerId:string): TeamMarketOffer | undefined {
+        return this.teamMarketOfferRepository.getPendingSaleListingByPlayerId(playerId)
     }
 
-    async listPendingByPlayerId(playerId:string, options?:any): Promise<TeamMarketOffer[]> {
-        return this.teamMarketOfferRepository.listPendingByPlayerId(playerId, options)
+    listPendingByPlayerId(playerId:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listPendingByPlayerId(playerId)
     }
 
-    async getHighestPendingByPlayerId(playerId:string, options?:any): Promise<TeamMarketOffer | undefined> {
-        return this.teamMarketOfferRepository.getHighestPendingByPlayerId(playerId, options)
+    getHighestPendingByPlayerId(playerId:string): TeamMarketOffer | undefined {
+        return this.teamMarketOfferRepository.getHighestPendingByPlayerId(playerId)
     }
 
-    async listPendingByBuyerUserId(buyerUserId:string, options?:any): Promise<TeamMarketOffer[]> {
-        return this.teamMarketOfferRepository.listPendingByBuyerUserId(buyerUserId, options)
+    listPendingByBuyerUserId(buyerUserId:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listPendingByBuyerUserId(buyerUserId)
     }
 
+    listPendingByBuyerUserIdAndPlayerId(buyerUserId:string, playerId:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listPendingByBuyerUserIdAndPlayerId(buyerUserId, playerId)
+    }
 
-    async listPendingByBuyerUserIdAndPlayerId(buyerUserId:string, playerId:string, options?:any): Promise<TeamMarketOffer[]> {
-        return this.teamMarketOfferRepository.listPendingByBuyerUserIdAndPlayerId(buyerUserId, playerId, options)
-    }    
-
-    async listSaleListingsBySellerUserId(sellerUserId:string, options?:any) {
+    listSaleListingsBySellerUserId(sellerUserId:string) {
         return this.teamMarketOfferRepository.listSaleListingsBySellerUserId(sellerUserId)
     }
 
-    async listPendingSaleListings(options?:any): Promise<TeamMarketOffer[]> {
+    listPendingSaleListings(options?:PaginationOptions): TeamMarketOffer[] {
         return this.teamMarketOfferRepository.listPendingSaleListings(options)
-    }    
+    }
 
-    async getTeamMarketOfferViewModels(tmos:TeamMarketOffer[], options?:any): Promise<TeamMarketOfferViewModel[]> {
+    async getTeamMarketOfferViewModels(tmos:TeamMarketOffer[]): Promise<TeamMarketOfferViewModel[]> {
 
         let userIds:string[] = []
         let teamIds:string[] = []
@@ -85,9 +80,9 @@ class TeamMarketOfferService {
         teamIds = [...new Set(teamIds)]
         playerIds = [...new Set(playerIds)]
 
-        let users:User[] = userIds.length ? await this.userRepository.getByIds(userIds, options) : []
-        let teams:Team[] = teamIds.length ? await this.teamService.getByIds(teamIds, options) : []
-        let players:Player[] = playerIds.length ? await this.playerService.getByIds(playerIds, options) : []
+        let users:User[] = userIds.length ? await this.userRepository.getByIds(userIds) : []
+        let teams:Team[] = teamIds.length ? await this.teamService.getByIds(teamIds) : []
+        let players:Player[] = playerIds.length ? this.playerService.getByIds(playerIds) : []
 
         let usersById:Map<string, User> = new Map(users.map((user) => [user._id, user]))
         let teamsById:Map<string, Team> = new Map(teams.map((team) => [team._id, team]))
@@ -108,7 +103,7 @@ class TeamMarketOfferService {
 
         return {
 
-            _id: tmo._id,
+            _id: tmo._id!,
 
             buyerUser: buyerUser ? {
                 _id: buyerUser._id,
@@ -148,8 +143,8 @@ class TeamMarketOfferService {
 
     }
 
-    async getHighestBidsForUserPlayers(userId:string, options?:any): Promise<TeamMarketOffer[]> {
-        return this.teamMarketOfferRepository.getHighestBidsForUserPlayers(userId, options)
+    getHighestBidsForUserPlayers(userId:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.getHighestBidsForUserPlayers(userId)
     }
 
 }
@@ -184,11 +179,11 @@ interface TeamMarketOfferViewModel {
 
     diamondAmount:string
     status:TeamMarketOfferStatus
-    expires?:Date
-    escrowTransactionId?:string
-    settlementTransactionId?:string
-    lastUpdated?:Date
-    dateCreated?:Date
+    expires?:string | null
+    escrowTransactionId?:string | null
+    settlementTransactionId?:string | null
+    lastUpdated?:string | null
+    dateCreated?:string | null
 
 }
 

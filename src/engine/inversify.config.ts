@@ -11,79 +11,65 @@ import { FsDatastore } from 'datastore-fs'
 
 import { JsonRpcProvider, Network, Wallet, ethers } from "ethers"
 
-import { Sequelize } from 'sequelize-typescript'
+import type { Database } from "better-sqlite3"
 import { Container } from "inversify";
 import readline from 'readline-promise'
 
 import { GameService } from "../service/data/game-service.js";
 import { PlayerService } from "../service/data/player-service.js";
-import { PlayerRepositoryNodeImpl } from "../repository/node/player-repository-impl.js";
-import { Player } from "../dto/player.js";
-import { DiamondMintPass, Team } from "../dto/team.js";
-import { Game, GamePlayer, GameTeam } from "../dto/game.js";
+import { PlayerRepository } from "../repository/player-repository.js";
 import { SchemaService } from "../service/data/schema-service.js";
-import { TeamMintPass } from "../dto/team-mint-pass.js";
 
-import { Owner } from "../dto/owner.js";
 import { OwnerService } from "../service/data/owner-service.js";
-import { OwnerRepositoryNodeImpl } from "../repository/node/owner-repository-impl.js";
-import { Seed } from "../dto/seed.js";
+import { OwnerRepository } from "../repository/owner-repository.js";
 import { SeedService } from "../service/data/seed-service.js";
 
-import { GameTeamRepositoryNodeImpl } from "../repository/node/game-team-repository-impl.js"
-import { GamePlayerRepositoryNodeImpl } from "../repository/node/game-player-repository-impl.js"
+import { GameTeamRepository } from "../repository/game-team-repository.js"
+import { GamePlayerRepository } from "../repository/game-player-repository.js"
 
-import { GameRepositoryNodeImpl } from "../repository/node/game-repository-impl.js";
+import { GameRepository } from "../repository/game-repository.js";
 import { StatService } from "../service/stat-service.js";
-import { Animation } from "../dto/animation.js";
-import { Image } from "../dto/image.js";
-import { AnimationRepositoryNodeImpl } from "../repository/node/animation-repository-impl.js";
-import { ImageRepositoryNodeImpl } from "../repository/node/image-repository-impl.js";
+import { AnimationRepository } from "../repository/animation-repository.js";
+import { ImageRepository } from "../repository/image-repository.js";
 import { ImageService } from "../service/data/image-service.js";
 
 import { Client, IntentsBitField } from 'discord.js';
 import { DiscordService } from "../service/discord-service.js"
-import { UniverseRepositoryNodeImpl } from "../repository/node/universe-repository-impl.js"
+import { UniverseRepository } from "../repository/universe-repository.js"
+import { Universe } from "../repository/dtos.js"
 import { UniverseService } from "../service/universe-service.js"
-import { Universe } from "../dto/universe.js"
 
-import { ConnectLink } from "../dto/connect-link.js"
-import { ConnectLinkRepositoryNodeImpl } from "../repository/node/connect-link-repository-impl.js"
+import { ConnectLinkRepository } from "../repository/connect-link-repository.js"
 import { ConnectService } from "../service/connect-service.js"
 
 import { ASCIIService } from "../service/ascii-service.js"
 import { DeployService } from "../service/deploy-service.js"
 
-import { PostService } from "../service/data/post-service.js";
-import { PostRepositoryNodeImpl } from "../repository/node/post-repository-impl.js";
-
 
 import fs from "fs"
+
+import { dirname, join } from "path"
+import { fileURLToPath } from "url"
 
 const contractsPath = join(
     dirname(fileURLToPath(import.meta.url)),
     '../../contracts.json'
-  )
+)
 const c = JSON.parse(fs.readFileSync(contractsPath, 'utf8'))
 
 
 import { DiamondService } from "../service/diamond-service.js"
 
 
-
 import { IPFSService } from "../service/ipfs-service.js"
-import { ProcessedEvent, ProcessedTransaction, ProcessedTransactionToken, ProcessedTransactionTrader } from "../dto/processed-transaction.js"
-import { ContractState } from "../dto/contract-state.js"
-import { Block } from "../dto/block.js"
-import { Transaction } from "../dto/transaction.js"
 import { BlockService } from "../service/data/block-service.js"
 import { ContractStateService } from "../service/data/contract-state-service.js"
 import { ProcessedTransactionService } from "../service/data/processed-transaction-service.js"
 import { TransactionService } from "../service/transaction-service.js"
-import { BlockRepositoryNodeImpl } from "../repository/node/block-repository-impl.js"
-import { ContractStateRepositoryNodeImpl } from "../repository/node/contract-state-repository-impl.js"
-import { ProcessedTransactionRepositoryNodeImpl } from "../repository/node/processed-transaction-repository-impl.js"
-import { TransactionRepositoryNodeImpl } from "../repository/node/transaction-repository-impl.js"
+import { BlockRepository } from "../repository/block-repository.js"
+import { ContractStateRepository } from "../repository/contract-state-repository.js"
+import { ProcessedTransactionRepository } from "../repository/processed-transaction-repository.js"
+import { TransactionRepository } from "../repository/transaction-repository.js"
 
 import dayjs from "dayjs"
 import localizedFormat from 'dayjs/plugin/localizedFormat.js'
@@ -99,66 +85,50 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 
 
-
 import { Fees } from "../dto/fees.js"
 import { NodeWalletServiceImpl } from "../service/node-wallet-service.js"
-import { LeagueRepositoryNodeImpl } from "../repository/node/league-repository-impl.js";
-import { League } from "../dto/league.js";
+import { LeagueRepository } from "../repository/league-repository.js";
 import { LeagueService } from "../service/data/league-service.js";
-import { User } from "../dto/user.js";
 import { UserService } from "../service/data/user-service.js";
-import { UserRepositoryNodeImpl } from "../repository/node/user-repository-impl.js";
-import { StadiumRepositoryNodeImpl } from "../repository/node/stadium-repository-impl.js";
-import { Stadium } from "../dto/stadium.js";
-import { CityRepositoryNodeImpl } from "../repository/node/city-repository-impl.js";
-import { City } from "../dto/city.js";
+import { UserRepository } from "../repository/user-repository.js";
+import { StadiumRepository } from "../repository/stadium-repository.js";
+import { CityRepository } from "../repository/city-repository.js";
 import { LadderService } from "../service/ladder-service.js";
-import { LadderChallengeRepositoryNodeImpl } from "../repository/node/ladder-challenge-repository-impl .js";
-import { LadderChallenge } from "../dto/ladder-challenge.js";
+import { LadderChallengeRepository } from "../repository/ladder-challenge-repository.js";
 import { TeamService } from "../service/data/team-service.js";
 import { CityService } from "../service/data/city-service.js";
-import { TeamRepositoryNodeImpl } from "../repository/node/team-repository-impl.js";
-import { SignatureTokenRepositoryNodeImpl } from "../repository/node/signature-token-repository-impl.js"
+import { TeamRepository } from "../repository/team-repository.js";
+import { SignatureTokenRepository } from "../repository/signature-token-repository.js"
 import { UniverseIndexerService } from "../service/universe-indexer-service.js"
 import { StadiumService } from "../service/data/stadium-service.js"
 import { LogEventService } from "../service/log-event-service.js"
 
 import { HuggingFaceService } from "../service/hugging-face-service.js"
 import { LineupService } from "../service/lineup-service.js"
-import { Season } from "../dto/season.js"
-import { SeasonRepositoryNodeImpl } from "../repository/node/season-repository-impl.js"
+import { SeasonRepository } from "../repository/season-repository.js"
 import { SeasonService } from "../service/data/season-service.js"
-import { dirname, join } from "path"
-import { fileURLToPath } from "url"
 import { FinanceService } from "../service/finance-service.js"
-import { TeamLeagueSeason } from "../dto/team-league-season.js"
 import { TeamLeagueSeasonService } from "../service/data/team-league-season-service.js"
-import { TeamLeagueSeasonRepositoryNodeImpl } from "../repository/node/team-league-season-repository-impl.js"
-import { PlayerLeagueSeasonRepositoryNodeImpl } from "../repository/node/player-league-season-repository-impl.js"
+import { TeamLeagueSeasonRepository } from "../repository/team-league-season-repository.js"
+import { PlayerLeagueSeasonRepository } from "../repository/player-league-season-repository.js"
 import { PlayerLeagueSeasonService } from "../service/data/player-league-season-service.js"
-import { PlayerLeagueSeason } from "../dto/player-league-season.js"
 import { DiamondMintPassService } from "../service/data/diamond-mint-pass-service.js"
-import { DiamondMintPassRepositoryNodeImpl } from "../repository/node/diamond-mint-pass-repository-impl.js"
+import { DiamondMintPassRepository } from "../repository/diamond-mint-pass-repository.js"
 import { ChatGPTService } from "../service/chatgpt-service.js"
 import { ChatGPTAPI } from 'chatgpt'
 import { OpenAI } from 'openai'
-import { OffchainEvent } from "../dto/offchain-event.js"
-import { OffchainEventRepositoryNodeImpl } from "../repository/node/offchain-event-repository-impl.js"
+import { OffchainEventRepository } from "../repository/offchain-event-repository.js"
 import { OffchainEventService } from "../service/data/offchain-event-service.js"
-import { GameHitResultRepositoryNodeImpl } from "../repository/node/game-hit-result-repository-impl.js"
-import { GamePitchResultRepositoryNodeImpl } from "../repository/node/game-pitch-result-repository-impl.js"
-import { GameHitResult } from "../dto/game-hit-result.js"
-import { GamePitchResult } from "../dto/game-pitch-result.js"
-import { Post } from "../dto/post.js"
+import { GameHitResultRepository } from "../repository/game-hit-result-repository.js"
+import { GamePitchResultRepository } from "../repository/game-pitch-result-repository.js"
 import { AirdropService } from "../service/airdrop-service.js"
 
 import { Alchemy } from 'alchemy-sdk'
 import { AbiPayloadService } from "../service/abi-payload-service.js"
 import { MintPassIndexerService } from "../service/mint-pass-indexer-service.js"
-import { TeamMintPassRepositoryNodeImpl } from "../repository/node/team-mint-pass-repository-impl.js"
+import { TeamMintPassRepository } from "../repository/team-mint-pass-repository.js"
 import { TeamMintPassService } from "../service/data/team-mint-pass-service.js"
-import { TeamQueue } from "../dto/team-queue.js"
-import { TeamQueueRepositoryNodeImpl } from "../repository/node/team-queue-repository-impl.js"
+import { TeamQueueRepository } from "../repository/team-queue-repository.js"
 import { TeamQueueService } from "../service/data/team-queue-service.js"
 import { GameSharedService } from "../service/shared/game-shared-service.js"
 import { TeamSharedService } from "../service/shared/team-shared-service.js"
@@ -166,26 +136,24 @@ import { PlayerSharedService } from "../service/shared/player-shared-service.js"
 import { SimSharedService } from "../service/shared/sim-shared-service.js"
 import { WIN_EXPECTANCY_CHART } from "../service/enums.js"
 import { NotificationService } from "../service/data/notification-service.js"
-import {  NotificationRepositoryNodeImpl } from "../repository/node/notification-repository-impl.js"
-import { Notification } from "../dto/notification.js"
-import { TeamMarketOfferRepositoryNodeImpl } from "../repository/node/team-market-offer-repository-impl.js"
-import { TeamMarketOffer } from "../dto/team-market-offer.js"
+import { NotificationRepository } from "../repository/notification-repository.js"
+import { TeamMarketOfferRepository } from "../repository/team-market-offer-repository.js"
 import { TeamTransactionService } from "../service/data/team-transaction-service.js"
 import { TeamMarketOfferService } from "../service/data/team-market-offer-service.js"
 
 
 const client = new Client({ intents: [
-    IntentsBitField.Flags.Guilds, 
-    // IntentsBitField.Flags.GuildMembers, 
+    IntentsBitField.Flags.Guilds,
+    // IntentsBitField.Flags.GuildMembers,
     IntentsBitField.Flags.GuildMessages,
     // IntentsBitField.Flags.MessageContent
-    ] 
+    ]
 })
 
 
 let rng
 
-let container
+let container:Container
 let rlp
 
 let _config:any
@@ -195,9 +163,9 @@ let _universe:Universe
 
 async function getContainer() {
 
-    if (container) return container 
+    if (container) return container
 
-    container  = new Container()
+    container = new Container()
 
     const chatGPTAPI = new ChatGPTAPI({
         apiKey: process.env.OPENAI_API_KEY
@@ -212,7 +180,6 @@ async function getContainer() {
     })
 
 
-
     rlp = readline.createInterface({
         input: process.stdin,
         output: process.stdout,
@@ -221,99 +188,12 @@ async function getContainer() {
 
     container.bind("alchemy").toConstantValue(alchemy)
 
-    let sequelize
+    container.bind("databasePath").toConstantValue(
+        process.env.DATABASE_PATH || "./data/ebl.sqlite"
+    )
 
-    container.bind('sequelize').toConstantValue(async () => {
-
-        if (sequelize) {
-            return sequelize
-        }
-
-        let database = process.env.MYSQL_DATABASE_NAME || "ebldev"
-        let host = process.env.MYSQL_HOST || "127.0.0.1"
-        let port = parseInt(process.env.MYSQL_TCP_PORT) || 3306
-        let user = "root"
-        let password = process.env.MYSQL_ROOT_PASSWORD || ""
-
-
-        const authenticateConnection = async (s) => {
-
-            let authenticated = false
-
-            while (!authenticated) {
-    
-                try {
-    
-                    await s.authenticate()
-                    authenticated = true
-                    // console.log(`Database authenticated.`)
-
-    
-                } catch(ex) {
-    
-                    console.log(`Database is not available. ${ex.message}. Retrying...`)
-    
-                    //Sleep and try again
-                    await new Promise(r => setTimeout(r, 5000))
-                }
-    
-            }
-        }
-
-        //Connect without referencing DB in case it doesn't exist
-        const tempSequelize = new Sequelize("", user, password, {
-            host: host,
-            port: port,
-            logging: false,
-            dialect: 'mysql',
-            dialectOptions: {
-             decimalNumbers: true,
-             connectTimeout: process.env.MYSQL_TIMEOUT,
-             multipleStatements: true        
-            }
-        })
-
-        await authenticateConnection(tempSequelize)
-
-        await tempSequelize.query(`CREATE DATABASE IF NOT EXISTS ${database};`)
-        await tempSequelize.close()
-
-
-        sequelize = new Sequelize(
-            database,
-            user,
-            password,
-            {
-               timezone: '+00:00',
-               logging: false,
-               host: host,
-               port: port,
-               dialect: 'mysql',
-               dialectOptions: {
-                decimalNumbers: true,
-                connectTimeout: process.env.MYSQL_TIMEOUT,
-                multipleStatements: true,
-                timezone: 'Z'    
-               },
-               models: [TeamMarketOffer, Notification, TeamQueue, TeamMintPass, Post, GamePitchResult, GameHitResult, OffchainEvent, Season, Player, Team, Game, GameTeam, GamePlayer, Owner, Seed, League, User, Stadium, City, TeamLeagueSeason,
-                 DiamondMintPass, Universe, Animation, Image, ConnectLink, PlayerLeagueSeason,
-                Block, ContractState, ProcessedTransaction, ProcessedEvent, ProcessedTransactionToken, ProcessedTransactionTrader, Transaction, LadderChallenge
-                ],
-                pool: {
-                    max: 10,
-                    min: 0,
-                    acquire: 30000, // how long to try getting a connection (ms)
-                    idle: 10000     // how long a connection can be idle before being released
-                }
-            } 
-        )
-
-        await authenticateConnection(sequelize)
-
-
-
-        return sequelize
-
+    container.bind<Database>("database").toDynamicValue(() => {
+        return container.get(SchemaService).getDatabase()
     })
 
     container.bind('rlp').toConstantValue(rlp)
@@ -334,30 +214,29 @@ async function getContainer() {
             blockstore: blockstore,
             datastore: datastore
         })
-        
+
         // await helia.libp2p.stop()
-    
+
         console.log("IPFS initialized")
 
         return helia
-    
+
     })
 
     let eta
-  
+
     if (!eta) {
         eta = new Eta({ autoEscape: false })
     }
 
     container.bind("eta").toConstantValue(eta)
 
-    
 
     function contracts() {
         // const c = require('../../contracts.json')
         return c
     }
-    
+
     container.bind("contracts").toConstantValue(contracts())
 
     container.bind("getDiamondsAddress").toConstantValue(() => {
@@ -429,55 +308,50 @@ async function getContainer() {
 
     container.bind(ChatGPTService).toSelf().inSingletonScope()
     container.bind(OffchainEventService).toSelf().inSingletonScope()
-    container.bind(PostService).toSelf().inSingletonScope()
     container.bind(AirdropService).toSelf().inSingletonScope()
-    container.bind(TeamMintPassService).toSelf().inSingletonScope()
     container.bind(TeamQueueService).toSelf().inSingletonScope()
     container.bind(GameSharedService).toSelf().inSingletonScope()
     container.bind(TeamSharedService).toSelf().inSingletonScope()
     container.bind(PlayerSharedService).toSelf().inSingletonScope()
     container.bind(TeamTransactionService).toSelf().inSingletonScope()
 
-    container.bind("TeamRepository").to(TeamRepositoryNodeImpl).inSingletonScope()
-    container.bind("PlayerRepository").to(PlayerRepositoryNodeImpl).inSingletonScope()
-    container.bind("OwnerRepository").to(OwnerRepositoryNodeImpl).inSingletonScope()
-    container.bind("GameRepository").to(GameRepositoryNodeImpl).inSingletonScope()
-    container.bind("AnimationRepository").to(AnimationRepositoryNodeImpl).inSingletonScope()
-    container.bind("ImageRepository").to(ImageRepositoryNodeImpl).inSingletonScope()
-    container.bind("UniverseRepository").to(UniverseRepositoryNodeImpl).inSingletonScope()
-    container.bind("ConnectLinkRepository").to(ConnectLinkRepositoryNodeImpl).inSingletonScope()
-    container.bind("LeagueRepository").to(LeagueRepositoryNodeImpl).inSingletonScope()
-    container.bind("NotificationRepository").to(NotificationRepositoryNodeImpl).inSingletonScope()
+    container.bind<TeamRepository>("TeamRepository").to(TeamRepository).inSingletonScope()
+    container.bind<PlayerRepository>("PlayerRepository").to(PlayerRepository).inSingletonScope()
+    container.bind<OwnerRepository>("OwnerRepository").to(OwnerRepository).inSingletonScope()
+    container.bind<GameRepository>("GameRepository").to(GameRepository).inSingletonScope()
+    container.bind<AnimationRepository>("AnimationRepository").to(AnimationRepository).inSingletonScope()
+    container.bind<ImageRepository>("ImageRepository").to(ImageRepository).inSingletonScope()
+    container.bind<UniverseRepository>("UniverseRepository").to(UniverseRepository).inSingletonScope()
+    container.bind<ConnectLinkRepository>("ConnectLinkRepository").to(ConnectLinkRepository).inSingletonScope()
+    container.bind<LeagueRepository>("LeagueRepository").to(LeagueRepository).inSingletonScope()
+    container.bind<NotificationRepository>("NotificationRepository").to(NotificationRepository).inSingletonScope()
 
-    container.bind("BlockRepository").to(BlockRepositoryNodeImpl).inSingletonScope()
-    container.bind("ContractStateRepository").to(ContractStateRepositoryNodeImpl).inSingletonScope()
-    container.bind("ProcessedTransactionRepository").to(ProcessedTransactionRepositoryNodeImpl).inSingletonScope()
-    container.bind("TransactionRepository").to(TransactionRepositoryNodeImpl).inSingletonScope()
+    container.bind<BlockRepository>("BlockRepository").to(BlockRepository).inSingletonScope()
+    container.bind<ContractStateRepository>("ContractStateRepository").to(ContractStateRepository).inSingletonScope()
+    container.bind<ProcessedTransactionRepository>("ProcessedTransactionRepository").to(ProcessedTransactionRepository).inSingletonScope()
+    container.bind<TransactionRepository>("TransactionRepository").to(TransactionRepository).inSingletonScope()
 
-    container.bind("UserRepository").to(UserRepositoryNodeImpl).inSingletonScope()
-    container.bind("StadiumRepository").to(StadiumRepositoryNodeImpl).inSingletonScope()
-    container.bind("CityRepository").to(CityRepositoryNodeImpl).inSingletonScope()
-    container.bind("LadderChallengeRepository").to(LadderChallengeRepositoryNodeImpl).inSingletonScope()
-    container.bind("GameTeamRepository").to(GameTeamRepositoryNodeImpl).inSingletonScope()
-    container.bind("GamePlayerRepository").to(GamePlayerRepositoryNodeImpl).inSingletonScope()
-    container.bind("TeamMarketOfferRepository").to(TeamMarketOfferRepositoryNodeImpl).inSingletonScope()
+    container.bind<UserRepository>("UserRepository").to(UserRepository).inSingletonScope()
+    container.bind<StadiumRepository>("StadiumRepository").to(StadiumRepository).inSingletonScope()
+    container.bind<CityRepository>("CityRepository").to(CityRepository).inSingletonScope()
+    container.bind<LadderChallengeRepository>("LadderChallengeRepository").to(LadderChallengeRepository).inSingletonScope()
+    container.bind<GameTeamRepository>("GameTeamRepository").to(GameTeamRepository).inSingletonScope()
+    container.bind<GamePlayerRepository>("GamePlayerRepository").to(GamePlayerRepository).inSingletonScope()
+    container.bind<TeamMarketOfferRepository>("TeamMarketOfferRepository").to(TeamMarketOfferRepository).inSingletonScope()
 
-    container.bind("SignatureTokenRepository").to(SignatureTokenRepositoryNodeImpl).inSingletonScope()
-    container.bind("SeasonRepository").to(SeasonRepositoryNodeImpl).inSingletonScope()
-    container.bind("TeamLeagueSeasonRepository").to(TeamLeagueSeasonRepositoryNodeImpl).inSingletonScope()
-    container.bind("PlayerLeagueSeasonRepository").to(PlayerLeagueSeasonRepositoryNodeImpl).inSingletonScope()
+    container.bind<SignatureTokenRepository>("SignatureTokenRepository").to(SignatureTokenRepository).inSingletonScope()
+    container.bind<SeasonRepository>("SeasonRepository").to(SeasonRepository).inSingletonScope()
+    container.bind<TeamLeagueSeasonRepository>("TeamLeagueSeasonRepository").to(TeamLeagueSeasonRepository).inSingletonScope()
+    container.bind<PlayerLeagueSeasonRepository>("PlayerLeagueSeasonRepository").to(PlayerLeagueSeasonRepository).inSingletonScope()
 
-    container.bind("DiamondMintPassRepository").to(DiamondMintPassRepositoryNodeImpl).inSingletonScope()
-    container.bind("TeamMintPassRepository").to(TeamMintPassRepositoryNodeImpl).inSingletonScope()
+    container.bind<DiamondMintPassRepository>("DiamondMintPassRepository").to(DiamondMintPassRepository).inSingletonScope()
+    container.bind<TeamMintPassRepository>("TeamMintPassRepository").to(TeamMintPassRepository).inSingletonScope()
 
-    container.bind("OffchainEventRepository").to(OffchainEventRepositoryNodeImpl).inSingletonScope()
+    container.bind<OffchainEventRepository>("OffchainEventRepository").to(OffchainEventRepository).inSingletonScope()
 
-    container.bind("GameHitResultRepository").to(GameHitResultRepositoryNodeImpl).inSingletonScope()
-    container.bind("GamePitchResultRepository").to(GamePitchResultRepositoryNodeImpl).inSingletonScope()
-    container.bind("PostRepository").to(PostRepositoryNodeImpl).inSingletonScope()
-    container.bind("TeamQueueRepository").to(TeamQueueRepositoryNodeImpl).inSingletonScope()
-
-
+    container.bind<GameHitResultRepository>("GameHitResultRepository").to(GameHitResultRepository).inSingletonScope()
+    container.bind<GamePitchResultRepository>("GamePitchResultRepository").to(GamePitchResultRepository).inSingletonScope()
+    container.bind<TeamQueueRepository>("TeamQueueRepository").to(TeamQueueRepository).inSingletonScope()
 
 
     let provider:JsonRpcProvider
@@ -489,8 +363,8 @@ async function getContainer() {
       provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545")
     }
 
-    
-    let adminWalletAddress:string = process.env.ADMIN_ADDRESS 
+
+    let adminWalletAddress:string = process.env.ADMIN_ADDRESS
 
     if (!adminWalletAddress && process.env.ENV_NAME == "development") {
         adminWalletAddress = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
@@ -510,11 +384,11 @@ async function getContainer() {
             minterWallet = new Wallet("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80", provider)
             //0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
             console.log(`Using default minter test wallet: ${minterWallet.address}`)
-        } 
-    
+        }
+
     }
 
-    minterWalletAddress = minterWallet.address
+    minterWalletAddress = minterWallet?.address
 
     if (!minterWalletAddress) {
         throw new Error("Minter wallet not configured.")
@@ -526,6 +400,15 @@ async function getContainer() {
 
     container.bind("wallet").toConstantValue(minterWallet)
     container.bind("minterWalletAddress").toConstantValue(minterWalletAddress)
+
+    const schemaService = container.get(SchemaService)
+
+    try {
+        await schemaService.load()
+    } catch (ex) {
+        container = undefined
+        throw ex
+    }
 
     return container
 }
@@ -545,9 +428,6 @@ const setFees = (fees:Fees) => {
 const setConfig = (config:any) => {
     _config = config
 }
-
-
-
 
 
 export {

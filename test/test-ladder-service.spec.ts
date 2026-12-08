@@ -1,4 +1,5 @@
-import assert from "assert"
+import assert from "node:assert/strict"
+import { Season, Universe, League, TeamLeagueSeason, PlayerLeagueSeason, Player, Team } from "../src/repository/dtos.js"
 
 import { getContainer } from "./inversify.config.js"
 import { SchemaService } from "../src/service/data/schema-service.js"
@@ -8,22 +9,15 @@ import { SeasonService } from "../src/service/data/season-service.js"
 import { LeagueService } from "../src/service/data/league-service.js"
 import { TeamLeagueSeasonService } from "../src/service/data/team-league-season-service.js"
 import { PlayerLeagueSeasonService } from "../src/service/data/player-league-season-service.js"
-import { Season } from "../src/dto/season.js"
-import { Universe } from "../src/dto/universe.js"
-import { League } from "../src/dto/league.js"
-import { TeamLeagueSeason } from "../src/dto/team-league-season.js"
-import { PlayerLeagueSeason } from "../src/dto/player-league-season.js"
 import { v4 as uuidv4 } from "uuid"
 import dayjs from "dayjs"
 import { ContractType, DEFAULT_MAX_PITCH_COUNT } from "../src/service/enums.js"
-import { Player } from "../src/dto/player.js"
 import { PitchingRoleType, Position } from "baseball-sim-engine"
 import { TeamService } from "../src/service/data/team-service.js"
-import { Team } from "../src/dto/team.js"
 import { OffchainEventService } from "../src/service/data/offchain-event-service.js"
 import { ethers } from "ethers"
 
-describe("LadderService", async () => {
+describe("LadderService", () => {
 
     let service: LadderService
     let universeService: UniverseService
@@ -35,7 +29,6 @@ describe("LadderService", async () => {
 
     let teamService:TeamService
     let offchainEventService:OffchainEventService
-    let sequelize: Function
     let universe: Universe
     let season: Season
     let nextSeason: Season
@@ -52,67 +45,77 @@ describe("LadderService", async () => {
 
         let container = getContainer()
 
+        schemaService = container.get(SchemaService)
+        await schemaService.load()
+
         service = container.get(LadderService)
         universeService = container.get(UniverseService)
         seasonService = container.get(SeasonService)
         leagueService = container.get(LeagueService)
         teamLeagueSeasonService = container.get(TeamLeagueSeasonService)
         playerLeagueSeasonService = container.get(PlayerLeagueSeasonService)
-        schemaService = container.get(SchemaService)
         teamService = container.get(TeamService)
-        sequelize = container.get("sequelize")
         offchainEventService = container.get(OffchainEventService)
         
 
-        await schemaService.load()
 
-        universe = new Universe()
-        universe._id = uuidv4()
-        universe.name = "Ethereum Baseball League"
-        universe.symbol = "EBL"
-        universe.diamondAddress = "abc"
-        universe.adminAddress = "blah"
-        universe.minterAddress = "blah"
-        universe.currentDate = dayjs("2021-01-01").toDate()
+        universe = {
+            _id: uuidv4(),
+            name: "Ethereum Baseball League",
+            symbol: "EBL",
+            diamondAddress: "abc",
+            adminAddress: "blah",
+            minterAddress: "blah",
+            currentDate: dayjs("2021-01-01").toISOString(),
+            ipfsCid: null,
+            descriptionMarkdown: null,
+            coverImageId: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
 
-        await universeService.put(universe)
-        await universeService.setupCities()
+        universe = universeService.put(universe)
+        universeService.setupCities()
 
-        season = new Season()
-        season._id = uuidv4()
-        season.startDate = universe.currentDate
-        season.endDate = dayjs(season.startDate).add(161, "day").toDate()
-        season.isComplete = false
-        season.isInitialized = false
+        season = {
+            _id: uuidv4(),
+            startDate: universe.currentDate,
+            endDate: dayjs(universe.currentDate).add(161, "day").toISOString(),
+            isComplete: false,
+            isInitialized: false,
+            promotionRelegationLog: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
 
-        await seasonService.put(season)
+        season = seasonService.put(season)
 
-        await universeService.runLeagueGenerator(universe, season, 1, "Apex League", 8)
-        await universeService.runLeagueGenerator(universe, season, 2, "The Second League", 8)
-        await universeService.runLeagueGenerator(universe, season, 3, "The Third League", 8)
+        universeService.runLeagueGenerator(universe, season, 1, "Apex League", 8)
+        universeService.runLeagueGenerator(universe, season, 2, "The Second League", 8)
+        universeService.runLeagueGenerator(universe, season, 3, "The Third League", 8)
 
         leagues = [
-            await leagueService.getByRank(1),
-            await leagueService.getByRank(2),
-            await leagueService.getByRank(3)
+            leagueService.getByRank(1),
+            leagueService.getByRank(2),
+            leagueService.getByRank(3)
         ]
 
-        originalTls = await teamLeagueSeasonService.listBySeason(season)
+        originalTls = teamLeagueSeasonService.listBySeason(season)
 
-        topTls = await setLeagueTeamRanks(leagues[0], season, originalTls)
-        middleTls = await setLeagueTeamRanks(leagues[1], season, originalTls)
-        bottomTls = await setLeagueTeamRanks(leagues[2], season, originalTls)
+        topTls = setLeagueTeamRanks(leagues[0], season, originalTls)
+        middleTls = setLeagueTeamRanks(leagues[1], season, originalTls)
+        bottomTls = setLeagueTeamRanks(leagues[2], season, originalTls)
 
-        originalTls = await teamLeagueSeasonService.listBySeason(season)
-        originalPls = await playerLeagueSeasonService.getMostRecentBySeason(season)
+        originalTls = teamLeagueSeasonService.listBySeason(season)
+        originalPls = playerLeagueSeasonService.getMostRecentBySeason(season)
 
     })
 
     // it("should generate a schedule", async () => {
 
-    //     originalPls = await playerLeagueSeasonService.getMostRecentBySeason(season)
+    //     originalPls = playerLeagueSeasonService.getMostRecentBySeason(season)
 
-    //     let originalPlsIds = await playerLeagueSeasonService.getMostRecentIdsBySeason(season)
+    //     let originalPlsIds = playerLeagueSeasonService.getMostRecentIdsBySeason(season)
 
     //     assert.equal(leagues.length, 3)
     //     assert.equal(originalTls.length, 24)
@@ -124,9 +127,9 @@ describe("LadderService", async () => {
 
     // })
 
-    it("should build promotion and relegation structure", async () => {
+    it("should build promotion and relegation structure", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, leagues, 3)
+        let result = service.buildNextSeasonLeagueStructure(season, leagues, 3)
 
         let topLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[0]._id)
         let middleLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[1]._id)
@@ -171,9 +174,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should return the same structure for a single league", async () => {
+    it("should return the same structure for a single league", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, [leagues[0]], 3)
+        let result = service.buildNextSeasonLeagueStructure(season, [leagues[0]], 3)
 
         assert.equal(result.structure.length, 1)
         assert.equal(result.promotionRelegationLog.length, 0)
@@ -189,9 +192,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should build promotion and relegation structure for two leagues", async () => {
+    it("should build promotion and relegation structure for two leagues", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, [leagues[0], leagues[1]], 3)
+        let result = service.buildNextSeasonLeagueStructure(season, [leagues[0], leagues[1]], 3)
 
         let topLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[0]._id)
         let middleLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[1]._id)
@@ -220,27 +223,28 @@ describe("LadderService", async () => {
 
     })
 
-    it("should reject non-contiguous league ranks when building promotion and relegation structure", async () => {
+    it("should reject non-contiguous league ranks when building promotion and relegation structure", () => {
 
         let badLeagues = [
             leagues[0],
-            Object.assign(new League(), {
+            {
+                ...leagues[0],
                 _id: uuidv4(),
                 rank: leagues[0].rank + 2,
                 name: "Bad League"
-            })
+            }
         ]
 
-        await assert.rejects(
-            async () => service.buildNextSeasonLeagueStructure(season, badLeagues, 3),
+        assert.throws(
+            () => service.buildNextSeasonLeagueStructure(season, badLeagues, 3),
             /League ranks must be contiguous/
         )
 
     })
 
-    it("should finish a season and only reward qualifying teams", async () => {
+    it("should finish a season and only reward qualifying teams", () => {
 
-        seasonsBeforeFinish = await seasonService.list(1000, 0)
+        seasonsBeforeFinish = seasonService.list(1000, 0)
 
         let qualifyingTls = topTls[0]
         let notEnoughGamesTls = topTls[1]
@@ -256,30 +260,28 @@ describe("LadderService", async () => {
         notEnoughGamesTls.overallRecord.wins = 100
         invalidLineupTls.overallRecord.wins = 100
 
-        qualifyingTls.changed("hasValidLineup", true)
-        notEnoughGamesTls.changed("hasValidLineup", true)
-        invalidLineupTls.changed("hasValidLineup", true)
 
-        qualifyingTls.changed("overallRecord", true)
-        notEnoughGamesTls.changed("overallRecord", true)
-        invalidLineupTls.changed("overallRecord", true)
 
-        await teamLeagueSeasonService.put(qualifyingTls)
-        await teamLeagueSeasonService.put(notEnoughGamesTls)
-        await teamLeagueSeasonService.put(invalidLineupTls)
 
-        let qualifyingTeam = await makeTeamUserOwned(qualifyingTls.teamId)
-        let notEnoughGamesTeam = await makeTeamUserOwned(notEnoughGamesTls.teamId)
-        let invalidLineupTeam = await makeTeamUserOwned(invalidLineupTls.teamId)
 
-        await createCompletedGamesForTeam(qualifyingTls.teamId, league._id, season._id, 130)
-        await createCompletedGamesForTeam(notEnoughGamesTls.teamId, league._id, season._id, 129)
-        await createCompletedGamesForTeam(invalidLineupTls.teamId, league._id, season._id, 130)
 
-        let qualifyingTeamsBeforeFinish = await teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(
+
+        teamLeagueSeasonService.put(qualifyingTls)
+        teamLeagueSeasonService.put(notEnoughGamesTls)
+        teamLeagueSeasonService.put(invalidLineupTls)
+
+        let qualifyingTeam = makeTeamUserOwned(qualifyingTls.teamId)
+        let notEnoughGamesTeam = makeTeamUserOwned(notEnoughGamesTls.teamId)
+        let invalidLineupTeam = makeTeamUserOwned(invalidLineupTls.teamId)
+
+        createCompletedGamesForTeam(qualifyingTls.teamId, league._id, season._id, 130)
+        createCompletedGamesForTeam(notEnoughGamesTls.teamId, league._id, season._id, 129)
+        createCompletedGamesForTeam(invalidLineupTls.teamId, league._id, season._id, 130)
+
+        let qualifyingTeamsBeforeFinish = teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(
             league,
             season,
-            season.endDate
+            new Date(season.endDate)
         )
 
         let qualifyingTeamIdsBeforeFinish = qualifyingTeamsBeforeFinish.map(tls => tls.teamId)
@@ -288,15 +290,15 @@ describe("LadderService", async () => {
         assert.ok(!qualifyingTeamIdsBeforeFinish.includes(notEnoughGamesTls.teamId))
         assert.ok(!qualifyingTeamIdsBeforeFinish.includes(invalidLineupTls.teamId))
 
-        await service.finishSeason(season, leagues)
+        service.finishSeason(season, leagues)
 
-        let updatedSeason = await seasonService.get(season._id)
+        let updatedSeason = seasonService.get(season._id)
 
         assert.equal(updatedSeason.isComplete, true)
 
-        let qualifyingEvents = await offchainEventService.getByTeamId(qualifyingTeam._id)
-        let notEnoughGamesEvents = await offchainEventService.getByTeamId(notEnoughGamesTeam._id)
-        let invalidLineupEvents = await offchainEventService.getByTeamId(invalidLineupTeam._id)
+        let qualifyingEvents = offchainEventService.getByTeamId(qualifyingTeam._id)
+        let notEnoughGamesEvents = offchainEventService.getByTeamId(notEnoughGamesTeam._id)
+        let invalidLineupEvents = offchainEventService.getByTeamId(invalidLineupTeam._id)
 
         let qualifyingSeasonRewards = qualifyingEvents.filter(e =>
             e.contractType == ContractType.DIAMONDS &&
@@ -329,9 +331,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should create the next season when finishing a season", async () => {
+    it("should create the next season when finishing a season", () => {
 
-        let seasonsAfter = await seasonService.list(1000, 0)
+        let seasonsAfter = seasonService.list(1000, 0)
         let newSeasons = seasonsAfter.filter(afterSeason => !seasonsBeforeFinish.some(beforeSeason => beforeSeason._id == afterSeason._id))
 
         assert.equal(newSeasons.length, 1)
@@ -345,10 +347,10 @@ describe("LadderService", async () => {
 
     })
 
-    it("should create new TLS and PLS records with correct player ages when finishing a season", async () => {
+    it("should create new TLS and PLS records with correct player ages when finishing a season", () => {
 
-        let nextTls = await teamLeagueSeasonService.listBySeason(nextSeason)
-        let nextPls = await playerLeagueSeasonService.getMostRecentBySeason(nextSeason)
+        let nextTls = teamLeagueSeasonService.listBySeason(nextSeason)
+        let nextPls = playerLeagueSeasonService.getMostRecentBySeason(nextSeason)
 
         assert.equal(nextTls.length, originalTls.length)
         assert.equal(nextPls.length, originalPls.length)
@@ -378,9 +380,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should include every team exactly once in the next season structure", async () => {
+    it("should include every team exactly once in the next season structure", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, leagues, 3)
+        let result = service.buildNextSeasonLeagueStructure(season, leagues, 3)
 
         let originalTeamIds = originalTls.map(tls => tls.teamId).sort()
         let resultTeamIds = result.structure
@@ -392,9 +394,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should not move any team more than one league during promotion and relegation", async () => {
+    it("should not move any team more than one league during promotion and relegation", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, leagues, 3)
+        let result = service.buildNextSeasonLeagueStructure(season, leagues, 3)
 
         for (let leagueInfo of result.structure) {
             for (let teamInfo of leagueInfo.teamInfo) {
@@ -404,9 +406,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should relegate bottom teams only one league", async () => {
+    it("should relegate bottom teams only one league", () => {
 
-        let result = await service.buildNextSeasonLeagueStructure(season, leagues, 3)
+        let result = service.buildNextSeasonLeagueStructure(season, leagues, 3)
 
         let middleLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[1]._id)
         let bottomLeagueInfo = result.structure.find(leagueInfo => leagueInfo.league._id == leagues[2]._id)
@@ -435,9 +437,9 @@ describe("LadderService", async () => {
 
 
 
-    it("should reduce starter stamina based on pitches thrown", async () => {
+    it("should reduce starter stamina based on pitches thrown", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -470,9 +472,9 @@ describe("LadderService", async () => {
 
     })
     
-    it("should recover starter stamina by twenty percent when they do not pitch", async () => {
+    it("should recover starter stamina by twenty percent when they do not pitch", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -505,9 +507,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should recover reliever stamina by thirty-three percent when they do not pitch", async () => {
+    it("should recover reliever stamina by thirty-three percent when they do not pitch", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -546,9 +548,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should stretch out a starter by ten pitches when they throw their current max", async () => {
+    it("should stretch out a starter by ten pitches when they throw their current max", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -581,9 +583,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should stretch out a mop-up reliever by ten pitches when they throw their current max", async () => {
+    it("should stretch out a mop-up reliever by ten pitches when they throw their current max", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -622,9 +624,9 @@ describe("LadderService", async () => {
 
     })
 
-    it("should not stretch a closer beyond their bullpen max pitch count", async () => {
+    it("should not stretch a closer beyond their bullpen max pitch count", () => {
 
-        let player:Player = new Player()
+        let player = {} as Player
 
         player._id = uuidv4()
         player.primaryPosition = Position.PITCHER
@@ -663,13 +665,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give full hitter XP percent when hitter appears", async () => {
+    it("should give full hitter XP percent when hitter appears", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.CATCHER,
             maxPitchCount: DEFAULT_MAX_PITCH_COUNT
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 4 },
@@ -682,13 +684,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give half hitter XP percent when hitter does not appear", async () => {
+    it("should give half hitter XP percent when hitter does not appear", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.CATCHER,
             maxPitchCount: DEFAULT_MAX_PITCH_COUNT
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -701,13 +703,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give starter XP percent based on pitch usage", async () => {
+    it("should give starter XP percent based on pitch usage", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 100
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -720,13 +722,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should cap starter XP percent at one hundred", async () => {
+    it("should cap starter XP percent at one hundred", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 100
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -739,13 +741,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give no XP percent to idle starters", async () => {
+    it("should give no XP percent to idle starters", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 100
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -758,13 +760,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give full reliever XP percent as twenty percent of starter XP", async () => {
+    it("should give full reliever XP percent as twenty percent of starter XP", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 30
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -777,13 +779,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give partial reliever XP percent based on pitch usage", async () => {
+    it("should give partial reliever XP percent based on pitch usage", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 30
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -796,13 +798,13 @@ describe("LadderService", async () => {
 
     })
 
-    it("should give unused bullpen pitchers five percent XP", async () => {
+    it("should give unused bullpen pitchers five percent XP", () => {
 
-        let player = Object.assign(new Player(), {
+        let player = ({
             _id: uuidv4(),
             primaryPosition: Position.PITCHER,
             maxPitchCount: 30
-        })
+        }) as Player
 
         let gamePlayer = {
             hitResult: { pa: 0 },
@@ -817,7 +819,7 @@ describe("LadderService", async () => {
 
 
     
-    async function setLeagueTeamRanks(league: League, season: Season, tlssForSeason: TeamLeagueSeason[]): Promise<TeamLeagueSeason[]> {
+    function setLeagueTeamRanks(league: League, season: Season, tlssForSeason: TeamLeagueSeason[]): TeamLeagueSeason[] {
 
         let tlss = tlssForSeason.filter(tls => tls.leagueId == league._id)
 
@@ -825,12 +827,12 @@ describe("LadderService", async () => {
 
         for (let i = 0; i < tlss.length; i++) {
             tlss[i].overallRecord.rank = i + 1
-            tlss[i].changed("overallRecord", true)
 
-            await teamLeagueSeasonService.put(tlss[i])
+
+            teamLeagueSeasonService.put(tlss[i])
         }
 
-        let refreshedTlss = await teamLeagueSeasonService.listBySeason(season)
+        let refreshedTlss = teamLeagueSeasonService.listBySeason(season)
 
         return refreshedTlss
             .filter(tls => tls.leagueId == league._id)
@@ -838,82 +840,65 @@ describe("LadderService", async () => {
 
     }
 
-    async function makeTeamUserOwned(teamId: string): Promise<Team> {
+    function makeTeamUserOwned(teamId: string): Team {
 
-        let team = await teamService.get(teamId)
+        let team = teamService.get(teamId)
 
         team.userId = uuidv4()
 
-        await teamService.put(team)
+        teamService.put(team)
 
-        return await teamService.get(teamId)
+        return teamService.get(teamId)
 
     }
 
-    async function createCompletedGamesForTeam(teamId: string, leagueId: string, seasonId: string, count: number) {
+    function createCompletedGamesForTeam(teamId: string, leagueId: string, seasonId: string, count: number) {
 
         for (let i = 0; i < count; i++) {
-            await createCompletedGameForTeam(teamId, leagueId, seasonId)
+            createCompletedGameForTeam(teamId, leagueId, seasonId)
         }
 
     }
 
-    async function createCompletedGameForTeam(teamId: string, leagueId: string, seasonId: string) {
+    function createCompletedGameForTeam(teamId: string, leagueId: string, seasonId: string) {
 
-        let s = await sequelize()
+        let database = schemaService.getDatabase()
         let gameId = uuidv4()
+        let now = new Date().toISOString()
 
-        await s.query(`
-            INSERT INTO game (
-                _id,
-                seasonId,
-                leagueId,
-                playIndex,
-                isComplete,
-                isFinished,
-                startDate,
-                dateCreated,
-                lastUpdated
-            )
-            VALUES (
-                :gameId,
-                :seasonId,
-                :leagueId,
-                0,
-                1,
-                1,
-                NOW(),
-                NOW(),
-                NOW()
-            )
-        `, {
-            replacements: {
-                gameId,
-                seasonId,
-                leagueId
-            }
+        schemaService.transaction(() => {
+
+            database.prepare(`
+                INSERT INTO game (
+                    _id,
+                    seasonId,
+                    leagueId,
+                    playIndex,
+                    isComplete,
+                    isFinished,
+                    startDate,
+                    dateCreated,
+                    lastUpdated
+                )
+                VALUES (?, ?, ?, 0, 1, 1, ?, ?, ?)
+            `).run(gameId, seasonId, leagueId, now, now, now)
+
+            database.prepare(`
+                INSERT INTO game_team (
+                    gameId,
+                    teamId,
+                    createdAt,
+                    updatedAt
+                )
+                VALUES (?, ?, ?, ?)
+            `).run(gameId, teamId, now, now)
+
         })
 
-        await s.query(`
-            INSERT INTO game_team (
-                gameId,
-                teamId,
-                createdAt,
-                updatedAt
-            )
-            VALUES (
-                :gameId,
-                :teamId,
-                NOW(),
-                NOW()
-            )
-        `, {
-            replacements: {
-                gameId,
-                teamId
-            }
-        })
+    }
 
-    }    
+    after(() => {
+        schemaService.close()
+    })
 
 })

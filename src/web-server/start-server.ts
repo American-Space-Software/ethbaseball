@@ -1,3 +1,4 @@
+import { Owner, Player, Image, User, DiamondMintPass, Team, Universe, League, Season, PlayerLeagueSeason, TeamLeagueSeason, TeamMarketOffer } from "../repository/dtos.js"
 
 import passport from 'passport'
 import { v4 as uuidv4 } from 'uuid';
@@ -14,38 +15,27 @@ import session from "express-session"
 
 import bodyParser from 'body-parser';
 import { ConnectService } from "../service/connect-service.js"
-import { Owner } from "../dto/owner.js"
 import { PlayerService } from "../service/data/player-service.js"
-import { Player } from "../dto/player.js"
-import { Image } from "../dto/image.js"
-
 import { PlayerViewService } from "../service/player-view-service.js"
 import { OwnerService } from "../service/data/owner-service.js"
 
-import connectSessionSequelize from "connect-session-sequelize"
+import { SchemaService } from "../service/data/schema-service.js"
 import { UserService } from "../service/data/user-service.js"
-import { User } from "../dto/user.js"
-import { DiamondMintPass,  Team } from "../dto/team.js"
 import { TeamService } from "../service/data/team-service.js"
 import { GameService } from "../service/data/game-service.js"
 import { UniverseService } from "../service/universe-service.js"
-import { Universe } from "../dto/universe.js"
 import dayjs from "dayjs"
 import { ImageService } from '../service/data/image-service.js'
 import { CacheService, ENV_TAG, IMAGES, OWNERS, PLAYERS, TEAMS } from '../service/cache-service.js'
 import { SignatureTokenService } from '../service/data/signature-token-service.js'
 import { ethers } from 'ethers'
 import { LeagueService } from '../service/data/league-service.js'
-import { League } from '../dto/league.js'
 import { SeasonService } from '../service/data/season-service.js'
-import { Season } from '../dto/season.js'
-import { PlayerLeagueSeason } from '../dto/player-league-season.js'
 import { PlayerLeagueSeasonService } from '../service/data/player-league-season-service.js'
 import { TeamLeagueSeasonService } from '../service/data/team-league-season-service.js'
 
 import { OffchainEventService } from '../service/data/offchain-event-service.js'
 import { ContractType, HitterPitcher, OwnerSorts, PLAYER_STATS_SORT_EXPRESSION, SeasonInfo } from '../service/enums.js'
-import { TeamLeagueSeason } from '../dto/team-league-season.js'
 import { ProcessedTransactionService } from '../service/data/processed-transaction-service.js'
 import { DiamondMintPassService } from '../service/data/diamond-mint-pass-service.js'
 
@@ -59,8 +49,62 @@ import { TeamQueueService } from '../service/data/team-queue-service.js'
 import { PitchingRoleType, Position, RotationPitcher } from 'baseball-sim-engine';
 import { TeamTransactionService } from '../service/data/team-transaction-service.js';
 import { TeamMarketOfferService } from '../service/data/team-market-offer-service.js';
-import { TeamMarketOffer } from '../dto/team-market-offer.js';
+class SQLiteSessionStore extends session.Store {
 
+  constructor(private schemaService:SchemaService, private expiration:number) {
+    super()
+    this.schemaService.getDatabase().exec(`
+      CREATE TABLE IF NOT EXISTS web_session (
+        sid TEXT PRIMARY KEY NOT NULL,
+        data TEXT NOT NULL,
+        expires INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_session_expires ON web_session(expires);
+    `)
+    const cleanup = setInterval(() => {
+      try {
+        this.schemaService.getDatabase().prepare("DELETE FROM web_session WHERE expires <= ?").run(Date.now())
+      } catch (error) {
+        console.error("Session cleanup failed", error)
+      }
+    }, 15 * 60 * 1000)
+    cleanup.unref()
+  }
+
+  get(sid:string, callback:(err:any, data?:session.SessionData | null) => void): void {
+    let data:session.SessionData | null
+    try {
+      const row = this.schemaService.getDatabase().prepare("SELECT data FROM web_session WHERE sid = ? AND expires > ?").get(sid, Date.now()) as { data:string } | undefined
+      data = row ? JSON.parse(row.data) : null
+    } catch (error) {
+      callback(error)
+      return
+    }
+    callback(null, data)
+  }
+
+  set(sid:string, data:session.SessionData, callback?:(err?:any) => void): void {
+    try {
+      const expires = data.cookie?.expires ? new Date(data.cookie.expires).getTime() : Date.now() + this.expiration
+      this.schemaService.getDatabase().prepare(`INSERT INTO web_session (sid, data, expires) VALUES (?, ?, ?) ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires = excluded.expires`).run(sid, JSON.stringify(data), expires)
+    } catch (error) {
+      callback?.(error)
+      return
+    }
+    callback?.()
+  }
+
+  destroy(sid:string, callback?:(err?:any) => void): void {
+    try {
+      this.schemaService.getDatabase().prepare("DELETE FROM web_session WHERE sid = ?").run(sid)
+    } catch (error) {
+      callback?.(error)
+      return
+    }
+    callback?.()
+  }
+
+}
 
 const TWITTER = "@ethbaseball"
 
@@ -108,6 +152,8 @@ let startWebServer = async () => {
   let config = await ProcessConfig.getConfig()
 
   let container = await getContainer()
+  const schemaService = container.get(SchemaService)
+  await schemaService.load()
 
   let connectService: ConnectService = container.get(ConnectService)
 
@@ -138,8 +184,6 @@ let startWebServer = async () => {
   let processedTransactionService:ProcessedTransactionService = container.get(ProcessedTransactionService)
 
   
-  let s = container.get("sequelize")
-  let sequelize = await s()
 
 
   let universe: Universe
@@ -161,24 +205,16 @@ let startWebServer = async () => {
 
 
 
-  // initalize sequelize with session store
-  const SequelizeStore = connectSessionSequelize(session.Store)
 
   const SESSION_EXPIRES = 365 * 24 * 60 * 60 * 1000
 
   const sessionMiddleware = session({
       secret: process.env.SESSION_SECRET,
-      store: new SequelizeStore({
-        db: sequelize,
-        checkExpirationInterval: 15 * 60 * 1000, // The interval at which to cleanup expired sessions in milliseconds.
-        expiration: SESSION_EXPIRES,
-        //@ts-ignore
-        disableTouch: true
-      }),
+      store: new SQLiteSessionStore(schemaService, SESSION_EXPIRES),
       cookie: {
         maxAge: SESSION_EXPIRES
       },
-      resave: false, // we support the touch method so per the express-session docs this should be set to false
+      resave: false,
       proxy: true, // if you do SSL outside of node.
       saveUninitialized: false
    })
@@ -377,7 +413,7 @@ let startWebServer = async () => {
         let season:Season = await seasonService.getMostRecent()
         let tls: TeamLeagueSeason = await teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
 
         await renderIndex(res,{ 
@@ -404,7 +440,7 @@ let startWebServer = async () => {
         let season:Season = await seasonService.getMostRecent()
         let tls: TeamLeagueSeason = await teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
 
         await renderIndex(res,{ 
@@ -431,7 +467,7 @@ let startWebServer = async () => {
         let season:Season = await seasonService.getMostRecent()
         let tls: TeamLeagueSeason = await teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
         await renderIndex(res,{ 
           twitter: TWITTER,
@@ -457,7 +493,7 @@ let startWebServer = async () => {
         let season:Season = await seasonService.getMostRecent()
         let tls: TeamLeagueSeason = await teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
         await renderIndex(res,{ 
           twitter: TWITTER,
@@ -483,7 +519,7 @@ let startWebServer = async () => {
         let season:Season = await seasonService.getMostRecent()
         let tls: TeamLeagueSeason = await teamLeagueSeasonService.getByTeamSeason(team, season)
 
-        let tlsPlain = tls.get({ plain: true })
+        let tlsPlain = tls
 
         await renderIndex(res,{ 
           twitter: TWITTER,
@@ -983,7 +1019,7 @@ let startWebServer = async () => {
       await refreshUniverse()
 
       let user: User = await userService.get(userId)
-      let userVm = await userService.getViewModel(universe.currentDate, user, season)
+      let userVm = await userService.getViewModel(new Date(universe.currentDate), user, season)
 
       return res.json(Object.assign(vm, userVm))
 
@@ -1122,16 +1158,13 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
 
           //Make sure this user owns this player
-          let player:Player = await playerService.get(playerId, options)
+          let player:Player = playerService.get(playerId)
           
-          await teamTransactionService.dropPlayer(user, player, universe.currentDate, options)
+          teamTransactionService.dropPlayer(user, player, new Date(universe.currentDate))
 
       })
 
@@ -1163,18 +1196,15 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let teams:Team[] = await teamService.getByUser(user, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let teams:Team[] = teamService.getByUser(user)
           let team = teams[0]
 
-          let player:Player = await playerService.get(playerId, options)
+          let player:Player = playerService.get(playerId)
           
           let offChainEventTransactionId = uuidv4()
-          await teamTransactionService.signFreeAgent(user, player, team, universe.currentDate, offChainEventTransactionId, options)
+          teamTransactionService.signFreeAgent(user, player, team, new Date(universe.currentDate), offChainEventTransactionId)
 
       })
 
@@ -1208,20 +1238,17 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let team:Team = await teamService.get(teamId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let team:Team = teamService.get(teamId)
 
           if (team.userId != user._id) {
             throw new Error("Not authorized.")
           }
 
-          let player:Player = await playerService.get(playerId, options)
+          let player:Player = playerService.get(playerId)
           
-          await teamTransactionService.activatePlayer(user, team, player, universe.currentDate, options)
+          teamTransactionService.activatePlayer(user, team, player, new Date(universe.currentDate))
 
       })
 
@@ -1254,17 +1281,14 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let teams:Team[] = await teamService.getByUser(user, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let teams:Team[] = teamService.getByUser(user)
           let team = teams[0]
 
-          let player:Player = await playerService.get(playerId, options)
+          let player:Player = playerService.get(playerId)
           
-          await teamTransactionService.deactivatePlayer(user, team, player, universe.currentDate, options)
+          teamTransactionService.deactivatePlayer(user, team, player, new Date(universe.currentDate))
 
       })
 
@@ -1298,14 +1322,11 @@ let startWebServer = async () => {
         return res.send("Not authorized.")
       }
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let player:Player = await playerService.get(playerId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let player:Player = playerService.get(playerId)
           
-          await teamTransactionService.createPlayerSaleListing(user, player, listPrice, options)
+          teamTransactionService.createPlayerSaleListing(user, player, listPrice)
 
       })
 
@@ -1335,15 +1356,12 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let player:Player = await playerService.get(playerId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let player:Player = playerService.get(playerId)
 
   
-          await teamTransactionService.cancelPlayerSaleListings(user, player, options)
+          teamTransactionService.cancelPlayerSaleListings(user, player)
 
       })
 
@@ -1379,15 +1397,12 @@ let startWebServer = async () => {
 
       await refreshUniverse()
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let player:Player = await playerService.get(playerId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let player:Player = playerService.get(playerId)
 
   
-          await teamTransactionService.createPlayerBuyOffer(user, player, bidPrice)
+          teamTransactionService.createPlayerBuyOffer(user, player, bidPrice)
 
       })
 
@@ -1420,14 +1435,11 @@ let startWebServer = async () => {
       }
 
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let tmo:TeamMarketOffer = teamMarketOfferService.get(bidId)
 
-          let user: User = await userService.get(userId, options)
-          let tmo:TeamMarketOffer = await teamMarketOfferService.get(bidId, options)
-
-          await teamTransactionService.cancelPlayerBuyOffer(user, tmo, options)
+          teamTransactionService.cancelPlayerBuyOffer(user, tmo)
 
       })
 
@@ -1459,16 +1471,13 @@ let startWebServer = async () => {
       }
 
 
-      await sequelize.transaction(async (t1) => {
-      
-          let options = { transaction: t1 }
-
-          let user: User = await userService.get(userId, options)
-          let highestbid:TeamMarketOffer = await teamMarketOfferService.get(bidId, options)
-          let player:Player = await playerService.get(highestbid.salePlayerId, options)
+      schemaService.transaction(() => {
+          let user: User = userService.get(userId)
+          let highestbid:TeamMarketOffer = teamMarketOfferService.get(bidId)
+          let player:Player = playerService.get(highestbid.salePlayerId)
           let date:Date = new Date(new Date().toUTCString())
 
-          await teamTransactionService.acceptHighestPlayerBuyOffer(user, player, highestbid, date, options)
+          teamTransactionService.acceptHighestPlayerBuyOffer(user, player, highestbid, date)
 
       })
 
@@ -1651,17 +1660,22 @@ let startWebServer = async () => {
       let options = { limit: perPage, offset: (page - 1) * perPage }
       let teamId = req.params.teamId
 
-      let team:Team = await teamService.get(teamId)
-      let user:User = await userService.get(team.userId)
+      let team: Team = teamService.get(teamId)
+
+      if (!team) {
+        return res.sendStatus(404)
+      }
+
+      let user: User = team.userId ? userService.get(team.userId) : undefined
 
       let result
 
-      if (user.address) {
+      if (user?.address) {
         result = await processedTransactionService.listWithEventsByAddress(user.address, options)
       } else {
         result = {
-            transactions: [],
-            teams: []
+          transactions: [],
+          teams: []
         }
       }
 
@@ -1796,7 +1810,7 @@ let startWebServer = async () => {
       await refreshUniverse()
 
       let season: Season = await seasonService.getByDate(startDate)
-      let seasonInfo:SeasonInfo = await seasonService.getSeasonInfo(season, universe.currentDate)
+      let seasonInfo:SeasonInfo = await seasonService.getSeasonInfo(season, new Date(universe.currentDate))
 
       let user:User 
 
@@ -1944,10 +1958,8 @@ let startWebServer = async () => {
         throw new Error("Can not update lineup after entering queue.")
       }
 
-      await sequelize.transaction(async (t1) => {
-        let options = { transaction: t1 }
-
-        await teamTransactionService.updateRoster(roster.lineups, team, options)
+      schemaService.transaction(() => {
+        teamTransactionService.updateRoster(roster.lineups, team)
       })
 
       return res.json("success")
@@ -1987,7 +1999,6 @@ let startWebServer = async () => {
 
 
       team.developmentStrategy.budgetPercent = budgetPercent
-      team.changed('developmentStrategy', true)
 
       await teamService.put(team)
 
@@ -2034,24 +2045,19 @@ let startWebServer = async () => {
       let mintPass:DiamondMintPass
 
       //Generate a mint pass
-      await sequelize.transaction(async (t1) => {
-        
-        let options = { transaction: t1 }
-
-        mintPass = await diamondMintPassService.generateMintPass(team.userId, user.address, BigInt(balance).toString(), options)
+      schemaService.transaction(() => {
+        mintPass = diamondMintPassService.generateMintPass(team.userId, user.address, BigInt(balance).toString())
 
         let offChainEventTransactionId = uuidv4()
-        await offchainEventService.createTeamBurnEvent(team._id, balance, offChainEventTransactionId, options)
+        offchainEventService.createTeamBurnEvent(team._id, balance, offChainEventTransactionId)
 
         //Refetch tls so it's part of this transaction
-        let tls = await teamLeagueSeasonService.getByTeamSeason(team, season, options)
+        let tls = teamLeagueSeasonService.getByTeamSeason(team, season)
 
         //Reset cash balance on season finance for team
         tls.financeSeason.diamondBalance = "0"
 
-        tls.changed("financeSeason", true)
-
-        await teamLeagueSeasonService.put(tls, options)
+        teamLeagueSeasonService.put(tls)
 
       })
 
@@ -2113,7 +2119,7 @@ let startWebServer = async () => {
       let page = parseIntWithException(req.params.page)
       let options = { limit: perPage, offset: (page - 1) * perPage }
 
-      let vm = await teamService.getStandingsViewModel(universe.currentDate, seasons,leagues, league, season, options)
+      let vm = await teamService.getStandingsViewModel(new Date(universe.currentDate), seasons,leagues, league, season)
       vm['page'] = page
 
       return res.json(vm)
@@ -2220,7 +2226,7 @@ let startWebServer = async () => {
         }
 
 
-        let seasonInfo:SeasonInfo = seasonService.getSeasonInfo(season, universe.currentDate)
+        let seasonInfo:SeasonInfo = seasonService.getSeasonInfo(season, new Date(universe.currentDate))
         let gamesPlayed = tls.overallRecord.wins + tls.overallRecord.losses 
 
         const inProgressGames = await gameService.getInProgressByTeam(team)
@@ -2239,7 +2245,7 @@ let startWebServer = async () => {
         let plss: PlayerLeagueSeason[] = await playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
         let startingPitcher:RotationPitcher = teamService.getStartingPitcherFromPLS(tls.lineups[0].rotation, plss)
 
-        teamService.validateLineup(team, tls.lineups[0], plss.map( pls => pls.get({ plain: true})), startingPitcher)
+        teamService.validateLineup(team, tls.lineups[0], plss, startingPitcher)
 
 
         let teamRating = (team.longTermRating.rating + team.seasonRating.rating) / 2
@@ -2273,17 +2279,14 @@ let startWebServer = async () => {
         let teams:Team[] = await teamService.getByUser(user)
         let team = teams[0]
 
-        await sequelize.transaction(async (t1) => {
-
-          let options = { transaction: t1 }
-
-          let isQueued = await teamQueueService.isTeamQueued(team, options)
+        schemaService.transaction(() => {
+          let isQueued = teamQueueService.isTeamQueued(team)
 
           if (!isQueued) {
             throw new Error("Team is not queued.")
           }
 
-          await teamQueueService.dequeueTeam(team, options)
+          teamQueueService.dequeueTeam(team)
         })
 
 

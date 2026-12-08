@@ -10,8 +10,8 @@ import { ModelView } from '../../util/model-view.js';
 import { routeMap } from '../../util/route-map.js';
 import { UniverseWebService } from '../service/universe-web-service.js';
 import { LoginWebService } from '../service/login-web-service.js';
+import { TeamRosterComponentService } from '../service/team-roster-component-service.js';
 
-import { TeamComponentService } from '../service/team-component-service.js';
 import { RouteParameters } from '../service/routing-service.js';
 
 
@@ -22,14 +22,13 @@ class HomeController {
         @inject("discord") private discord:string,
         private universeWebService:UniverseWebService,
         private loginWebService:LoginWebService,
-        private teamComponentService:TeamComponentService
+        private teamRosterComponentService:TeamRosterComponentService
     ) {}
 
     @routeMap("/")
     async showIndex(): Promise<ModelView> {
-        
-        let authInfo = await this.loginWebService.getAuthInfo(true)
 
+        let authInfo = await this.loginWebService.getAuthInfo(true)
 
         if (authInfo?._id) {
 
@@ -37,10 +36,12 @@ class HomeController {
 
                 this.universeWebService.setStartDate(routeParams.routeTo?.query?.startDate, routeParams.routeTo)
 
-                let vm = await this.universeWebService.getHome(this.universeWebService.getStartDate())
+                let startDate = this.universeWebService.getStartDate()
 
-                await this.teamComponentService.setLoadedTeam(vm.teamInfo, authInfo, this.universeWebService.getStartDate())
-            
+                let vm = await this.universeWebService.getHome(startDate)
+
+                this.teamRosterComponentService.setLoadedTeam(vm.teamInfo, authInfo, startDate)
+
                 return {
                     authInfo: authInfo,
                     vm: vm,
@@ -60,7 +61,7 @@ class HomeController {
 
     @routeMap("/connect")
     async showConnectStarted(): Promise<ModelView> {
-        
+
         return new ModelView(async () => {
             return {
                 discord: this.discord
@@ -73,7 +74,7 @@ class HomeController {
 
     @routeMap("/about")
     async showAbout(): Promise<ModelView> {
-        
+
         return new ModelView(async () => {
             return {
                 discord: this.discord,
@@ -81,9 +82,6 @@ class HomeController {
         }, AboutComponent)
 
     }
-
-
-
 
 }
 

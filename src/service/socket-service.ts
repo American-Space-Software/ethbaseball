@@ -1,8 +1,8 @@
 import { inject, injectable } from "inversify";
 
 import { Server } from "socket.io"
-import { Game } from "../dto/game.js";
 import { GameService } from "./data/game-service.js";
+import { Game } from "../repository/dtos.js";
 
 @injectable()
 class SocketService {

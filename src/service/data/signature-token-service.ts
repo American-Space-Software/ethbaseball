@@ -1,8 +1,8 @@
 import { inject, injectable } from "inversify";
 
 import { SignatureTokenRepository } from "../../repository/signature-token-repository.js";
-import { SignatureToken } from "../../dto/signature-token.js";
 import { v4 as uuidv4 } from 'uuid';
+import { SignatureToken } from "../../repository/dtos.js";
 
 
 @injectable()
@@ -14,25 +14,30 @@ class SignatureTokenService {
     constructor(
     ) {}
 
-    async get(_id:string, options?:any) : Promise<SignatureToken> {
-        return this.signatureTokenRepository.get(_id, options)
+    get(_id:string) : SignatureToken | undefined {
+        return this.signatureTokenRepository.get(_id)
     }
 
-    async getOrCreate(address:string, options?:any) {
+    getOrCreate(address:string) {
 
-        let signatureToken:SignatureToken = await this.signatureTokenRepository.get(address, options)
+        let signatureToken = this.signatureTokenRepository.get(address)
 
         if (!signatureToken) {
-            signatureToken = new SignatureToken()
-            signatureToken._id = address
+            signatureToken = {
+                _id: address,
+                token: null,
+                expires: null,
+                dateCreated: null,
+                lastUpdated: null
+            }
         }
 
         signatureToken.token = uuidv4()
-        
-        let now = new Date(new Date().toUTCString())
-        signatureToken.expires = new Date(now.getTime() + 30 * 60 * 1000) 
 
-        await this.signatureTokenRepository.put(signatureToken, options)
+        let now = new Date(new Date().toUTCString())
+        signatureToken.expires = new Date(now.getTime() + 30 * 60 * 1000).toISOString()
+
+        signatureToken = this.signatureTokenRepository.put(signatureToken)
 
         return signatureToken
 
@@ -40,8 +45,8 @@ class SignatureTokenService {
 
     }
 
-    // async put(token:SignatureToken, options?:any) {
-    //     return this.signatureTokenRepository.put(token, options)
+    // put(token:SignatureToken) {
+    //     return this.signatureTokenRepository.put(token)
     // }
 
 }

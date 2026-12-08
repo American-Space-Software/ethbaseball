@@ -1,15 +1,9 @@
 import { inject, injectable } from "inversify";
 
 import { TeamLeagueSeasonRepository } from "../../repository/team-league-season-repository.js";
-import { Team } from "../../dto/team.js";
-import { League } from "../../dto/league.js";
-import { TeamLeagueSeason } from "../../dto/team-league-season.js";
-import { Season } from "../../dto/season.js";
-import { Stadium } from "../../dto/stadium.js";
-import { City } from "../../dto/city.js";
+import { TeamLeagueSeason, PaginationOptions, Team, League, Season, Stadium, City, User } from "../../repository/dtos.js";
 import { FinanceSeason, SeasonInfo, TeamSeasonId } from "../enums.js";
 import { v4 as uuidv4 } from 'uuid';
-import { User } from "../../dto/user.js";
 import { Position } from 'baseball-sim-engine';
 import { SeasonService } from "./season-service.js";
 
@@ -25,159 +19,145 @@ class TeamLeagueSeasonService {
         private seasonService:SeasonService
     ) {}
 
-    initNew(team:Team, league:League, season:Season, city:City, stadium:Stadium, financeSeason:FinanceSeason) : TeamLeagueSeason {
+    initNew(team:Team, league:League, season:Season, city:City | undefined, stadium:Stadium | undefined, financeSeason:FinanceSeason) : TeamLeagueSeason {
 
-        let tls = new TeamLeagueSeason()
-        tls._id = uuidv4()
-        tls.teamId = team._id
-        tls.team = team
-
-        tls.leagueId = league._id
-        tls.league = league
-
-        tls.seasonId = season._id
-        tls.season = season
-
-        tls.cityId = city?._id
-        tls.city = city
-
-        tls.stadiumId = stadium?._id
-        tls.stadium = stadium
-
-        tls.financeSeason = financeSeason
-
-
-        //Generate initial fan interest 
-        tls.fanInterestShortTerm = .5
-        tls.fanInterestLongTerm = .5
-
-        tls.lineups = [{
-            order: [{},{},{},{},{},{},{},{},{ position: Position.PITCHER }],
-            rotation: [
-                {},{},{},{},{}
-            ],
-            availablePitchers: [],
-            availableHitters: []
-        }]
-
-        tls.hasValidLineup = false
-
-        tls.seasonRating = team.seasonRating
-        tls.longTermRating = team.longTermRating
-
-        tls.overallRecord = { 
-            wins: 0, 
-            losses: 0,
-            gamesBehind: 0,
-            resultLast10: [],
-            rank: 0,
-            runsAgainst: 0,
-            runsScored: 0,
-            winPercent: 0
+        let tls:TeamLeagueSeason = {
+            _id: uuidv4(),
+            logoId: null,
+            dateCreated: null,
+            lastUpdated: null,
+            teamId: team._id,
+            team: team,
+            leagueId: league._id!,
+            league: league,
+            seasonId: season._id!,
+            season: season,
+            cityId: city?._id ?? null,
+            city: city,
+            stadiumId: stadium?._id ?? null,
+            stadium: stadium,
+            financeSeason: financeSeason,
+            fanInterestShortTerm: .5,
+            fanInterestLongTerm: .5,
+            lineups: [{
+                order: [{},{},{},{},{},{},{},{},{ position: Position.PITCHER }],
+                rotation: [
+                    {},{},{},{},{}
+                ],
+                availablePitchers: [],
+                availableHitters: []
+            }],
+            hasValidLineup: false,
+            seasonRating: team.seasonRating,
+            longTermRating: team.longTermRating,
+            overallRecord: {
+                wins: 0,
+                losses: 0,
+                gamesBehind: 0,
+                resultLast10: [],
+                rank: 0,
+                runsAgainst: 0,
+                runsScored: 0,
+                winPercent: 0
+            }
         }
-        
 
         return tls
 
     }
-
 
     init(previous:TeamLeagueSeason, team:Team, financeSeason:FinanceSeason) : TeamLeagueSeason {
 
-        let tls = new TeamLeagueSeason()
-        tls._id = uuidv4()
-        tls.teamId = team._id
-        tls.team = team
-
-        tls.leagueId = previous.leagueId
-        tls.league = previous.league
-
-        tls.seasonId = previous.seasonId
-        tls.season = previous.season
-
-        tls.cityId = previous.cityId
-        tls.city = previous.city
-
-        tls.stadiumId = previous.stadiumId
-        tls.stadium = previous.stadium
-
-        tls.fanInterestShortTerm = .5
-        tls.fanInterestLongTerm = previous.fanInterestLongTerm
-        tls.lineups = previous.lineups
-        tls.hasValidLineup = previous.hasValidLineup
-        tls.seasonRating = previous.seasonRating
-        tls.longTermRating = previous.longTermRating
-
-        tls.overallRecord = { 
-            wins: 0, 
-            losses: 0,
-            gamesBehind: 0,
-            resultLast10: [],
-            rank: 0,
-            runsAgainst: 0,
-            runsScored: 0,
-            winPercent: 0
+        let tls:TeamLeagueSeason = {
+            _id: uuidv4(),
+            logoId: null,
+            dateCreated: null,
+            lastUpdated: null,
+            teamId: team._id,
+            team: team,
+            leagueId: previous.leagueId,
+            league: previous.league,
+            seasonId: previous.seasonId,
+            season: previous.season,
+            cityId: previous.cityId,
+            city: previous.city,
+            stadiumId: previous.stadiumId,
+            stadium: previous.stadium,
+            fanInterestShortTerm: .5,
+            fanInterestLongTerm: previous.fanInterestLongTerm,
+            lineups: previous.lineups,
+            hasValidLineup: previous.hasValidLineup,
+            seasonRating: previous.seasonRating,
+            longTermRating: previous.longTermRating,
+            overallRecord: {
+                wins: 0,
+                losses: 0,
+                gamesBehind: 0,
+                resultLast10: [],
+                rank: 0,
+                runsAgainst: 0,
+                runsScored: 0,
+                winPercent: 0
+            },
+            financeSeason: financeSeason
         }
-        
-        tls.financeSeason = financeSeason
-
 
         return tls
 
     }
 
-    async get(team:Team, league:League, season:Season, options?:any): Promise<TeamLeagueSeason> {
-        return this.teamLeagueSeasonRepository.get(team, league, season, options)
+    get(team:Team, league:League, season:Season): TeamLeagueSeason | undefined {
+        return this.teamLeagueSeasonRepository.get(team, league, season)
     }
 
-    async put(tls:TeamLeagueSeason, options?:any): Promise<TeamLeagueSeason> {
+    put(tls:TeamLeagueSeason): TeamLeagueSeason {
 
-        if (tls.lineups[0].order[8].position != Position.PITCHER) {
+        if (tls.lineups![0].order[8].position != Position.PITCHER) {
             throw new Error("Invalid lineup")
-        } else if (tls.lineups[0].order[8]._id != undefined) {
+        } else if (tls.lineups![0].order[8]._id != undefined) {
             throw new Error("Invalid lineup (pitcher)")
-        }       
+        }
 
-        return this.teamLeagueSeasonRepository.put(tls, options)
+        return this.teamLeagueSeasonRepository.put(tls)
     }
 
-    async listByLeagueAndSeason(league:League, season:Season, options?:any): Promise<TeamLeagueSeason[]> {
+    listByLeagueAndSeason(league:League, season:Season, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.listByLeagueAndSeason(league, season, options)
     }
 
-    async listBySeason(season:Season, options?:any): Promise<TeamLeagueSeason[]> {
+    listBySeason(season:Season, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.listBySeason(season, options)
     }
 
-    async getMostRecent(team:Team, options?:any): Promise<TeamLeagueSeason> {
-        return this.teamLeagueSeasonRepository.getMostRecent(team, options)
+    getMostRecent(team:Team): TeamLeagueSeason | undefined {
+        return this.teamLeagueSeasonRepository.getMostRecent(team)
     }
 
-    async getByTeamSeason(team:Team, season:Season, options?:any): Promise<TeamLeagueSeason> {
-        return this.teamLeagueSeasonRepository.getByTeamSeason(team, season, options)
+    getByTeamSeason(team:Team, season:Season): TeamLeagueSeason | undefined {
+        return this.teamLeagueSeasonRepository.getByTeamSeason(team, season)
     }
 
-    async getByTeam(team:Team, options?:any): Promise<TeamLeagueSeason[]> {
+    getByTeam(team:Team, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.getByTeam(team, options)
     }
 
-    async listByUserAndSeason(user:User, season:Season, options?:any): Promise<TeamLeagueSeason[]> {
+    listByUserAndSeason(user:User, season:Season, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.listByUserAndSeason(user, season, options)
     }
 
-    async getByTeamSeasonId(tokenSeasonId:TeamSeasonId, options?: any): Promise<TeamLeagueSeason> {
-        return this.teamLeagueSeasonRepository.getByTeamSeasonId(tokenSeasonId, options)
+    getByTeamSeasonId(tokenSeasonId:TeamSeasonId): TeamLeagueSeason | undefined {
+        return this.teamLeagueSeasonRepository.getByTeamSeasonId(tokenSeasonId)
     }
 
-    async getByTeamSeasonIds(tokenSeasonIds:TeamSeasonId[], options?: any): Promise<TeamLeagueSeason[]> {
+    getByTeamSeasonIds(tokenSeasonIds:TeamSeasonId[], options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.getByTeamSeasonIds(tokenSeasonIds, options)
     }
 
-    async listUserTeamsByLeagueAndSeason(league: League, season: Season, options?: any): Promise<TeamLeagueSeason[]> {
+    listUserTeamsByLeagueAndSeason(league: League, season: Season, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.listUserTeamsByLeagueAndSeason(league, season, options)
     }
 
-    async listQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?: any): Promise<TeamLeagueSeason[]> {
+    listQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?:PaginationOptions): TeamLeagueSeason[] {
 
         let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
 
@@ -186,15 +166,11 @@ class TeamLeagueSeasonService {
         return this.teamLeagueSeasonRepository.listQualifyingTeamsByLeagueAndSeason(league, season, minimumGames, options)
     }
 
-
-
     public getMinimumCompletedGamesForStandings(dayNumber:number, totalDays:number): number {
         return Math.floor((dayNumber * MINIMUM_GAMES_TO_QUALIFY) / totalDays)
     }
 
-
-
-    async listNonQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?: any): Promise<TeamLeagueSeason[]> {
+    listNonQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?:PaginationOptions): TeamLeagueSeason[] {
 
         let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
 

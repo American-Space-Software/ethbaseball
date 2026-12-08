@@ -103,7 +103,6 @@
   import { TeamWebService } from "../../service/team-web-service.ts"
   import { UniverseWebService } from "../../service/universe-web-service.ts"
 
-  import { TeamComponentService } from "../../service/team-component-service.ts"
   import { LeagueWebService } from "../../service/league-web-service.ts"
 
   import { StatService } from "../../../service/stat-service.ts"
@@ -125,13 +124,12 @@
     let gameWebService = ContainerService.getInstance(GameWebService)
     let cityWebService = ContainerService.getInstance(CityWebService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
     let leagueWebService = ContainerService.getInstance(LeagueWebService)
 
     let universeWebService = ContainerService.getInstance(UniverseWebService)
 
     let transactionWebService = ContainerService.getInstance(TransactionWebService)
-    
+
     let statService = ContainerService.getInstance(StatService)
 
     let leagues
@@ -149,7 +147,7 @@
           leagues = await leagueWebService.getList()
 
           // $f7.emit('leagues-loaded')
-          
+
           await $update()
 
       } catch(ex) {
@@ -188,11 +186,11 @@
     $('.hidden-on-load').show()
 
   })
-    
+
     // $on('pageReinit', async () => {
     // })
 
-    
+
     // $on('pageBeforeOut', async () => {
     // })
 
@@ -201,4 +199,3 @@
 
   }
 </script>
-

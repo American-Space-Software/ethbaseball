@@ -2,7 +2,7 @@
 
   <div class="page" data-name="home" >
 
-    ${teamComponentService.isTeamOwner() && teamComponentService.hasChanges ? $h`
+    ${teamRosterComponentService.isTeamOwner() && teamRosterComponentService.hasChanges ? $h`
         <div class="fab fab-extended fab-right-bottom color-orange">
             <a href="#" @click="${saveClick}">
                 <div class="fab-text">Save Lineup</div>
@@ -48,7 +48,7 @@
                           <a class="button button-outline small-button" href="${universeWebService.startDateLink(`/l/standings/${universeWebService.getRank()}/1`)}">View Standings</a>
                         ` : $h` `}
 
-                      
+
                       </div>
 
                     </div>
@@ -60,17 +60,17 @@
 
 
 
-            ${teamComponentService.inProgressGame?.game?._id ? $h`
+            ${teamRosterComponentService.inProgressGame?.game?._id ? $h`
                 <div class="block-title block-title-medium">In Progress</div>
                 <div class="list list-outline-ios list-strong-ios list-dividers-ios">
                     <ul>
-                      <${InProgress} vm=${teamComponentService.inProgressGame} />
+                      <${InProgress} vm=${teamRosterComponentService.inProgressGame} />
                     </ul>
                 </div>
             ` : $h` 
 
                 ${hasValidLineup ? $h`
-                  
+
                   <div class="block-title block-title-medium">Play</div>
                   <div class="list media-list list-outline-ios list-strong-ios list-dividers-ios">
                     <ul>
@@ -95,7 +95,7 @@
                       ${vm.teamInfo.team.isQueued ? $h`
                         <li class="game-mode-primary">
                           <a class="item-link item-content" @click="${clickLeaveQueue}">
-                            
+
                             <div class="item-media">✅</div>
 
                             <div class="item-inner">
@@ -168,20 +168,20 @@
 
                   </div> 
 
-                  
+
                 ` : $h`
-                
+
                   <div class="block-title block-title-medium">YOUR ROSTER IS INCOMPLETE</div>
                   <div class="block block-outline block-strong color-background-red color-white">
                     Fix your lineup to start playing games and earning rewards.
                   </div>
 
-                
+
                 `}
 
 
 
-           
+
             `}
 
 
@@ -196,14 +196,14 @@
                 Inactive Hitters
             </div>
 
-            <div class="block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-            
-                ${teamComponentService.selected == "stats" ? $h`
+            <div class="block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+
+                ${teamRosterComponentService.selected == "stats" ? $h`
                     <hitter-stats hitters=${vm.inactiveHitters} sortable="false" pagesize=${25} statprop="seasonStats" startindex="${0}">
                     </hitter-stats>
                 ` : $h` `}
 
-                ${teamComponentService.selected == "ratings" ? $h`
+                ${teamRosterComponentService.selected == "ratings" ? $h`
                     <hitter-ratings hitters=${vm.inactiveHitters} sortable="false" pagesize=${25} startindex="${0}">
                     </hitter-ratings>
                 ` : $h` `}
@@ -215,26 +215,26 @@
                 Inactive Pitchers
             </div>
 
-            <div class="block block-outline block-lineup-table ${teamComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
-                ${teamComponentService.selected == "stats" ? $h`
+            <div class="block block-outline block-lineup-table ${teamRosterComponentService.hasChanges ? $h`card-unsaved` : $h` `} stat-table-wrapper">
+                ${teamRosterComponentService.selected == "stats" ? $h`
                     <pitcher-stats pitchers=${vm.inactivePitchers} sortable="false" pagesize=${25} statprop="seasonStats" startindex="${0}">
                         <span />
                     </pitcher-stats>
                 ` : $h` `}
 
-                ${teamComponentService.selected == "ratings" ? $h`
+                ${teamRosterComponentService.selected == "ratings" ? $h`
                     <pitcher-ratings pitchers=${vm.inactivePitchers} sortable="false" pagesize=${25} startindex="${0}">
                         <span />
                     </pitcher-ratings>
                 ` : $h` `}
             </div>
 
-            ${teamComponentService.completedGames?.length > 0 ? $h`
+            ${teamRosterComponentService.completedGames?.length > 0 ? $h`
 
                 <div class="block-title block-title-medium">Recent Games</div>
                 <div class="list list-outline-ios list-strong-ios list-dividers-ios">
                     <ul>
-                        ${teamComponentService.completedGames?.map(game => $h`
+                        ${teamRosterComponentService.completedGames?.map(game => $h`
                             <${Result} game=${game} />
                         `)}
                     </ul>
@@ -278,6 +278,7 @@
                       </a>
                     </li>
                 </ul>
+
             </div>
 
           </div>
@@ -525,11 +526,11 @@
                   </li>
 
                   ${vm.season.team.gamesPlayed < vm.season.dayNumber ? $h`
-                    
+
                     <li class="game-mode-primary">
                       <a class="popup-close item-link item-content"
                         @click="${openJoinRankedQueuePopup}">
-                        
+
                         <div class="item-media">
                           🏟️
                         </div>
@@ -554,7 +555,7 @@
                     </li>
 
                   ` : $h`
-                  
+
                     <li>
                       <a class="item-link item-content">
                         <div class="item-media">🏟️</div>
@@ -569,7 +570,7 @@
                         </div>
                       </a>
                     </li>
-                  
+
                   `}
 
 
@@ -595,7 +596,8 @@
   import { UniverseWebService } from "../../service/universe-web-service.ts"
   import { TeamWebService } from "../../service/team-web-service.ts"
   import { GameWebService } from "../../service/game-web-service.ts"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts"
+
   import { StatService } from "../../../service/stat-service.ts"
   import {DEFAULT_ROSTER_CONSTRAINTS} from "../../../service/enums.ts"
 
@@ -616,7 +618,7 @@
     let teamWebService = ContainerService.getInstance(TeamWebService)
     let statService = ContainerService.getInstance(StatService)
     let gameWebService = ContainerService.getInstance(GameWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
 
     let vm = props.vm
     let authInfo = props.authInfo
@@ -788,7 +790,7 @@
 
     const onGameUpdate = async (game) => {
 
-      teamComponentService.updateInProgressGame(game)
+      teamRosterComponentService.updateInProgressGame(game)
 
       if (game.isComplete) {
         gameWebService.unwatchGame(game._id)
@@ -827,8 +829,8 @@
         gameWebService.watchQueue(onQueueGameStarted)
       }
 
-      if (teamComponentService.inProgressGame?.game._id) {
-        gameWebService.watchGame(teamComponentService.inProgressGame?.game._id, onGameUpdate)
+      if (teamRosterComponentService.inProgressGame?.game._id) {
+        gameWebService.watchGame(teamRosterComponentService.inProgressGame?.game._id, onGameUpdate)
       }
 
 
@@ -853,11 +855,12 @@
     $on('pageBeforeOut', async () => {
       gameWebService.unwatchQueue(onQueueGameStarted)
 
-      if (teamComponentService.inProgressGame?.game?._id) {
-        gameWebService.unwatchGame(teamComponentService.inProgressGame?.game?._id)
+      if (teamRosterComponentService.inProgressGame?.game?._id) {
+        gameWebService.unwatchGame(teamRosterComponentService.inProgressGame?.game?._id)
       }
     })
 
     return $render
   }
+
 </script>

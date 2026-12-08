@@ -1,11 +1,11 @@
 import { inject, injectable } from "inversify";
+import { Universe, Image, City, Team, Stadium, League, Season, TeamLeagueSeason, User } from "../repository/dtos.js";
+import { SchemaService } from "./data/schema-service.js";
 
 import { UniverseRepository } from "../repository/universe-repository.js";
-import { Universe } from "../dto/universe.js";
 import { IPFSService } from "./ipfs-service.js";
 import { ImageService } from "./data/image-service.js";
 
-import { Image } from "../dto/image.js";
 import { v4 as uuidv4 } from 'uuid';
 
 import fs from "fs"
@@ -16,21 +16,17 @@ import pluralize from "pluralize"
 
 
 
-import { City, SEED_DATA } from "../dto/city.js";
+import { SEED_DATA } from "../repository/city-seed-data.js";
 import { CityRepository } from "../repository/city-repository.js";
 import { TeamService } from "./data/team-service.js";
-import {  Team, TEAM_COLORS, TEAM_NAMES } from "../dto/team.js";
+import { TEAM_COLORS, TEAM_NAMES } from "../repository/team-repository.js";
 import { CityService } from "./data/city-service.js";
 import { SeedService } from "./data/seed-service.js";
-import { Stadium } from "../dto/stadium.js";
 import { StadiumService } from "./data/stadium-service.js";
 import { LeagueService } from "./data/league-service.js";
-import { League } from "../dto/league.js";
 import { SeasonService } from "./data/season-service.js";
-import { Season } from "../dto/season.js";
 
 import { LadderService } from "./ladder-service.js";
-import { TeamLeagueSeason } from "../dto/team-league-season.js";
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js";
 import dayjs from "dayjs";
 
@@ -39,12 +35,14 @@ import { FinanceSeason, GLICKO_SETTINGS } from "./enums.js";
 import { Rolls }  from 'baseball-sim-engine';
 import { TeamTransactionService } from "./data/team-transaction-service.js";
 import { UserService } from "./data/user-service.js";
-import { User } from "../dto/user.js";
 
 const BASE_DIAMOND_REWARD = "100000000000000000000" //100 EBLD
 
 @injectable()
 class UniverseService {
+
+    @inject(SchemaService)
+    private schemaService:SchemaService
 
     @inject("UniverseRepository")
     private universeRepository:UniverseRepository
@@ -52,8 +50,6 @@ class UniverseService {
     @inject("CityRepository")
     private cityRepository:CityRepository
 
-    @inject("sequelize")
-    private sequelize:Function
 
     constructor(
         private ipfsService:IPFSService,
@@ -88,24 +84,24 @@ class UniverseService {
     }
     
 
-    async get(id:string, options?:any): Promise<Universe> {
-        return this.universeRepository.get(id, options)
+    get(id:string) : Universe | undefined {
+        return this.universeRepository.get(id)
     }
 
-    async getByDiamondAddress(diamondAddress:string, options?:any): Promise<Universe> {
-        return this.universeRepository.getByDiamondAddress(diamondAddress, options)
+    getByDiamondAddress(diamondAddress:string) : Universe | undefined {
+        return this.universeRepository.getByDiamondAddress(diamondAddress)
     }
 
-    async getActive(options?:any): Promise<Universe> {
-        return this.universeRepository.getActive(options)
+    getActive() : Universe | undefined {
+        return this.universeRepository.getActive()
     }
 
-    async list(limit:number, offset:number, options?: any): Promise<Universe[]> {
-        return this.universeRepository.list(limit, offset, options)
+    list(limit:number, offset:number) : Universe[] {
+        return this.universeRepository.list(limit, offset)
     }
 
-    async put(universe:Universe, options?:any): Promise<Universe> {
-        return this.universeRepository.put(universe, options)
+    put(universe:Universe) : Universe {
+        return this.universeRepository.put(universe)
     }
 
 
@@ -184,7 +180,7 @@ class UniverseService {
     //     await this.exportIfChanged(`${ipfsDirectory}/images/${image.cid}.html`, image.cid, image.svg)
     // }
     
-    async exportToIPFS(ipfsDirectory:string, logoPath:string, bannerPath:string, options?:any) : Promise<string> {
+    async exportToIPFS(ipfsDirectory:string, logoPath:string, bannerPath:string) : Promise<string> {
 
 
         //Save act metadata
@@ -255,11 +251,11 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
     }
 
-    async syncMetadata(universe:Universe, config, options?:any) : Promise<CID> {
+    async syncMetadata(universe:Universe, config) : Promise<CID> {
 
-        let season:Season = await this.seasonService.getMostRecent(options)
+        let season:Season = this.seasonService.getMostRecent()
 
-        let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listBySeason(season, options)
+        let tlss:TeamLeagueSeason[] = this.teamLeagueSeasonService.listBySeason(season)
         
         let ipfsDirectory = this.getIPFSDirectory(universe)
 
@@ -286,7 +282,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
         //Write the logo to IPFS
         let logoBuffer = fs.readFileSync(`src/web/html/images/logo.png`)
-        let logo:Image = await this.imageService.createImageFromContent(logoBuffer, undefined, undefined, undefined, options)
+        let logo:Image = await this.imageService.createImageFromContent(logoBuffer, undefined, undefined, undefined)
 
         await this.exportBufferIfChanged(`${ipfsDirectory}/images/${logo.cid}.png`, logo.cid, logo.dataFull)
 
@@ -295,7 +291,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
         //Write the OpenSea banner to IPFS
         let openSeaBuffer = fs.readFileSync(`src/web/html/images/opensea_banner.png`)
-        let openSeaBanner:Image = await this.imageService.createImageFromContent(openSeaBuffer, undefined, undefined, undefined, options)
+        let openSeaBanner:Image = await this.imageService.createImageFromContent(openSeaBuffer, undefined, undefined, undefined)
 
         await this.exportBufferIfChanged(`${ipfsDirectory}/images/${openSeaBanner.cid}.png`, openSeaBanner.cid, openSeaBanner.dataFull)
 
@@ -309,7 +305,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
         //     console.time(`Exporting image for ${tlsPlain.city.name} ${tlsPlain.team.name}`)
 
-        //     let image = await this.imageService.get(tls.logoId, options)
+        //     let image = await this.imageService.get(tls.logoId)
 
         //     //Export to IPFS
         //     pathMap[tls.teamId] = await this.exportImageIPFS(ipfsDirectory, image)
@@ -339,7 +335,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
         // }
 
 
-        await this.exportToIPFS(ipfsDirectory, `${imagesCid}/${pathMap["logo"]}`, `${imagesCid}/${pathMap["banner"]}`,  options)
+        await this.exportToIPFS(ipfsDirectory, `${imagesCid}/${pathMap["logo"]}`, `${imagesCid}/${pathMap["banner"]}`)
 
         let cid = await this.getUniverseCid(universe)
 
@@ -373,25 +369,39 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
     generateTeam(name:string, city:City, color1:string, color2:string, tokenId:number) {
 
-        let team:Team = new Team()
-        team._id = uuidv4()
+        let team:Team = {
+            _id: uuidv4(),
+            name: null,
+            abbrev: null,
+            mintKey: null,
+            userId: null,
+            longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+            seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+            developmentStrategy: { budgetPercent: 50 },
+            colors: { color1: "", color2: "" },
+            lastGamePlayed: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
         team.name = name
         team.abbrev = city.name[0] + team.name.split(' ').map(word => word[0].toUpperCase()).join("")
 
         //Create a stadium for them to play at.
-        let stadium = new Stadium()
-        stadium._id = uuidv4()
-        stadium.capacity = 15000
-        stadium.name = `${faker.company.name()} Field`
+        let stadium:Stadium = {
+            _id: uuidv4(),
+            capacity: 15000,
+            name: `${faker.company.name()} Field`,
+            ownerId: null,
+            transactionHash: null,
+            dateCreated: null,
+            lastUpdated: null
+        }
 
         team.colors = {
             color1: color1,
             color2: color2
         }
 
-        team.seasonRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-        team.longTermRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-        team.developmentStrategy = { budgetPercent: 50 }
 
         return {
             team: team,
@@ -400,66 +410,84 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
     }
 
-    async generateTeams(rng, allCities:City[], numberOfTeams:number, options?:any) : Promise<TeamWithLocation[]> {
+    generateTeams(rng, allCities:City[], numberOfTeams:number) : TeamWithLocation[] {
 
-        let teams:TeamWithLocation[] = []
+        return this.schemaService.transaction(() => {
 
-        let chosenCities:City[] = []
-        let maxxedCities:City[] = []
+            let teams:TeamWithLocation[] = []
 
-        for (let i=0; i<numberOfTeams; i++) {
+            let chosenCities:City[] = []
+            let maxxedCities:City[] = []
 
-            let team:Team = new Team()
-            team._id = uuidv4()
+            for (let i=0; i<numberOfTeams; i++) {
 
-            let city:City
+                let team:Team = {
+                    _id: uuidv4(),
+                    name: null,
+                    abbrev: null,
+                    mintKey: null,
+                    userId: null,
+                    longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+                    seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
+                    developmentStrategy: { budgetPercent: 50 },
+                    colors: { color1: "", color2: "" },
+                    lastGamePlayed: null,
+                    dateCreated: null,
+                    lastUpdated: null
+                }
 
-            do {
-                //Random top 100 city
-                city = allCities[Rolls.getRoll(rng, 0, 99)]
-            } while(maxxedCities.filter( c => c.id == city._id).length > 0)
+                let city:City
 
-            chosenCities.push(city)
-            if (chosenCities.filter ( c => c._id == city._id ).length > 1) maxxedCities.push(city)
+                do {
+                    //Random top 100 city
+                    city = allCities[Rolls.getRoll(rng, 0, 99)]
+                } while(maxxedCities.filter( c => c._id == city._id).length > 0)
 
-            //Create a stadium for them to play at.
-            let stadium = new Stadium()
-            stadium._id = uuidv4()
-            stadium.capacity = 15000
-            stadium.name = `${faker.company.name()} Field`
+                chosenCities.push(city)
+                if (chosenCities.filter ( c => c._id == city._id ).length > 1) maxxedCities.push(city)
 
-            await this.stadiumService.put(stadium, options)
+                //Create a stadium for them to play at.
+                let stadium:Stadium = {
+                    _id: uuidv4(),
+                    capacity: 15000,
+                    name: `${faker.company.name()} Field`,
+                    ownerId: null,
+                    transactionHash: null,
+                    dateCreated: null,
+                    lastUpdated: null
+                }
 
-            let color1 = TEAM_COLORS[i].color1
-            let color2 = TEAM_COLORS[i].color2
+                stadium = this.stadiumService.put(stadium)
 
-            team.colors = {
-                color1: color1,
-                color2: color2
+                let color1 = TEAM_COLORS[i].color1
+                let color2 = TEAM_COLORS[i].color2
+
+                team.colors = {
+                    color1: color1,
+                    color2: color2
+                }
+
+                //Name the team
+                let name =  Array.from(TEAM_NAMES)[Rolls.getRoll(rng, 0, TEAM_NAMES.size - 1)]
+
+                team.name = `${pluralize(name)}`
+                team.abbrev = city.name[0] + team.name.split(' ').map(word => word[0].toUpperCase()).join("")
+
+
+                team = this.teamService.put(team)
+
+                teams.push({
+                    team: team,
+                    city: city,
+                    stadium: stadium
+                })
+
+
             }
 
-            //Name the team
-            let name =  Array.from(TEAM_NAMES)[Rolls.getRoll(rng, 0, TEAM_NAMES.size - 1)]
+            return teams
 
-            team.name = `${pluralize(name)}`
-            team.abbrev = city.name[0] + team.name.split(' ').map(word => word[0].toUpperCase()).join("")
-
-            team.seasonRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-            team.longTermRating = { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-            team.developmentStrategy = { budgetPercent: 50 }
-
-            await this.teamService.put(team, options)
-
-            teams.push({
-                team: team,
-                city: city,
-                stadium: stadium
-            })
-
-
-        }
-
-        return teams
+        })
 
     }
 
@@ -467,198 +495,228 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
 
 
-    async runLeagueGenerator(universe:Universe, season:Season, rank:number, name:string, numberOfTeams:number, options?:any) {
+    runLeagueGenerator(universe:Universe, season:Season, rank:number, name:string, numberOfTeams:number) {
 
-        let rng = await this.seedService.getRNG()
+        this.schemaService.transaction(() => {
 
-        let league:League = new League()
-        league._id = uuidv4()
-        league.rank = rank
-        league.name = name
-        league.baseDiamondReward = BASE_DIAMOND_REWARD
+            let rng = this.seedService.getRNG()
 
-        await this.leagueService.put(league, options)
+            let league:League = {
+                _id: uuidv4(),
+                rank: rank,
+                name: name,
+                baseDiamondReward: BASE_DIAMOND_REWARD,
+                pitchEnvironmentTarget: null,
+                dateCreated: null,
+                lastUpdated: null
+            }
 
-
-        let cities = await this.cityService.list(1000, 0, options)
-
-        let teams = await this.generateTeams( rng, cities, numberOfTeams, options)
-
-        for (let t of teams) {
-
-            let botUser:User = await this.userService.getOrCreateBotUser(options)
-
-            let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason()
-            let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(t.team, league, season, t.city, t.stadium, financeSeason)
-
-            let logo = await this.imageService.createCityTeamLogo(t.city, t.team, options)
-            tls.logoId = logo._id
-
-            await this.imageService.put(logo, options)
-
-            await this.teamLeagueSeasonService.put(tls, options)
-
-            await this.teamTransactionService.fillAndValidateRoster(botUser, t.team, tls, [], season, universe.currentDate, true, options)
-
-        }
-
-        // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season, options)
-
-        // await this.ladderService.scheduleGenerator(tlss, league, season, options)
-    }
-
-    async loadPresetLeagues(universe:Universe, season:Season, leagues:LeagueInfo[], config, options?:any) {
-
-        let cities = await this.cityService.list(1000, 0, options)
-
-        for (let leagueInfo of leagues) {
-
-            let league:League = new League()
-            league._id = uuidv4()
-            league.rank = leagueInfo.league.rank
-            league.name = leagueInfo.league.name
-            league.baseDiamondReward =  BASE_DIAMOND_REWARD
-
-            await this.leagueService.put(league, options)
-
-            for (let t of leagueInfo.teams) {
-
-                let botUser:User = await this.userService.getOrCreateBotUser(options)
-                
-                let city = cities.find( c => c.name == t.city.name && c.state == t.city.state)
-
-                if (!city) {
-                    throw new Error("City not found.")
-                }
-
-                let teamStadium = this.generateTeam(t.name, city, t.colors.color1, t.colors.color2, t.tokenId)
-
-                if (t.reserved == true) {
-                    teamStadium.team.mintKey = uuidv4()   
-                }
-
-                await this.teamService.put(teamStadium.team, options)
-
-                let team:Team = await this.teamService.get(teamStadium.team._id, options)
+            league = this.leagueService.put(league)
 
 
-                let stadium = await this.stadiumService.put(teamStadium.stadium, options)
+            let cities = this.cityService.list(1000, 0)
 
-                let financeSeason = this.financeService.getDefaultFinanceSeason()
-                let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(team, league, season, city, stadium, financeSeason)
+            let teams = this.generateTeams( rng, cities, numberOfTeams)
 
+            for (let t of teams) {
 
-                //Try to load custom logo
-                
-                // let logo:Image
+                let botUser:User = this.userService.getOrCreateBotUser()
 
-                // try {
+                let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason()
+                let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(t.team, league, season, t.city, t.stadium, financeSeason)
 
-                //     let logoData = fs.readFileSync(`${config.runDir}/logos/${team.tokenId}.png`) 
-
-                //     const image = await Jimp.read(logoData)
-
-                //     image.resize({ w: 1024, h: 1024 })
-
-                //     let thumbnail1024Data = await image.getBuffer("image/png")
-
-                //     image.resize({ w: 100, h: 100 })
-
-                //     let thumbnail100Data = await image.getBuffer("image/png")
-
-                //     image.resize({ w: 60, h: 60 })
-
-                //     let thumbnail60Data = await image.getBuffer("image/png")
-
-                    
-                //     logo = await this.imageService.createImageFromContent(logoData,thumbnail60Data, thumbnail100Data, thumbnail1024Data, options)
-                // } catch(ex) {}
-
-
-                // if (!logo) {
-                let logo = await this.imageService.createCityTeamLogo(city, team, options)
-                // }
-                
-                
+                let logo = this.imageService.createCityTeamLogo(t.city, t.team)
                 tls.logoId = logo._id
 
-                await this.teamLeagueSeasonService.put(tls, options)
+                tls = this.teamLeagueSeasonService.put(tls)
 
-
-                await this.teamTransactionService.fillAndValidateRoster(botUser, team, tls, [], season, universe.currentDate, true, options)
+                this.teamTransactionService.fillAndValidateRoster(botUser, t.team, tls, [], season, new Date(universe.currentDate!), true)
 
             }
 
-            // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season, options)
+            // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
 
-            // await this.ladderService.scheduleGenerator(tlss, league, season, options)
-
-        }
+            // await this.ladderService.scheduleGenerator(tlss, league, season)
+        })
 
     }
 
-    async setupCities(options?:any) {
+    loadPresetLeagues(universe:Universe, season:Season, leagues:LeagueInfo[], config) {
 
-        //Only do this once ever 
-        let list = await this.cityRepository.list(100000, 0, options)
-        if (list?.length > 0) return
+        this.schemaService.transaction(() => {
 
-        for (let cityRow of SEED_DATA) {
+            let cities = this.cityService.list(1000, 0)
+
+            for (let leagueInfo of leagues) {
+
+                let league:League = {
+                    _id: uuidv4(),
+                    rank: leagueInfo.league.rank,
+                    name: leagueInfo.league.name,
+                    baseDiamondReward: BASE_DIAMOND_REWARD,
+                    pitchEnvironmentTarget: null,
+                    dateCreated: null,
+                    lastUpdated: null
+                }
+
+                league = this.leagueService.put(league)
+
+                for (let t of leagueInfo.teams) {
+
+                    let botUser:User = this.userService.getOrCreateBotUser()
+                
+                    let city = cities.find( c => c.name == t.city.name && c.state == t.city.state)
+
+                    if (!city) {
+                        throw new Error("City not found.")
+                    }
+
+                    let teamStadium = this.generateTeam(t.name, city, t.colors.color1, t.colors.color2, t.tokenId)
+
+                    if (t.reserved == true) {
+                        teamStadium.team.mintKey = uuidv4()   
+                    }
+
+                    this.teamService.put(teamStadium.team)
+
+                    let team:Team = this.teamService.get(teamStadium.team._id)!
+
+
+                    let stadium = this.stadiumService.put(teamStadium.stadium)
+
+                    let financeSeason = this.financeService.getDefaultFinanceSeason()
+                    let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(team, league, season, city, stadium, financeSeason)
+
+
+                    //Try to load custom logo
+                
+                    // let logo:Image
+
+                    // try {
+
+                    //     let logoData = fs.readFileSync(`${config.runDir}/logos/${team.tokenId}.png`) 
+
+                    //     const image = await Jimp.read(logoData)
+
+                    //     image.resize({ w: 1024, h: 1024 })
+
+                    //     let thumbnail1024Data = await image.getBuffer("image/png")
+
+                    //     image.resize({ w: 100, h: 100 })
+
+                    //     let thumbnail100Data = await image.getBuffer("image/png")
+
+                    //     image.resize({ w: 60, h: 60 })
+
+                    //     let thumbnail60Data = await image.getBuffer("image/png")
+
+                    
+                    //     logo = await this.imageService.createImageFromContent(logoData,thumbnail60Data, thumbnail100Data, thumbnail1024Data)
+                    // } catch(ex) {}
+
+
+                    // if (!logo) {
+                    let logo = this.imageService.createCityTeamLogo(city, team)
+                    // }
+                
+                
+                    tls.logoId = logo._id
+
+                    tls = this.teamLeagueSeasonService.put(tls)
+
+
+                    this.teamTransactionService.fillAndValidateRoster(botUser, team, tls, [], season, new Date(universe.currentDate!), true)
+
+                }
+
+                // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
+
+                // await this.ladderService.scheduleGenerator(tlss, league, season)
+
+            }
+
+        })
+
+    }
+
+    setupCities() {
+
+        this.schemaService.transaction(() => {
+
+            //Only do this once ever 
+            let list = this.cityRepository.list(100000, 0)
+            if (list?.length > 0) return
+
+            for (let cityRow of SEED_DATA) {
             
-            let city:City = new City()
-            Object.assign(city, cityRow)
+                let city:City = {
+                    _id: cityRow.rank.toString(),
+                    name: cityRow.name,
+                    state: cityRow.state,
+                    population: cityRow.population,
+                    dateCreated: null,
+                    lastUpdated: null
+                }
+                this.cityRepository.put(city)
+            }
 
-            city._id = cityRow.rank.toString()
-            await this.cityRepository.put(city, options)
-        }
+        })
 
     }
 
-    async setup(universe:Universe, config, options?:any) {
+    setup(universe:Universe, config) {
 
-        await this.setupCities(options)
+        this.schemaService.transaction(() => {
 
-        let existingLeague:League = await this.leagueService.getByRank(1, options)
+            this.setupCities()
 
-        if (!existingLeague) {
+            let existingLeague = this.leagueService.getByRank(1)
+
+            if (!existingLeague) {
       
-          //Generate initial league.
-          let season:Season = new Season()
-          season._id = uuidv4()
-          season.startDate = dayjs(universe.currentDate).toDate()
-          season.endDate = dayjs(season.startDate).add(161, 'day').toDate()
-          season.isComplete = false
-          season.isInitialized = false
+              //Generate initial league.
+              let season:Season = {
+                  _id: uuidv4(),
+                  startDate: dayjs(universe.currentDate).toISOString(),
+                  endDate: dayjs(universe.currentDate).add(161, 'day').toISOString(),
+                  isComplete: false,
+                  isInitialized: false,
+                  promotionRelegationLog: null,
+                  dateCreated: null,
+                  lastUpdated: null
+              }
           
-          await this.seasonService.put(season, options)
+              season = this.seasonService.put(season)
       
       
-          if (process.env.LEAGUE_LIST) {
+              if (process.env.LEAGUE_LIST) {
       
-            let leagueList = JSON.parse(process.env.LEAGUE_LIST)
-            await this.loadPresetLeagues(universe, season, leagueList, config, options)
+                let leagueList = JSON.parse(process.env.LEAGUE_LIST)
+                this.loadPresetLeagues(universe, season, leagueList, config)
       
-          } else {
+              } else {
       
-            // await this.runLeagueGenerator(season, 1, "The Apex League", 0, options)
-            await this.runLeagueGenerator(universe, season, 1, "The Genesis League", 0, options)
+                // this.runLeagueGenerator(season, 1, "The Apex League", 0)
+                this.runLeagueGenerator(universe, season, 1, "The Genesis League", 0)
 
-            // await this.runLeagueGenerator(season, 2, "The Second League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 3, "The Third League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 4, "The Fourth League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 5, "The Fifth League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 6, "The Sixth League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 7, "The Seventh League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 8, "The Eighth League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 9, "The Ninth League", TEAMS_PER_TIER, options)
-            // await this.runLeagueGenerator(season, 10, "The Tenth League", TEAMS_PER_TIER, options)
-          }
+                // this.runLeagueGenerator(season, 2, "The Second League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 3, "The Third League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 4, "The Fourth League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 5, "The Fifth League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 6, "The Sixth League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 7, "The Seventh League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 8, "The Eighth League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 9, "The Ninth League", TEAMS_PER_TIER)
+                // this.runLeagueGenerator(season, 10, "The Tenth League", TEAMS_PER_TIER)
+              }
       
-          //Generate player pool
-          await this.ladderService.generatePlayerPool(season, options)
+              //Generate player pool
+              this.ladderService.generatePlayerPool(season)
 
 
-        }
+            }
+
+        })
 
     }
 

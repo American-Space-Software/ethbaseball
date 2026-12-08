@@ -1,39 +1,36 @@
-import { Contract, ethers, Provider } from "ethers";
+import { Contract, ethers } from "ethers";
 import { inject, injectable } from "inversify";
 
-import { Block } from "../dto/block.js";
 import { BlockService } from "./data/block-service.js";
 
-import { ContractState } from "../dto/contract-state.js";
-import { ProcessedEvent, ProcessedTransaction } from "../dto/processed-transaction.js";
-import { Transaction } from "../dto/transaction.js";
 import { ContractStateService } from "./data/contract-state-service.js";
 import { TransactionService } from "./transaction-service.js";
-import { ProcessedTransactionService, TransactionViewModel } from "./data/processed-transaction-service.js";
-import { Owner } from "../dto/owner.js";
+import { ProcessedTransactionService } from "./data/processed-transaction-service.js";
 import { OwnerService } from "./data/owner-service.js";
 import { WalletService } from "./wallet-service.js";
 import { TeamService } from "./data/team-service.js";
-import { DiamondMintPass, Team } from "../dto/team.js";
 import { DiamondMintPassService } from "./data/diamond-mint-pass-service.js";
 import { LogEventService } from "./log-event-service.js";
-import { Player } from "../dto/player.js";
 import { PlayerService } from "./data/player-service.js";
 import { OffchainEventService } from "./data/offchain-event-service.js";
 import { UserService } from "./data/user-service.js";
-import { User } from "../dto/user.js";
 import { v4 as uuidv4 } from 'uuid';
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js";
-import { TeamLeagueSeason } from "../dto/team-league-season.js";
 import { ContractType } from "./enums.js";
+import { Block, ContractState, ProcessedEvent, ProcessedTransaction, Transaction, Owner, DiamondMintPass, Team, Player, User, TeamLeagueSeason } from "../repository/dtos.js";
+import { SchemaService } from "./data/schema-service.js";
+import { BlockRepository } from "../repository/block-repository.js";
 
 const MAX_BLOCKS_TO_INDEX = 10000
 
 @injectable()
 class UniverseIndexerService {
     
-    @inject("sequelize")
-    private sequelize: Function
+    @inject(SchemaService)
+    private schemaService: SchemaService
+
+    @inject("BlockRepository")
+    private blockRepository: BlockRepository
 
     blockNumber: number
 
@@ -68,20 +65,19 @@ class UniverseIndexerService {
     
 
 
-    async init(diamondContract: Contract, BLOCK_CONFIRMATIONS:number,  options?:any) {
+    async init(diamondContract: Contract, BLOCK_CONFIRMATIONS:number) {
 
         this.BLOCK_CONFIRMATIONS = BLOCK_CONFIRMATIONS
 
-        let s = await this.sequelize()
 
         // this.universeContractAddress = await universeContract.getAddress()
-        this.diamondContractAddress = await diamondContract.getAddress()
+        this.diamondContractAddress = ethers.getAddress(await diamondContract.getAddress())
 
 
         console.log(`Starting transaction indexer for diamonds: ${this.diamondContractAddress}`)
 
         //Look up contract state
-        this.contractState = await this._getContractState(ethers.getAddress(this.diamondContractAddress), options)
+        this.contractState = this._getContractState(ethers.getAddress(this.diamondContractAddress))
         
         // this.universeContract = universeContract
         this.diamondContract = diamondContract
@@ -105,7 +101,6 @@ class UniverseIndexerService {
 
         let indexResult:ERCIndexResult = this.clearIndexResult()
 
-        let s = await this.sequelize()
 
         this.isIndexing = true
 
@@ -113,26 +108,11 @@ class UniverseIndexerService {
 
         try {
   
-            await s.transaction(async (t1) => {
-    
-                let options = { transaction: t1 }
-
-                await this.indexUniverse(indexResult, options)
-                    
-                await this.saveResult(indexResult, options)
-
-                await this.processDeposits(indexResult, options)
-
-
-            })
-    
-
-            //Save contract state
-            await this.contractStateService.put(this.contractState)
-
+            await this.indexUniverse(indexResult)
 
         } catch (ex) {
           console.log(ex)
+          indexResult = this.clearIndexResult()
         }
 
         console.timeEnd(`Indexing universe...`)
@@ -143,73 +123,97 @@ class UniverseIndexerService {
   
     }
 
-    async indexUniverse(result: ERCIndexResult, options?:any): Promise<ERCIndexResult> {
+    async indexUniverse(result: ERCIndexResult): Promise<ERCIndexResult> {
 
         result.blockNumber = await this.walletService.provider.getBlockNumber()
         result.startBlock = this.getStartBlock(this.contractState)
-        result.endBlock = this.getEndBlock(result.startBlock, result.blockNumber)  
+        result.endBlock = this.getEndBlock(result.startBlock, result.blockNumber)
 
         console.log(`Indexing events in blocks ${result.startBlock}-${result.endBlock}`)
 
-        if (result.endBlock <= this.contractState.lastIndexedBlock) return
+        const shouldIndex = result.endBlock > (this.contractState.lastIndexedBlock ?? 0)
+        const allLogEvents = shouldIndex ? await this.logEventService.getRecentEvents(result.startBlock, result.endBlock) : []
+        const downloaded = new Map<string, { block: Block, transaction: Transaction }>()
 
-        //Remove transactions/events between start/end block numbers then re-insert
-        await this.processedTransactionService.deleteERCBetweenBlocks(result, options)
+        //Download fresh chain data before beginning the SQLite transaction.
+        for (let [key, events] of this.groupBy(allLogEvents, e => e.transactionHash)) {
+            let data = await this.getTransactionAndBlock(key)
+            if (events.some(event => event.blockHash && event.blockHash !== data.block.hash)) {
+                throw new Error("Chain reorganized while indexing. Restarting on the next index run.")
+            }
+            downloaded.set(key, data)
+        }
 
-        //Set most recent.
-        // result.mostRecentTransaction = await this.processedTransactionService.getLatestViewModel(this.diamondContractAddress, result.startBlock, options)
+        let nextContractState = this.schemaService.transaction(() => {
 
-        let allLogEvents = await this.logEventService.getRecentEvents(result.startBlock, result.endBlock)
+            if (shouldIndex) {
+                this.processedTransactionService.deleteERCBetweenBlocks(result)
 
-        // result.isCurrent = this.blockNumber == result.endBlock
+                for (let { block, transaction } of downloaded.values()) {
+                    this.blockRepository.put(block)
+                    this.transactionService.put(transaction)
+                }
 
-        await this.processUniverseEvents(allLogEvents, result)
+                this.processUniverseEvents(allLogEvents, result, downloaded)
+            }
 
-        
-        this.contractState.lastIndexedBlock = result.endBlock
-    
+            this.saveResult(result)
+            this.processDeposits(result)
 
+            if (shouldIndex) {
+                return this.contractStateService.put({ ...this.contractState, lastIndexedBlock: result.endBlock })
+            }
+
+            return this.contractState
+        })
+
+        //Only advance the in-memory checkpoint after the transaction commits.
+        this.contractState = nextContractState
+
+        return result
     }
 
-    private async saveResult(result:ERCIndexResult, options?:any) {
+    private saveResult(result:ERCIndexResult) {
 
         //Save transactions
-        await this.saveProcessedTransactions(result, options)
+        this.saveProcessedTransactions(result)
 
 
         //Save tokens
-        // await this.saveTokens(result, options)
+
 
         //Save token owners
-        await this.saveTokenOwners(result,options)
+        this.saveTokenOwners(result)
 
         //Save mint passes
-        await this.saveDiamondMintPasses(result, options)
+        this.saveDiamondMintPasses(result)
 
 
     }
 
 
-    private async processDeposits(result:ERCIndexResult, options?:any) {
+    private processDeposits(result:ERCIndexResult) {
 
         //Check for deposits that are more than BLOCK_CONFIRMATIONS blocks old and don't have an associated off-chain event 
-        let unprocessedDeposits:ProcessedEvent[] = await this.processedTransactionService.getUnprocessedDepositEvents(this.diamondContractAddress, options)
+        let unprocessedDeposits:ProcessedEvent[] = this.processedTransactionService.getUnprocessedDepositEvents(this.diamondContractAddress)
 
         let readyToProcess = unprocessedDeposits.filter( d => d.blockNumber < result.startBlock)
 
         console.log(`Deposits: ${unprocessedDeposits.length} pending ( ${readyToProcess?.length } ready to process )`)
 
         for (let unprocessedDeposit of readyToProcess) {
-            await this.processDeposit(unprocessedDeposit, options)
+            this.processDeposit(unprocessedDeposit)
         }
 
     }
 
-    private async processDeposit(unprocessedDeposit:ProcessedEvent, options?:any) {
+    private processDeposit(unprocessedDeposit:ProcessedEvent) {
 
         //Get the user at this address and get their team
-        let user:User = await this.userService.getByAddress(unprocessedDeposit.fromAddress, options)
-        let teams:Team[] = await this.teamService.getByUser(user, options)
+        if (!unprocessedDeposit.fromAddress || unprocessedDeposit.amount == null) throw new Error("Incomplete deposit event.")
+        let user = this.userService.getByAddress(unprocessedDeposit.fromAddress)
+        if (!user) return
+        let teams:Team[] = this.teamService.getByUser(user)
 
         if (teams?.length > 0) {
 
@@ -217,35 +221,35 @@ class UniverseIndexerService {
 
             //Process the deposit
             let offChainEventTransactionId = uuidv4()
-            let offChainEvent = await this.offChainEventService.createTeamMintEvent(team._id, unprocessedDeposit.amount, { type: "deposit" }, offChainEventTransactionId, options)
+            let offChainEvent = this.offChainEventService.createTeamMintEvent(team._id, unprocessedDeposit.amount, { type: "deposit" }, offChainEventTransactionId)
 
             //Make note of the offchain event associated with this event.
             unprocessedDeposit.offChainEventId = offChainEvent._id
 
             //Resave
-            await this.processedTransactionService.putEvent(unprocessedDeposit, options)
+            this.processedTransactionService.putEvent(unprocessedDeposit)
 
             //make the offchain event aware of the processed event it was based on
             offChainEvent.processedEventId = unprocessedDeposit._id
 
             //Resave
-            await this.offChainEventService.put(offChainEvent, options)
+            this.offChainEventService.put(offChainEvent)
 
                     
             //Update team's balance.
-            let tls:TeamLeagueSeason = await this.teamLeagueSeasonService.getMostRecent(team, options)
+            let tls = this.teamLeagueSeasonService.getMostRecent(team)
+            if (!tls) throw new Error("Team league season not found for deposit.")
 
-            tls.financeSeason.diamondBalance = await this.offChainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id, options)
+            tls.financeSeason.diamondBalance = this.offChainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
 
-            tls.changed("financeSeason", true)
 
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamLeagueSeasonService.put(tls)
 
         }
 
     }
 
-    private async processUniverseEvents( events:any [], result:ERCIndexResult, options?:any) {
+    private processUniverseEvents(events:any[], result:ERCIndexResult, downloaded:Map<string, { block: Block, transaction: Transaction }>) {
 
         let processedCount =0
 
@@ -264,23 +268,25 @@ class UniverseIndexerService {
 
                 console.time(`Processesing / ${key} / (${processedCount + 1} of ${groupedEvents.size})`)
 
-                const { block, transaction } = await this.getTransactionAndBlock(key, options)
+                const { block, transaction } = downloaded.get(key)!
 
 
-                let processedTransaction = new ProcessedTransaction()
-
-                processedTransaction._id = transaction.hash    
-                processedTransaction.contractAddress = transaction.receipt.contractAddress
-                processedTransaction.transactionFrom = transaction.from
-                processedTransaction.blockNumber = transaction.blockNumber
-                processedTransaction.transactionIndex = transaction.transactionIndex
-                processedTransaction.tokenTraders = []
-                processedTransaction.tokenIds = []
-                processedTransaction.tokenTraderIds = []
-                processedTransaction.diamondTraderIds = []
-                processedTransaction.diamondTraders = []
-                processedTransaction.timestamp = block.timestamp
-
+                let processedTransaction:ProcessedTransaction = {
+                    _id: transaction.hash!,
+                    _rev: null,
+                    contractAddress: transaction.receipt?.contractAddress ?? null,
+                    transactionFrom: transaction.from,
+                    blockNumber: transaction.blockNumber,
+                    transactionIndex: transaction.transactionIndex,
+                    tokenTraderIds: [],
+                    diamondTraderIds: [],
+                    tokenIds: [],
+                    timestamp: block.timestamp,
+                    dateCreated: null,
+                    lastUpdated: null,
+                    tokenTraders: [],
+                    diamondTraders: []
+                }
 
                 //Create processed events
                 let processedEvents:ProcessedEvent[] = transactionEvents.map( te => {
@@ -290,7 +296,7 @@ class UniverseIndexerService {
                     if (address == this.diamondContractAddress) return this.processedTransactionService.createProcessedEventDiamond(processedTransaction, te)
                     // if (address == this.universeContractAddress) return this.processedTransactionService.createProcessedEventUniverse(processedTransaction, te)
                     
-                })
+                }).filter((event): event is ProcessedEvent => event != null)
 
 
                 for (let ercEvent of processedEvents) {
@@ -301,9 +307,9 @@ class UniverseIndexerService {
                     if (!block || !processedTransaction) throw new Error("Block and/or transaction not found.")
 
                     //Look up/create the from address
-                    transactionUser = await this._getTokenOwner(processedTransaction.transactionFrom, result, options)
+                    transactionUser = this._getTokenOwner(processedTransaction.transactionFrom, result)
 
-                    transactionUser.lastActive = new Date(processedTransaction.timestamp * 1000)
+                    transactionUser.lastActive = new Date(processedTransaction.timestamp! * 1000).toISOString()
 
 
                     //First handle withdraw events
@@ -312,7 +318,7 @@ class UniverseIndexerService {
 
                         if (ercEvent.event == "MintReward") {
 
-                            let mintPass:DiamondMintPass = await this._getDiamondMintPass(ercEvent.namedArgs.mintPassId, result, options)
+                            let mintPass:DiamondMintPass = this._getDiamondMintPass(ercEvent.namedArgs.mintPassId, result)
 
                             if (mintPass) { //in theory this could actually not be in the database if we're syncing an existing league
                                 mintPass.processedTransactionId = processedTransaction._id
@@ -323,15 +329,15 @@ class UniverseIndexerService {
                         if (ercEvent.isTransfer) {
 
                             //Look up/create the from address
-                            fromOwner = await this._getTokenOwner(ercEvent.namedArgs.fromAddress, result, options)
-                            toOwner = await this._getTokenOwner(ercEvent.namedArgs.toAddress, result, options)
+                            fromOwner = this._getTokenOwner(ercEvent.namedArgs.fromAddress, result)
+                            toOwner = this._getTokenOwner(ercEvent.namedArgs.toAddress, result)
 
                             if (fromOwner._id != "0x0000000000000000000000000000000000000000") {
-                                fromOwner.diamondBalance = (BigInt(fromOwner.diamondBalance) - BigInt(ercEvent.namedArgs.amount)).toString()
+                                fromOwner.diamondBalance = (BigInt(fromOwner.diamondBalance ?? "0") - BigInt(ercEvent.namedArgs.amount)).toString()
                             }
 
                             if (toOwner._id != "0x0000000000000000000000000000000000000000") {
-                                toOwner.diamondBalance = (BigInt(toOwner.diamondBalance) + BigInt(ercEvent.namedArgs.amount)).toString()
+                                toOwner.diamondBalance = (BigInt(toOwner.diamondBalance ?? "0") + BigInt(ercEvent.namedArgs.amount)).toString()
                             }
 
                         }
@@ -346,11 +352,11 @@ class UniverseIndexerService {
                     //         let tokenId = parseInt(ercEvent.namedArgs.tokenId)
 
                     //         //Look up/create the from address
-                    //         fromOwner = await this._getTokenOwner(ercEvent.namedArgs.fromAddress, result, options)
-                    //         toOwner = await this._getTokenOwner(ercEvent.namedArgs.toAddress, result, options)
+
+
 
                     //         //Grab token info
-                    //         let token:Team = await this._getToken(tokenId, result, options)
+
 
                     //         if (ercEvent.isTransfer) {
                     //             // token.ownerId = toOwner._id
@@ -390,48 +396,37 @@ class UniverseIndexerService {
 
     }
     
-    private async getTransactionAndBlock(transactionKey:string, options?:any) {
+    private async getTransactionAndBlock(transactionKey:string): Promise<{ block: Block, transaction: Transaction }> {
 
-        let block: Block
-        let transaction:Transaction
+        let transaction = await this.transactionService.download(transactionKey)
+        let data = await this.walletService.provider.getBlock(transaction.blockNumber!)
 
-        //Grab block data
-        while (transaction == undefined || block == undefined) {
+        if (!data || data.hash !== transaction.blockHash) {
+            throw new Error("Transaction block changed during indexing.")
+        }
 
-            try {
-
-                transaction = await this.transactionService.getOrDownload(transactionKey, options)
-                block = await this.blockService.getOrDownload(transaction.blockNumber,options)
-
-            } catch(ex){
-                //Wait 30 seconds and try again
-                console.log(`Problem fetching transaction and block data. Queueing for retry.`)
-                await new Promise(r => setTimeout(r, 30000))
-            }
-
+        let block:Block = {
+            _id: data.number.toString(),
+            hash: data.hash,
+            parentHash: data.parentHash,
+            number: data.number,
+            ethUSDPrice: null,
+            timestamp: data.timestamp,
+            nonce: data.nonce,
+            difficulty: data.difficulty.toString(),
+            gasLimit: data.gasLimit.toString(),
+            gasUsed: data.gasUsed.toString(),
+            miner: data.miner,
+            extraData: data.extraData,
+            baseFeePerGas: data.baseFeePerGas?.toString() ?? null,
+            dateCreated: null,
+            lastUpdated: null
         }
 
         return { block: block, transaction: transaction }
     }
 
-    // private async saveTokens(result: ERCIndexResult, options?:any) {
-        
-    //     console.log(`Saving ${Object.keys(result.tokensToUpdate).length} tokens `)
-
-    //     for (let tokenId of Object.keys(result.tokensToUpdate)) {
-
-    //         let lastTransfer = await this.processedTransactionService.getLastTransferByToken(this.universeContractAddress, parseInt(tokenId), options)
-
-    //         if (lastTransfer) {
-    //             result.tokensToUpdate[tokenId].ownerId = lastTransfer.toAddress
-    //         }
-
-    //         await this.playerService.put(result.tokensToUpdate[tokenId], options)
-    //     }
-
-    // }
-
-    private async saveProcessedTransactions(result: ERCIndexResult, options?:any) {
+    private saveProcessedTransactions(result: ERCIndexResult) {
 
         console.log(`Saving ${Object.keys(result.processedTransactionViewModels).length} processed transactions`)
 
@@ -445,15 +440,15 @@ class UniverseIndexerService {
 
 
         //Save transactions
-        await this.processedTransactionService.putAll(transactionsToSave, options)
+        this.processedTransactionService.putAll(transactionsToSave)
 
         //Save events
-        await this.processedTransactionService.putEvents(eventsToSave, options)
+        this.processedTransactionService.putEvents(eventsToSave)
 
 
     }
 
-    private async saveTokenOwners(result: ERCIndexResult, options?:any) {
+    private saveTokenOwners(result: ERCIndexResult) {
 
         console.time(`Saving ${Object.keys(result.ownersToUpdate).length} updated token owners`);
 
@@ -462,27 +457,24 @@ class UniverseIndexerService {
             let tokenOwner = result.ownersToUpdate[owner]
 
             // //Set tokenIds
-            // let tokenEvents = await this.processedTransactionService.getEventsByOwner(this.universeContractAddress, tokenOwner._id, options)
+
 
             // //Figure out which tokens they own 
             // this.ownerService.setTokenIds(tokenOwner, tokenEvents)
 
 
             //Set diamond balance
-            let diamondEvents = await this.processedTransactionService.getEventsByOwner(this.diamondContractAddress, tokenOwner._id, options)
+            let diamondEvents = this.processedTransactionService.getEventsByOwner(this.diamondContractAddress, tokenOwner._id)
 
             tokenOwner.diamondBalance = "0"
             this.ownerService.setDiamondBalance(tokenOwner, diamondEvents)
 
 
             // //Update count before saving.
-            tokenOwner.count = tokenOwner.tokenIds?.length
+            tokenOwner.count = tokenOwner.tokenIds?.length ?? 0
 
-            tokenOwner.changed('diamondBalance', true)
-            tokenOwner.changed('count', true)
-            tokenOwner.changed('tokenIds', true)
 
-            await this.ownerService.put(tokenOwner, options)
+            this.ownerService.put(tokenOwner)
 
         }
 
@@ -491,12 +483,12 @@ class UniverseIndexerService {
 
     }
 
-    private async saveDiamondMintPasses(result: ERCIndexResult, options?:any) {
+    private saveDiamondMintPasses(result: ERCIndexResult) {
         
         console.log(`Saving ${Object.keys(result.diamondMintPassesToUpdate).length} mint passes `)
 
         for (let mintPassId of Object.keys(result.diamondMintPassesToUpdate)) {
-            await this.diamondMintPassService.put(result.diamondMintPassesToUpdate[mintPassId], options)
+            this.diamondMintPassService.put(result.diamondMintPassesToUpdate[mintPassId])
         }
 
     }
@@ -597,29 +589,19 @@ class UniverseIndexerService {
      * @param contractAddress 
      * @returns 
      */
-    private async _getContractState(contractAddress: string, options?:any) {
+    private _getContractState(contractAddress: string) {
 
-        let contractState
-
-        try {
-            contractState = await this.contractStateService.get(contractAddress)
-        } catch (ex) { }
+        let contractState = this.contractStateService.get(contractAddress)
 
         if (!contractState) {
-
-            contractState = new ContractState()
-
-            contractState._id = contractAddress
-            contractState.lastIndexedBlock = 0
-
-            try {
-                await this.contractStateService.put(contractState, options)
-
-            } catch (ex) {
-                console.log(JSON.stringify(ex))
-            }
-        } else {
-            // console.log(`Contract state exists`)
+            contractState = this.contractStateService.put({
+                _id: contractAddress,
+                indexRate: null,
+                startBlock: null,
+                lastIndexedBlock: 0,
+                dateCreated: null,
+                lastUpdated: null
+            })
         }
 
         return contractState
@@ -649,23 +631,23 @@ class UniverseIndexerService {
 
 
 
-    private async _getTokenOwner(ownerAddress, result:ERCIndexResult, options?:any) {
-       
-        if (!ownerAddress) return
+    private _getTokenOwner(ownerAddress:string | null, result:ERCIndexResult): Owner {
+
+        if (!ownerAddress) throw new Error("Missing owner address.")
 
         if (!result.ownersToUpdate[ownerAddress]) {
-            let tokenOwner: Owner = await this.ownerService.getOrCreate(ownerAddress, options)
+            let tokenOwner: Owner = this.ownerService.getOrCreate(ownerAddress)
             result.ownersToUpdate[ownerAddress] = tokenOwner
         } 
 
         return result.ownersToUpdate[ownerAddress]
     }
 
-    private async _getToken(tokenId, result:ERCIndexResult, options?:any) {
+    private _getToken(tokenId, result:ERCIndexResult) {
 
         if (!result.tokensToUpdate[tokenId]) {
 
-            let player:Player = await this.playerService.getByTokenId(tokenId, options)
+            let player:Player = this.playerService.getByTokenId(tokenId)
 
             if (player) {
                 result.tokensToUpdate[tokenId] = player
@@ -677,11 +659,11 @@ class UniverseIndexerService {
 
     }
 
-    private async _getDiamondMintPass(mintPassId:number, result:ERCIndexResult, options?:any) {
+    private _getDiamondMintPass(mintPassId:string, result:ERCIndexResult) {
 
         if (!result.diamondMintPassesToUpdate[mintPassId]) {
 
-            let diamondMintPass:DiamondMintPass = await this.diamondMintPassService.get(mintPassId, options)
+            let diamondMintPass:DiamondMintPass = this.diamondMintPassService.get(mintPassId)
 
             if (diamondMintPass) {
                 result.diamondMintPassesToUpdate[mintPassId] = diamondMintPass
@@ -696,11 +678,11 @@ class UniverseIndexerService {
     private setProcessedTransactionTokens (result:ERCIndexResult, processedTransaction:ProcessedTransaction, processedEvents:ProcessedEvent[]) {
 
         //Grab token ids from transactions and save on transaction
-        let tokenIds = processedEvents?.map(pe => pe.tokenId).filter(x => x !== undefined)
+        let tokenIds = processedEvents.map(pe => pe.tokenId).filter((id): id is number => id != null)
 
         if (tokenIds?.length > 0) {
-            processedTransaction.tokenIds = Array.from(new Set(processedEvents?.map(pe => pe.tokenId)?.filter(n => n)))
-            processedTransaction.tokens = processedTransaction.tokenIds?.map( t => result.tokensToUpdate[t] )
+            processedTransaction.tokenIds = Array.from(new Set(tokenIds))
+            // Token associations are teams in the persisted DTO; player tokens are not stored here.
         }
         
     }
@@ -711,11 +693,11 @@ class UniverseIndexerService {
         let from = new Set(processedEvents?.map(pe => pe.fromAddress))
         let to = new Set(processedEvents?.map(pe => pe.toAddress))
 
-        let tokenTraders = Array.from(new Set([...from, ...to])).filter(n => n !== undefined)
+        let tokenTraders = Array.from(new Set([...from, ...to])).filter((address): address is string => address != null)
         
         if (tokenTraders?.length > 0) {
-            processedTransaction.tokenTraderIds.push(...tokenTraders)
-            processedTransaction.tokenTraders = processedTransaction.tokenTraderIds?.map( t => result.ownersToUpdate[t] )
+            processedTransaction.tokenTraderIds!.push(...tokenTraders)
+            processedTransaction.tokenTraders = processedTransaction.tokenTraderIds.map(t => this._getTokenOwner(t, result))
         }
 
     }
@@ -726,11 +708,11 @@ class UniverseIndexerService {
         let from = new Set(processedEvents?.map(pe => pe.fromAddress))
         let to = new Set(processedEvents?.map(pe => pe.toAddress))
 
-        let diamondTraders = Array.from(new Set([...from, ...to])).filter(n => n !== undefined)
+        let diamondTraders = Array.from(new Set([...from, ...to])).filter((address): address is string => address != null)
         
         if (diamondTraders?.length > 0) {
-            processedTransaction.diamondTraderIds.push(...diamondTraders)
-            processedTransaction.diamondTraders = processedTransaction.diamondTraderIds?.map( t => result.ownersToUpdate[t] )
+            processedTransaction.diamondTraderIds!.push(...diamondTraders)
+            processedTransaction.diamondTraders = processedTransaction.diamondTraderIds.map(t => this._getTokenOwner(t, result))
         }
 
     }
@@ -782,10 +764,10 @@ class UniverseIndexerService {
 
 interface ERCIndexResult {
     gameTransactionsToUpdate: {}
-    ownersToUpdate: {}
-    processedTransactionViewModels: {}
-    tokensToUpdate: {}
-    diamondMintPassesToUpdate: {}
+    ownersToUpdate: Record<string, Owner>
+    processedTransactionViewModels: Record<string, { transaction: ProcessedTransaction, events: ProcessedEvent[] }>
+    tokensToUpdate: Record<number, Player | undefined>
+    diamondMintPassesToUpdate: Record<string, DiamondMintPass>
     // mostRecentTransaction?:TransactionViewModel
     startBlock?:number
     endBlock?:number

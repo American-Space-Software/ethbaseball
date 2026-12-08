@@ -3,38 +3,36 @@ import { getContainer } from "./inversify.config.js"
 
 import {  PlayerService } from "../src/service/data/player-service.js"
 import { SchemaService } from "../src/service/data/schema-service.js"
-import {  Player} from "../src/dto/player.js"
+import { createPlayer } from "../src/repository/player-repository.js"
+import { Player } from "../src/repository/dtos.js"
 import assert from "assert"
-import { GameService } from "../src/service/data/game-service.js"
-import { HittingProfile, PitchingProfile } from "../src/service/enums.js"
+import { HittingProfile, PitchingProfile, PersonalityType, DEFAULT_MAX_PITCH_COUNT } from "../src/service/enums.js"
 import dayjs from "dayjs"
-import { Position } from 'baseball-sim-engine';
+import { Position, Handedness, PitchType } from 'baseball-sim-engine';
 
-let container = getContainer()
 let simDate = new Date(new Date().toUTCString())
 
-describe('PlayerService', async () => {
+describe('PlayerService', () => {
 
     let service:PlayerService
-    let gameService:GameService
     let schemaService:SchemaService
 
 
     before("", async () => {
        
-        service = container.get(PlayerService)
-        gameService = container.get(GameService)
+        let container = getContainer()
         schemaService = container.get(SchemaService)
-
         await schemaService.load()
+
+        service = container.get(PlayerService)
        
     })
 
 
 
-    it("should calculate ratings 80 overall player", async () => {
+    it("should calculate ratings 80 overall player", () => {
 
-      let player:Player = new Player()
+      let player:Player = createTestPlayer()
       player.primaryPosition = Position.CATCHER
       player.age = 27
       // player.dateOfBirth = dayjs().subtract(27, 'years').toDate()
@@ -89,9 +87,9 @@ describe('PlayerService', async () => {
 
     })
 
-    it("should calculate ratings for players at each level", async () => {
+    it("should calculate ratings for players at each level", () => {
 
-      let player:Player = new Player()
+      let player:Player = createTestPlayer()
       player.overallRating = 60
       player.primaryPosition = Position.CATCHER
       // player.dateOfBirth = dayjs().subtract(27, 'years').toDate()
@@ -360,9 +358,9 @@ describe('PlayerService', async () => {
 
     })
 
-    it("should scout a hitter", async () => {
+    it("should scout a hitter", () => {
 
-        let player:Player = await service.scoutPlayer({ type: Position.SECOND_BASE, onDate: dayjs(simDate).format("YYYY-MM-DD") })
+        let player:Player = service.scoutPlayer({ type: Position.SECOND_BASE, onDate: dayjs(simDate).format("YYYY-MM-DD") })
 
 
         assert.equal(player.primaryPosition, Position.SECOND_BASE)
@@ -393,9 +391,9 @@ describe('PlayerService', async () => {
 
     })
 
-    it("should scout a pitcher", async () => {
+    it("should scout a pitcher", () => {
 
-        let player:Player = await service.scoutPlayer({ type: Position.PITCHER, onDate: dayjs(simDate).format("YYYY-MM-DD") })
+        let player:Player = service.scoutPlayer({ type: Position.PITCHER, onDate: dayjs(simDate).format("YYYY-MM-DD") })
         
         assert.equal(player.primaryPosition, Position.PITCHER)
         assert.equal(player.fullName, "Barry Mayert")
@@ -435,9 +433,9 @@ describe('PlayerService', async () => {
     })
 
 
-    it("should generate a hitting profile", async () => {
+    it("should generate a hitting profile", () => {
 
-        let profile:HittingProfile = await service.generateHittingProfile()
+        let profile:HittingProfile = service.generateHittingProfile()
 
         assert.deepStrictEqual(profile, {
           plateDisciplineDelta: 0.35,
@@ -454,9 +452,9 @@ describe('PlayerService', async () => {
                   
     })
 
-    it("should generate a pitching profile", async () => {
+    it("should generate a pitching profile", () => {
 
-        let profile:PitchingProfile = await service.generatePitchingProfile()
+        let profile:PitchingProfile = service.generatePitchingProfile()
 
         assert.deepStrictEqual(profile, {
           controlDelta: 0.36,
@@ -474,143 +472,63 @@ describe('PlayerService', async () => {
 
 
 
-    // it("should update player ratings", async () => {
-      
-    //   let winners:Player[] = []
-    //   for (let i=0; i < 9; i++) {
-        
-    //     let winner = new Player()
-    //     winner.firstName = "B"
-    //     // winner.rating = { rating: GLICKO_SETTINGS.rating, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-    //     winners.push(winner)
-    //   }
-
-    //   let losers:Player[] = []
-    //   for (let i=0; i < 9; i++) {
-        
-    //     let loser = new Player()
-    //     loser.firstName = "B"
-    //     // loser.rating = { rating: GLICKO_SETTINGS.rating, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol }
-    //     losers.push(loser)
-    //   }
-
-    //   // let winningGamePlayers = await gameService.initGamePlayers(winners, "", "")
-    //   // let losingGamePlayers = await gameService.initGamePlayers(losers, "", "")
-
-
-    //   let updatedRatings:RatingPlayer[] = await service.updateRatings(
-    //       winningGamePlayers.map( gp => { return { _id: gp._id, rating: gp.ratingBefore }}), 
-    //       losingGamePlayers.map( gp => { return { _id: gp._id, rating: gp.ratingBefore }})
-    //   )
-
-    //   for (let player of updatedRatings) {
-
-    //     if (winningGamePlayers.find(p => p._id == player._id)) {
-
-    //       assert.deepEqual(player.rating, {
-    //         rating: 1502.0923342081746,
-    //         ratingDeviation: 27.004369480191432,
-    //         volatility: 0.05999997998631668
-    //       })
-          
-    //     } else {
-
-    //       assert.deepEqual(player.rating, {
-    //         rating: 1497.9076657918254,
-    //         ratingDeviation: 27.004369480191432,
-    //         volatility: 0.05999997998631668
-    //       })
-
-    //     }
-
-    //   }
-
-
-
-    // })
-
-    // it('should update player attributes when gameCount is 25', async () => {
-    //   // let player = await service.scoutPlayer({ type: Position.SECOND_BASE })
-    //   // assert.strictEqual(player.playerLevel, PlayerLevel.HIGH_SCHOOL_SENIOR)
-    //   // assert.strictEqual(player.gameLevel, GameLevel.HIGH_SCHOOL)
-    //   assert.strictEqual(service.updateAge(17, 26), 18)
-    // })
-  
-    // it('should update player attributes when gameCount is 50', async () => {
-    //   // let player = await service.scoutPlayer({ type: Position.SECOND_BASE })
-    //   // await service.updateAgeAndGameLevel(player, 50)
-    //   // assert.strictEqual(player.playerLevel, PlayerLevel.JUNIOR_COLLEGE)
-    //   // assert.strictEqual(player.gameLevel, GameLevel.JUNIOR_COLLEGE)
-    //   assert.strictEqual(service.updateAge(18, 51), 19)
-    // })
-  
-    // it('should update player attributes when gameCount is 75', async () => {
-    //   // let player = await service.scoutPlayer({ type: Position.SECOND_BASE })
-    //   // await service.updateAgeAndGameLevel(player, 75)
-    //   // assert.strictEqual(player.playerLevel, PlayerLevel.COLLEGE_JUNIOR)
-    //   // assert.strictEqual(player.gameLevel, GameLevel.COLLEGE)
-    //   assert.strictEqual(service.updateAge(19, 76), 20)
-    // })
-  
-    // it('should update player attributes when gameCount is 100', async () => {
-    //   // let player = await service.scoutPlayer({ type: Position.SECOND_BASE })
-    //   // await service.updateAgeAndGameLevel(player, 100)
-    //   // assert.strictEqual(player.playerLevel, PlayerLevel.COLLEGE_SENIOR)
-    //   // assert.strictEqual(player.gameLevel, GameLevel.COLLEGE)
-    //   assert.strictEqual(service.updateAge(20, 101), 21)
-    // })
-  
-    // it('should update player attributes when gameCount is 125', async () => {
-    //   // let player = await service.scoutPlayer({ type: Position.SECOND_BASE })
-    //   // await service.updateAgeAndGameLevel(player, 125)
-    //   // assert.strictEqual(player.playerLevel, PlayerLevel.MINORS)
-    //   // assert.strictEqual(player.gameLevel, GameLevel.MINORS)
-    //   assert.strictEqual(service.updateAge(21, 126), 22)
-    // })
-  
-    // it('should increment player age every 162 games after 125', async () => {
-    //   let player = await service.scoutPlayer({ type: Position.SECOND_BASE, onDate: dayjs(simDate).format("YYYY-MM-DD") })
-      
-    //   assert.strictEqual(service.updateAge(22, 288), 23)
-    //   assert.strictEqual(service.updateAge(23, 450), 24)
-
-    // })
-  
-
-
-    after("After", async () => {
+    after("After", () => {
+        schemaService.close()
     })
 
+    function createTestPlayer(): Player {
+        return createPlayer({
+            _id: "test-player",
+            transactionHash: null,
+            firstName: "Bob",
+            lastName: "Smith",
+            primaryPosition: Position.CATCHER,
+            tokenId: null,
+            zodiacSign: "ZOD",
+            personalityType: PersonalityType.ENFJ,
+            ownerId: null,
+            pitchingProfile: {
+                controlDelta: 0,
+                movementDelta: 0,
+                powerDelta: 0,
+                vsSameHandDelta: 0,
+                pitches: [PitchType.FF],
+                contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 }
+            },
+            hittingProfile: {
+                plateDisciplineDelta: 0,
+                contactDelta: 0,
+                gapPowerDelta: 0,
+                homerunPowerDelta: 0,
+                speedDelta: 0,
+                stealsDelta: 0,
+                defenseDelta: 0,
+                armDelta: 0,
+                vsSameHandDelta: 0,
+                contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 }
+            },
+            throws: Handedness.R,
+            hits: Handedness.L,
+            isRetired: false,
+            careerStats: null,
+            coverImageCid: null,
+            age: 27,
+            stamina: 1,
+            maxPitchCount: DEFAULT_MAX_PITCH_COUNT,
+            overallRating: 80,
+            pitchRatings: { pitches: [PitchType.FF] },
+            hittingRatings: {},
+            potentialOverallRating: 80,
+            potentialPitchRatings: { pitches: [PitchType.FF] },
+            potentialHittingRatings: {},
+            percentileRatings: null,
+            totalExperience: "0",
+            lastGamePitched: null,
+            lastGamePlayed: null,
+            lastTeamChange: null,
+            lastUpdated: null,
+            dateCreated: null
+        })
+    }
 
 })
-
-
-
-// it("should fail to create invalid author", async () => {
-        
-//     try {
-//         await service.put(new Author())
-//         assert.fail("Did not throw exception")
-//     } catch(ex) {
-//         assert.strictEqual(ex.errors.length, 1)
-//     }
-
-// })
-
-// it("should fail to create valid object if it's not the right class", async () => {
-    
-//     try {
-//         await service.put({
-//             walletAddress: user0,
-//             name: "Bob",
-//             description: "Really is bob",
-//             url: "https://bobshouse.com",
-//             coverPhotoId: "6"
-//         })
-//         assert.fail("Did not throw exception")
-//     } catch(ex) {
-//         assert.strictEqual(ex.errors.length, 1)
-//     }
-
-// })
-

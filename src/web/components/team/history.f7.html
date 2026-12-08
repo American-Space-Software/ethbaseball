@@ -3,7 +3,7 @@
 
   <div>
 
-    ${teamComponentService?.team?.seasonHistory ? $h`
+    ${teamRosterComponentService?.team?.seasonHistory ? $h`
 
     <div class="card card-outline card-header-divider">
       <div class="card-header">History</div>
@@ -26,10 +26,10 @@
               </tr>
             </thead>
             <tbody>
-              ${teamComponentService.team.seasonHistory.map( (sh, index) => $h`
+              ${teamRosterComponentService.team.seasonHistory.map( (sh, index) => $h`
               <tr>
                 <td>
-                  <a href="/t/?startDate=${sh.startDate}&tokenId=${teamComponentService.team.tokenId}">${sh.startDate}</a>
+                  <a href="/t/?startDate=${sh.startDate}&tokenId=${teamRosterComponentService.team.tokenId}">${sh.startDate}</a>
                 </td>
                 <td class="pos">${sh.leagueRank}</td>
                 <td class="num">${sh.overallRecord.rank}</td>
@@ -75,8 +75,9 @@
   import { LoginWebService } from "../../service/login-web-service.ts"
   import { TeamWebService } from "../../service/team-web-service.ts"
   import { Position } from 'baseball-sim-engine';
-  
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
   import { UniverseWebService } from "../../service/universe-web-service.ts"
 
   export default (props, { $on, $, $f7, $update, $onMounted }) => {
@@ -90,7 +91,7 @@
     let pagingService = ContainerService.getInstance(PagingService)
     let loginWebService = ContainerService.getInstance(LoginWebService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
     let universeWebService = ContainerService.getInstance(UniverseWebService)
 
     const MAX_ROSTER_SIZE = 9
@@ -110,8 +111,8 @@
 
     //   universeWebService.setStartDate($f7.views.main.router.currentRoute?.query?.startDate, $f7.views.main.router.currentRoute)
 
-    //   if (teamComponentService.team) {
-    //     seasonHistory = teamComponentService.team.seasonHistory
+    //   if (teamRosterComponentService.team) {
+    //     seasonHistory = teamRosterComponentService.team.seasonHistory
     //   }
 
     //   $update()

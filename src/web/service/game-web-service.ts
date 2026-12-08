@@ -6,7 +6,7 @@ import dayjs from "dayjs";
 import { SocketWebService } from "./socket-web-service.js";
 
 import { GameSharedService } from "../../service/shared/game-shared-service.js";
-import { Handedness, Play, GamePlayer, Pitch, PitchCall } from 'baseball-sim-engine';
+import { Handedness, Play, GamePlayer, Pitch, PitchCall, PitchType } from 'baseball-sim-engine';
 
 
 @injectable()
@@ -522,7 +522,7 @@ class GameWebService {
 
     getPitchHeader(pitch:Pitch) {
         if (!pitch.quality) return ``
-        return `${this.getPitchResultDescription(pitch)} - ${pitch.count.balls}-${pitch.count.strikes} - ${pitch.quality.velocity?.toFixed(1)} MPH ${this.gameSharedService.getPitchTypeFull(pitch.type)}`
+        return `${this.getPitchResultDescription(pitch)} - ${pitch.count.balls}-${pitch.count.strikes} - ${pitch.quality.velocity?.toFixed(1)} MPH ${this.getPitchTypeFull(pitch.type)}`
     }
 
     getInPlayHeader(pitch:Pitch) {
@@ -556,6 +556,26 @@ class GameWebService {
     gamePlayers(game) {
         return this.gameSharedService.gamePlayers(game)
     }
+
+
+    private getPitchTypeFull(pitchType: PitchType): string {
+        switch (pitchType) {
+            case PitchType.FF: return "Fastball"
+            case PitchType.CU: return "Curveball"
+            case PitchType.CH: return "Changeup"
+            case PitchType.FC: return "Cutter"
+            case PitchType.FO: return "Forkball"
+            case PitchType.KN: return "Knuckleball"
+            case PitchType.KC: return "Knuckle Curve"
+            case PitchType.SC: return "Screwball"
+            case PitchType.SI: return "Sinker"
+            case PitchType.SL: return "Slider"
+            case PitchType.SV: return "Slurve"
+            case PitchType.FS: return "Splitter"
+            case PitchType.ST: return "Slutter"
+            default: return String(pitchType)
+        }
+    }    
 
 }
 

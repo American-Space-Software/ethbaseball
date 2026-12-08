@@ -16,13 +16,13 @@
 
                     <div class="list list-outline-ios list-strong-ios list-dividers-ios">
                         <ul>
-            
+
                             ${gameLogs?.map( game => $h`
                                 <${Result} game=${game} />                        
                             `)}
-            
+
                         </ul>
-            
+
                     </div>
 
                 </div>
@@ -67,7 +67,8 @@
   import { ContainerService } from "../../../service/container-service.ts"
 
   import { UniverseWebService } from "../../service/universe-web-service.ts"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
   import { TeamWebService } from "../../service/team-web-service.ts"
 
 
@@ -81,7 +82,7 @@
     let env = ContainerService.getInstance("env")()
     let eventTarget = ContainerService.getInstance("eventTarget")
     let universeWebService = ContainerService.getInstance(UniverseWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
     let startDate
 
@@ -166,7 +167,7 @@
     // }
 
     $on('pageInit', async (e) => {
-        
+
 
     })
 
@@ -183,17 +184,17 @@
             tabLink: "/l/standings", breadcrumbs: [
                 { text: "Home", path: "/"},
                 { 
-                    text: teamWebService.getTeamName(teamComponentService.team), 
-                    path: universeWebService.startDateLink(`/t/index/${teamComponentService.team._id}`) 
+                    text: teamWebService.getTeamName(teamRosterComponentService.team), 
+                    path: universeWebService.startDateLink(`/t/index/${teamRosterComponentService.team._id}`) 
                 }, { text: 'Results'}]
             }
         }))
 
         universeWebService.setMetadata(
-                `${teamComponentService.team.city?.name ? teamComponentService.team.city.name : ''} ${teamComponentService.team.name} Schedule - Ethereum Baseball League`, 
+                `${teamRosterComponentService.team.city?.name ? teamRosterComponentService.team.city.name : ''} ${teamRosterComponentService.team.name} Schedule - Ethereum Baseball League`, 
                 window.location.href, 
-                `${env.WEB}/image/thumbnail/1024/${teamComponentService.team.logoId}`, 
-                `View the schedule for ${teamComponentService.team.city?.name ? teamComponentService.team.city.name : ''} ${teamComponentService.team.name} in Ethereum Baseball League.`
+                `${env.WEB}/image/thumbnail/1024/${teamRosterComponentService.team.logoId}`, 
+                `View the schedule for ${teamRosterComponentService.team.city?.name ? teamRosterComponentService.team.city.name : ''} ${teamRosterComponentService.team.name} in Ethereum Baseball League.`
         ) 
 
 
@@ -210,16 +211,3 @@
 
   }
 </script>
-
-
-
-
-
-
-
-
-
-
-
-
-

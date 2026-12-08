@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 import axios from "axios"
+import { Player } from "../../repository/dtos.js";
 
-import { Player } from "../../dto/player.js";
 
 
 

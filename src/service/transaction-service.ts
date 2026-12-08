@@ -3,8 +3,7 @@ import { inject, injectable } from "inversify"
 import { ParamType } from "ethers"
 import { AbiCoder, ethers } from "ethers"
 import { TransactionRepository } from "../repository/transaction-repository.js"
-import { Transaction } from "../dto/transaction.js"
-import { TransactionValue } from "../dto/processed-transaction.js"
+import { Transaction, TransactionValue } from "../repository/dtos.js"
 import { WalletService } from "./wallet-service.js"
 
 
@@ -19,96 +18,76 @@ class TransactionService {
         @inject("WalletService") private walletService: WalletService
     ) {}
 
-    async get(_id:string) {
+    get(_id:string): Transaction | undefined {
         return this.transactionRepository.get(_id)
     }
 
-    async getOrDownload(_id:string, options?:any): Promise<Transaction> {        
-        
-        let transaction
+    async download(_id:string): Promise<Transaction> {
 
-        try {
-            transaction = await this.transactionRepository.get(_id)
-        } catch(ex) {}
+        console.log(`Downloading transaction #${_id}`)
 
-        if (!transaction) {
+        let transactionData = await this.walletService.provider.getTransaction(_id)
+        let receipt = await this.walletService.provider.getTransactionReceipt(_id)
 
-            try {
-
-                console.log(`Downloading transaction #${_id}`)
-
-
-                transaction = new Transaction()
-                
-                //Download it.
-                let transactionData = await this.walletService.provider.getTransaction(_id)
-                let transactionReceiptData = await this.walletService.provider.getTransactionReceipt(_id)
-
-                transaction._id = transactionData.hash
-                transaction.data = transactionData.data
-                transaction.hash = transactionData.hash 
-                transaction.blockHash = transactionData.blockHash
-                transaction.blockNumber = transactionData.blockNumber
-                transaction.transactionIndex = transactionData.transactionIndex
-                transaction.from = transactionData.from
-                transaction.gasLimit = transactionData.gasLimit?.toString()
-                transaction.gasPrice = transactionData.gasPrice?.toString()
-                transaction.nonce = transactionData.nonce
-                transaction.value = transactionData.value?.toString()
-                transaction.networkId = transactionData.networkId
-                transaction.r = transactionData.r?.toString()
-                transaction.s = transactionData.s?.toString()
-                transaction.v = transactionData.v ? Number(transactionData.v) : undefined
-                transaction.raw = transactionData.raw
-
-                transaction.receipt = {
-                    to: transactionReceiptData.to,
-                    contractAddress: transactionReceiptData.contractAddress,
-                    cumulativeGasUsed: transactionReceiptData.cumulativeGasUsed?.toString(),
-                    effectiveGasPrice: transactionReceiptData.effectiveGasPrice?.toString(),
-                    gasUsed: transactionReceiptData.gasUsed?.toString(),
-                    logs: transactionReceiptData.logs
-                }
-
-                await this.transactionRepository.put(transaction, options)
-
-            } catch(ex) {
-                console.log(ex)
-            }
+        if (!transactionData || !receipt || transactionData.blockHash !== receipt.blockHash) {
+            throw new Error(`Transaction ${_id} is not available in a confirmed block.`)
         }
 
-        return transaction
-    }
-
-    async put(transaction:Transaction, options?:any) {
-        return this.transactionRepository.put(transaction, options)
-    }
-
-    async remove(transaction:Transaction, options?:any) : Promise<void> {
-        return this.transactionRepository.remove(transaction, options)
-    }
-
-    /**
-     * No validation for speeeeeeeeed
-     * @param ercEvents 
-     * @returns 
-     */
-     async putAll(transactions:Transaction[], options?:any) {
-        return this.transactionRepository.putAll(transactions,options)
-    }
-
-    async findBetweenBlocks(startBlock: number, endBlock: number, options?: any): Promise<Transaction[]> {
-        return this.transactionRepository.findBetweenBlocks(startBlock, endBlock, options)
-    }
-
-
-    async getLatest() : Promise<Transaction> {
-        let l = await this.transactionRepository.list(1, 0)
-
-        if (l?.length >0) {
-            return Object.assign(new Transaction(), l[0])
+        return {
+            _id: transactionData.hash,
+            _rev: null,
+            hash: transactionData.hash,
+            blockHash: transactionData.blockHash,
+            blockNumber: transactionData.blockNumber,
+            transactionIndex: transactionData.index,
+            data: transactionData.data,
+            from: transactionData.from,
+            gasLimit: transactionData.gasLimit?.toString() ?? null,
+            gasPrice: transactionData.gasPrice?.toString() ?? null,
+            nonce: transactionData.nonce,
+            value: transactionData.value?.toString() ?? null,
+            networkId: Number(transactionData.chainId),
+            r: transactionData.signature?.r ?? null,
+            s: transactionData.signature?.s ?? null,
+            v: transactionData.signature?.v ?? null,
+            raw: null,
+            receipt: {
+                to: receipt.to,
+                contractAddress: receipt.contractAddress,
+                cumulativeGasUsed: receipt.cumulativeGasUsed?.toString() ?? null,
+                effectiveGasPrice: receipt.gasPrice?.toString() ?? null,
+                gasUsed: receipt.gasUsed?.toString() ?? null,
+                logs: receipt.logs.map(log => log.toJSON())
+            },
+            dateCreated: null,
+            lastUpdated: null
         }
+    }
 
+    async getOrDownload(_id:string): Promise<Transaction> {
+        let transaction = this.transactionRepository.get(_id)
+        if (transaction) return transaction
+        return this.transactionRepository.put(await this.download(_id))
+    }
+
+    put(transaction:Transaction): Transaction {
+        return this.transactionRepository.put(transaction)
+    }
+
+    remove(transaction:Transaction): void {
+        return this.transactionRepository.remove(transaction)
+    }
+
+    putAll(transactions:Transaction[]): void {
+        return this.transactionRepository.putAll(transactions)
+    }
+
+    findBetweenBlocks(startBlock:number, endBlock:number): Transaction[] {
+        return this.transactionRepository.findBetweenBlocks(startBlock, endBlock)
+    }
+
+    getLatest(): Transaction | undefined {
+        return this.transactionRepository.list(1, 0)[0]
     }
 
 

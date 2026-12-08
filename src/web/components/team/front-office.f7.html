@@ -2,7 +2,7 @@
 
     <div class="fixed-width-content">
 
-        ${teamComponentService.team && teamComponentService.team.financeSeason ? $h`
+        ${teamRosterComponentService.team && teamRosterComponentService.team.financeSeason ? $h`
 
             <div class="block-title block-title-large">Front Office</div>
 
@@ -19,13 +19,13 @@
                                             Cash
                                         </div>
                                         <div class="item-after">
-                                            ${universeWebService.displayDiamonds(teamComponentService.team.diamondBalance)} 
+                                            ${universeWebService.displayDiamonds(teamRosterComponentService.team.diamondBalance)} 
                                         </div>
                                     </div>
                                 </div>
                             </li>
 
-                            ${authInfo?.address && authInfo?.address == teamComponentService.team.ownerId && teamComponentService.team.diamondBalance && BigInt(teamComponentService.team.diamondBalance) > 0 ? $h`
+                            ${authInfo?.address && authInfo?.address == teamRosterComponentService.team.ownerId && teamRosterComponentService.team.diamondBalance && BigInt(teamRosterComponentService.team.diamondBalance) > 0 ? $h`
 
                                 <div class="item-inner">
                                     <div class="item-title-row">
@@ -46,16 +46,16 @@
                     </div>
 
 
-                    ${teamComponentService.team.diamondMintPasses?.length > 0 ? $h`
+                    ${teamRosterComponentService.team.diamondMintPasses?.length > 0 ? $h`
 
                         <br /><br />
-    
+
                         <strong>Mint Pass History</strong>
                         <br /><br />
                         <div class="list media-list">
                           <ul>
-    
-                            ${teamComponentService.team.diamondMintPasses.map( mp => $h`
+
+                            ${teamRosterComponentService.team.diamondMintPasses.map( mp => $h`
                               <li>
                                 <div class="item-content">
                                     <div class="item-inner">
@@ -66,16 +66,16 @@
                                       <div class="item-subtitle">${universeWebService.displayDiamonds(mp.amount)}</div>
                                       <div class="item-text">Expires ${dayjs(mp.expires * 1000 ).fromNow()}</div>
                                     </div>
-          
+
                                 </div>
                               </li>
                             `)}
-    
+
                           </ul>
                         </div>
-    
-    
-                      
+
+
+
                       ` : $h` `}
 
 
@@ -84,12 +84,12 @@
 
             <div class="card card-outline card-header-divider">
                 <div class="card-header">Financial Summary</div>
-        
+
                 <div class="card-content card-content-padding">
-        
+
                 <div class="list list-strong list-dividers">
                     <ul>
-        
+
 
 
                         <li>
@@ -99,12 +99,12 @@
                                         Projected Revenue
                                     </div>
                                     <div class="item-after">
-                                        ${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.total)}
+                                        ${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.total)}
                                     </div>
                                 </div>
                             </div>
                         </li>
-    
+
                         <li>
                             <div class="item-content">
                                 <div class="item-inner">
@@ -112,12 +112,12 @@
                                         Projected Expenses
                                     </div>
                                     <div class="item-after">
-                                        ${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedTotal.total)}
+                                        ${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedTotal.total)}
                                     </div>
                                 </div>
                             </div>
                         </li>
-    
+
                         <li>
                             <div class="item-content">
                                 <div class="item-inner">
@@ -125,7 +125,7 @@
                                         Projected Profit/Loss
                                     </div>
                                     <div class="item-after">
-                                        ${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.profit.projectedTotal.total)}
+                                        ${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.profit.projectedTotal.total)}
                                     </div>
                                 </div>
                             </div>
@@ -141,8 +141,8 @@
                                     <div class="item-after">
                                         <div class="skill-wrapper">
                                             <div class="skill-bar">
-                                                <div class="red" style="flex-basis: ${teamComponentService.team.city.population.toLocaleString()}%;">
-                                                    ${teamComponentService.team.city.population.toLocaleString()}
+                                                <div class="red" style="flex-basis: ${teamRosterComponentService.team.city.population.toLocaleString()}%;">
+                                                    ${teamRosterComponentService.team.city.population.toLocaleString()}
                                                 </div>
                                             </div>
                                         </div>                                         
@@ -151,7 +151,7 @@
 
                             </div>
                         </li>
-    
+
                         <li>
                             <div class="item-content">
                                 <div class="item-inner">
@@ -161,7 +161,7 @@
                                     <div class="item-after">
                                         <div class="skill-wrapper">
                                             <div class="skill-bar">
-                                                <div class="red" style="flex-basis: ${getAsPercent(teamComponentService.team.fanInterestLongTerm)}%;">${getAsPercent(teamComponentService.team.fanInterestLongTerm)}</div>
+                                                <div class="red" style="flex-basis: ${getAsPercent(teamRosterComponentService.team.fanInterestLongTerm)}%;">${getAsPercent(teamRosterComponentService.team.fanInterestLongTerm)}</div>
                                             </div>
                                         </div>                                         
                                     </div>
@@ -178,23 +178,23 @@
                                     <div class="item-after">
                                         <div class="skill-wrapper">
                                             <div class="skill-bar">
-                                                <div class="red" style="flex-basis: ${getAsPercent(teamComponentService.team.fanInterestShortTerm)}%;">${getAsPercent(teamComponentService.team.fanInterestShortTerm)}</div>
+                                                <div class="red" style="flex-basis: ${getAsPercent(teamRosterComponentService.team.fanInterestShortTerm)}%;">${getAsPercent(teamRosterComponentService.team.fanInterestShortTerm)}</div>
                                             </div>
                                         </div>                                         
                                     </div>
                                 </div>
                             </div>
                         </li>
-        
+
                     </ul>
                 </div>
-        
+
                 </div>            
             </div>
 
             <div class="card card-outline card-header-divider">
                 <div class="card-header">Revenue</div>
-        
+
                 <div class="card-content card-content-padding">
                     <div class="data-table">
                         <table>
@@ -209,34 +209,34 @@
                         <tbody>
                             <tr>
                             <td class="label-cell">Season Tickets</td>
-                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.seasonToDate.seasonTickets)}</td>
-                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedRemaining.seasonTickets)}</td>
-                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.seasonTickets)}</td>
+                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.seasonToDate.seasonTickets)}</td>
+                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedRemaining.seasonTickets)}</td>
+                            <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.seasonTickets)}</td>
                             </tr>
                             <tr>
                                 <td class="label-cell">Gate Tickets</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.seasonToDate.gate)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedRemaining.gate)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.gate)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.seasonToDate.gate)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedRemaining.gate)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.gate)}</td>
                             </tr>
                             <tr>
                                 <td class="label-cell">Local Media Deal</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.seasonToDate.localMedia)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedRemaining.localMedia)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.localMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.seasonToDate.localMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedRemaining.localMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.localMedia)}</td>
                             </tr>
                             <tr>
                                 <td class="label-cell">National Media Deal</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.seasonToDate.nationalMedia)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedRemaining.nationalMedia)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.nationalMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.seasonToDate.nationalMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedRemaining.nationalMedia)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.nationalMedia)}</td>
                             </tr>
 
                             <tr class="total">
                                 <td class="label-cell">Total</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.seasonToDate.total)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedRemaining.total)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.revenue.projectedTotal.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.seasonToDate.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedRemaining.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.revenue.projectedTotal.total)}</td>
                             </tr>
 
                         </tbody>
@@ -247,9 +247,9 @@
 
             <div class="card card-outline card-header-divider">
                 <div class="card-header">Expenses</div>
-        
+
                 <div class="card-content card-content-padding">
-        
+
                     <div class="data-table">
                         <table>
                         <thead>
@@ -263,21 +263,21 @@
                         <tbody>
                             <tr>
                                 <td class="label-cell">Payroll</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.seasonToDate.payroll)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedRemaining.payroll)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedTotal.payroll)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.seasonToDate.payroll)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedRemaining.payroll)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedTotal.payroll)}</td>
                             </tr>
                             <tr>
                                 <td class="label-cell">Stadium Lease</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.seasonToDate.stadiumLease)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedRemaining.stadiumLease)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedTotal.stadiumLease)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.seasonToDate.stadiumLease)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedRemaining.stadiumLease)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedTotal.stadiumLease)}</td>
                             </tr>
                             <tr class="total">
                                 <td class="label-cell">Total</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.seasonToDate.total)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedRemaining.total)}</td>
-                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.expenses.projectedTotal.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.seasonToDate.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedRemaining.total)}</td>
+                                <td class="numeric-cell">${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.expenses.projectedTotal.total)}</td>
                             </tr>
 
 
@@ -290,12 +290,12 @@
 
             <div class="card card-outline card-header-divider">
                 <div class="card-header">Attendance</div>
-        
+
                 <div class="card-content card-content-padding">
-        
+
                     <div class="list list-strong list-dividers">
                         <ul>
-            
+
                             <li>
                                 <div class="item-content">
                                     <div class="item-inner">
@@ -303,7 +303,7 @@
                                             Stadium Capacity
                                         </div>
                                         <div class="item-after">
-                                            ${teamComponentService.team.stadium.capacity.toLocaleString()}
+                                            ${teamRosterComponentService.team.stadium.capacity.toLocaleString()}
                                         </div>
                                     </div>
                                 </div>
@@ -317,7 +317,7 @@
                                             Season Tickets Sold
                                         </div>
                                         <div class="item-after">
-                                            ${teamComponentService.team.financeSeason.attendance.seasonTicketsSold.toLocaleString()}
+                                            ${teamRosterComponentService.team.financeSeason.attendance.seasonTicketsSold.toLocaleString()}
                                         </div>
                                     </div>
                                 </div>
@@ -330,16 +330,16 @@
                                             Attendance Per Game
                                         </div>
                                         <div class="item-after">
-                                            ${teamComponentService.team.financeSeason.homeGamesPlayed > 0 ? $h`
-                                                ${Math.floor(teamComponentService.team.financeSeason.attendance.seasonToDate.totalAttendance / teamComponentService.team.financeSeason.homeGamesPlayed).toLocaleString()}
+                                            ${teamRosterComponentService.team.financeSeason.homeGamesPlayed > 0 ? $h`
+                                                ${Math.floor(teamRosterComponentService.team.financeSeason.attendance.seasonToDate.totalAttendance / teamRosterComponentService.team.financeSeason.homeGamesPlayed).toLocaleString()}
                                             ` : $h`0`}
-                                            
+
                                         </div>
                                     </div>
                                 </div>
                             </li>
-        
-            
+
+
                             <li>
                                 <div class="item-content">
                                     <div class="item-inner">
@@ -347,7 +347,7 @@
                                             Ticket Price
                                         </div>
                                         <div class="item-after">
-                                            ${universeWebService.displayDiamonds(teamComponentService.team.financeSeason.currentTicketPrice)}
+                                            ${universeWebService.displayDiamonds(teamRosterComponentService.team.financeSeason.currentTicketPrice)}
                                         </div>
                                     </div>
                                 </div>
@@ -356,10 +356,10 @@
 
                         </ul>
                     </div>
-        
-        
+
+
                     <br />
-    
+
                     <div class="data-table">
                         <table>
                         <thead>
@@ -373,23 +373,23 @@
                         <tbody>
                             <tr>
                             <td class="label-cell">Season Tickets</td>
-                            <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.seasonToDate.seasonTickets.toLocaleString()}</td>
-                            <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedRemaining.seasonTickets.toLocaleString()}</td>
-                            <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedTotal.seasonTickets.toLocaleString()}</td>
+                            <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.seasonToDate.seasonTickets.toLocaleString()}</td>
+                            <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedRemaining.seasonTickets.toLocaleString()}</td>
+                            <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedTotal.seasonTickets.toLocaleString()}</td>
 
                             </tr>
                             <tr>
                                 <td class="label-cell">Gate Tickets</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.seasonToDate.gateTickets.toLocaleString()}</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedRemaining.gateTickets.toLocaleString()}</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedTotal.gateTickets.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.seasonToDate.gateTickets.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedRemaining.gateTickets.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedTotal.gateTickets.toLocaleString()}</td>
 
                             </tr>
                             <tr class="total">
                                 <td class="label-cell">Total</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.seasonToDate.totalAttendance.toLocaleString()}</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedRemaining.totalAttendance.toLocaleString()}</td>
-                                <td class="numeric-cell">${teamComponentService.team.financeSeason.attendance.projectedTotal.totalAttendance.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.seasonToDate.totalAttendance.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedRemaining.totalAttendance.toLocaleString()}</td>
+                                <td class="numeric-cell">${teamRosterComponentService.team.financeSeason.attendance.projectedTotal.totalAttendance.toLocaleString()}</td>
 
                             </tr>
                         </tbody>
@@ -430,7 +430,8 @@
     import { TeamWebService } from "../../service/team-web-service.ts"
     import { Position } from 'baseball-sim-engine';
 
-    import { TeamComponentService } from "../../service/team-component-service.ts"
+    import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
     import { DiamondService } from "../../../service/diamond-service.ts"
     import { QueueService } from "../../../service/queue-service.ts"
 
@@ -446,23 +447,23 @@
         let pagingService = ContainerService.getInstance(PagingService)
         let loginWebService = ContainerService.getInstance(LoginWebService)
         let teamWebService = ContainerService.getInstance(TeamWebService)
-        let teamComponentService = ContainerService.getInstance(TeamComponentService)
+        let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
         let universeWebService = ContainerService.getInstance(UniverseWebService)
         let diamondWebService = ContainerService.getInstance(DiamondWebService)
 
         let diamondService = ContainerService.getInstance(DiamondService)
         let queueService = ContainerService.getInstance(QueueService)
 
-        
+
         let id
         let authInfo
 
         const mintPassClick = async (e) => {
-         
+
             try {
 
                 //Get signed mint pass
-                let mintPass = teamComponentService.team.diamondMintPasses.find( mp => mp._id == $(e.target).data('id') )
+                let mintPass = teamRosterComponentService.team.diamondMintPasses.find( mp => mp._id == $(e.target).data('id') )
 
                 let result = await diamondWebService.withdraw(mintPass)
 
@@ -482,8 +483,8 @@
 
             try {
 
-                let mintInfo = await teamWebService.withdraw(teamComponentService.team.tokenId)
-            
+                let mintInfo = await teamWebService.withdraw(teamRosterComponentService.team.tokenId)
+
                 let result = await diamondService.withdraw(mintInfo.to, mintInfo._id, mintInfo.amount, mintInfo.tokenId, mintInfo.expires, mintInfo.v, mintInfo.r, mintInfo.s)
 
                 if (result.hash) {
@@ -499,7 +500,7 @@
 
         const depositClick = async (e) => {
 
-            let mintInfo = await teamWebService.withdraw(teamComponentService.team.tokenId)
+            let mintInfo = await teamWebService.withdraw(teamRosterComponentService.team.tokenId)
 
             $f7.dialog.confirm(`<span style="text-align: left;">Click ok to begin a deposit<br /><br /> 
 
@@ -510,7 +511,7 @@
                 </tr>
                 <tr>
                     <td><strong>Address:</strong></td>
-                    <td><a href="${env.PROVIDER_CHAIN_BLOCK_EXPLORER}/address/${mintInfo.to}" class="external" target="_blank">${walletService.truncateEthAddress(teamComponentService.team.ownerId)}</a></td>
+                    <td><a href="${env.PROVIDER_CHAIN_BLOCK_EXPLORER}/address/${mintInfo.to}" class="external" target="_blank">${walletService.truncateEthAddress(teamRosterComponentService.team.ownerId)}</a></td>
                 </tr>
             </table>
 

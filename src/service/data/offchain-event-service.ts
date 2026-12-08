@@ -1,19 +1,12 @@
 import { inject, injectable } from "inversify";
 
-import { Owner } from "../../dto/owner.js";
-import { OffchainEvent } from "../../dto/offchain-event.js";
 import { OffchainEventRepository } from "../../repository/offchain-event-repository.js";
 import { v4 as uuidv4 } from 'uuid';
 import { ContractType, OffChainEventSource, TeamSeasonId } from "../enums.js";
-import { Season } from "../../dto/season.js";
-import { TeamLeagueSeason } from "../../dto/team-league-season.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
-import { TeamService } from "./team-service.js";
-import { Team } from "../../dto/team.js";
 import { TeamRepository } from "../../repository/team-repository.js";
-import { SeasonService } from "./season-service.js";
 import { PlayerService } from "./player-service.js";
-import { Player } from "../../dto/player.js";
+import { Player, Team, Season, TeamLeagueSeason, OffchainEvent, Owner, PaginationOptions } from "../../repository/dtos.js";
 
 
 
@@ -31,239 +24,234 @@ class OffchainEventService {
         private playerService:PlayerService
     ) {}
 
-    // async createMintEvent(toAddress:string, amount:string, options?:any) {
-
-    //     let offChainEvent:OffchainEvent = new OffchainEvent()
-    //     offChainEvent._id = uuidv4() 
-    //     offChainEvent.contractType = ContractType.DIAMONDS
-    //     offChainEvent.event = "Transfer"
-    //     offChainEvent.fromAddress = "0x0000000000000000000000000000000000000000"
-    //     offChainEvent.toAddress = toAddress
-    //     offChainEvent.amount = amount
-
-    //     await this.put(offChainEvent, options)
-    // }
-
-    // async createBurnEvent(fromAddress:string, amount:string, options?:any) {
-
-    //     let offChainEvent:OffchainEvent = new OffchainEvent()
-    //     offChainEvent._id = uuidv4() 
-    //     offChainEvent.contractType = ContractType.DIAMONDS
-    //     offChainEvent.event = "Transfer"
-    //     offChainEvent.toAddress = "0x0000000000000000000000000000000000000000"
-    //     offChainEvent.fromAddress = fromAddress
-    //     offChainEvent.amount = amount
-
-    //     await this.put(offChainEvent, options)
-    // }
-
-    async createTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string, options?:any) {
+    createTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
 
         if (BigInt(amount) < 0) throw new Error("Mint amount can not be negative.")
 
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.DIAMONDS
-        offChainEvent.event = "Transfer"
-        offChainEvent.fromAddress = "0x0000000000000000000000000000000000000000"
-        offChainEvent.toTeamId = toTeamId
-        offChainEvent.amount = amount
-        offChainEvent.transactionId = transactionId
-        offChainEvent.source = JSON.parse(JSON.stringify(source))
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.DIAMONDS,
+            event: "Transfer",
+            fromAddress: "0x0000000000000000000000000000000000000000",
+            toAddress: null,
+            fromTeamId: null,
+            toTeamId: toTeamId,
+            amount: amount,
+            transactionId: transactionId,
+            source: JSON.parse(JSON.stringify(source)),
+            playerId: null,
+            processedEventId: null
+        })
     }
 
-    async createTeamBurnEvent(fromTeamId:string, amount:string, transactionId:string, options?:any) {
+    createTeamBurnEvent(fromTeamId:string, amount:string, transactionId:string): OffchainEvent {
 
         if (BigInt(amount) <= 0) throw new Error("Burn amount can not be negative.")
 
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.DIAMONDS
-        offChainEvent.event = "Transfer"
-        offChainEvent.toAddress = "0x0000000000000000000000000000000000000000"
-        offChainEvent.fromTeamId = fromTeamId
-        offChainEvent.amount = BigInt(amount).toString()
-        offChainEvent.transactionId = transactionId
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.DIAMONDS,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: "0x0000000000000000000000000000000000000000",
+            fromTeamId: fromTeamId,
+            toTeamId: null,
+            amount: BigInt(amount).toString(),
+            transactionId: transactionId,
+            source: null,
+            playerId: null,
+            processedEventId: null
+        })
 
     }
 
-    async createTeamBurnEventWithSource(fromTeamId:string, amount:string, transactionId:string, source:OffChainEventSource, options?:any) {
+    createTeamBurnEventWithSource(fromTeamId:string, amount:string, transactionId:string, source:OffChainEventSource): OffchainEvent {
 
         if (BigInt(amount) <= 0) throw new Error("Burn amount can not be negative.")
 
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.DIAMONDS
-        offChainEvent.event = "Transfer"
-        offChainEvent.toAddress = "0x0000000000000000000000000000000000000000"
-        offChainEvent.fromTeamId = fromTeamId
-        offChainEvent.amount = BigInt(amount).toString()
-        offChainEvent.transactionId = transactionId
-        offChainEvent.source = source
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
-
-    }
-
-
-    async createPlayerTransferEvent(fromTeamId:string, toTeamId:string, playerId:string, transactionId:string, options?:any) {
-
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.PLAYERS
-        offChainEvent.event = "Transfer"
-        offChainEvent.toTeamId = toTeamId
-        offChainEvent.fromTeamId = fromTeamId
-        offChainEvent.playerId = playerId
-        offChainEvent.transactionId = transactionId
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.DIAMONDS,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: "0x0000000000000000000000000000000000000000",
+            fromTeamId: fromTeamId,
+            toTeamId: null,
+            amount: BigInt(amount).toString(),
+            transactionId: transactionId,
+            source: source,
+            playerId: null,
+            processedEventId: null
+        })
 
     }
 
 
-    async createFreeAgentTransferEvent(toTeamId:string, playerId:string, transactionId:string, options?:any) {
+    createPlayerTransferEvent(fromTeamId:string, toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.PLAYERS
-        offChainEvent.event = "Transfer"
-        offChainEvent.toTeamId = toTeamId
-        offChainEvent.playerId = playerId
-        offChainEvent.transactionId = transactionId
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
-
-    }
-
-
-    async createPlayerDropTransferEvent(fromTeamId:string, playerId:string, transactionId:string, options?:any) {
-
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.PLAYERS
-        offChainEvent.event = "Transfer"
-        offChainEvent.fromTeamId = fromTeamId
-        offChainEvent.playerId = playerId
-        offChainEvent.transactionId = transactionId
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
-
-    }
-    
-
-
-    async createPlayerExperienceEvent(toTeamId:string, playerId:string, amount:string, source:OffChainEventSource, transactionId:string, options?:any) {
-
-        let offChainEvent:OffchainEvent = new OffchainEvent()
-        offChainEvent._id = uuidv4() 
-        offChainEvent.contractType = ContractType.EXPERIENCE
-        offChainEvent.event = "Transfer"
-        offChainEvent.toTeamId = toTeamId
-        offChainEvent.playerId = playerId
-        offChainEvent.transactionId = transactionId
-        offChainEvent.amount = BigInt(amount).toString()
-        offChainEvent.source = JSON.parse(JSON.stringify(source))
-
-        await this.put(offChainEvent, options)
-
-        return offChainEvent
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.PLAYERS,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: null,
+            fromTeamId: fromTeamId,
+            toTeamId: toTeamId,
+            amount: null,
+            transactionId: transactionId,
+            source: null,
+            playerId: playerId,
+            processedEventId: null
+        })
 
     }
 
 
-    async get(_id:string, options?:any) : Promise<OffchainEvent> {
-        return this.offchainEventRepository.get(_id, options)
+    createFreeAgentTransferEvent(toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
+
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.PLAYERS,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: null,
+            fromTeamId: null,
+            toTeamId: toTeamId,
+            amount: null,
+            transactionId: transactionId,
+            source: null,
+            playerId: playerId,
+            processedEventId: null
+        })
+
     }
 
-    async put(ofcs:OffchainEvent, options?:any) {
-        return this.offchainEventRepository.put(ofcs, options)
+
+    createPlayerDropTransferEvent(fromTeamId:string, playerId:string, transactionId:string): OffchainEvent {
+
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.PLAYERS,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: null,
+            fromTeamId: fromTeamId,
+            toTeamId: null,
+            amount: null,
+            transactionId: transactionId,
+            source: null,
+            playerId: playerId,
+            processedEventId: null
+        })
+
     }
 
-    async getByOwner(contractType:string, owner:Owner, options?:any) : Promise<OffchainEvent[]> {
+
+
+    createPlayerExperienceEvent(toTeamId:string, playerId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
+
+        return this.offchainEventRepository.create({
+            _id: uuidv4(),
+            contractType: ContractType.EXPERIENCE,
+            event: "Transfer",
+            fromAddress: null,
+            toAddress: null,
+            fromTeamId: null,
+            toTeamId: toTeamId,
+            amount: BigInt(amount).toString(),
+            transactionId: transactionId,
+            source: JSON.parse(JSON.stringify(source)),
+            playerId: playerId,
+            processedEventId: null
+        })
+
+    }
+
+
+    get(_id:string): OffchainEvent | undefined {
+        return this.offchainEventRepository.get(_id)
+    }
+
+    put(ofcs:OffchainEvent): OffchainEvent {
+        return this.offchainEventRepository.put(ofcs)
+    }
+
+    getByOwner(contractType:string, owner:Owner, options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.getByOwner(contractType, owner, options)
     }
 
-    async getByTeamId(teamId:string, options?:any) : Promise<OffchainEvent[]> {
+    getByTeamId(teamId:string, options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.getByTeamId(teamId, options)
     }
 
-    async getBalanceForTeamId(contractAddress:string, teamId:string, options?:any) {
-        return this.offchainEventRepository.getBalanceByTeamIdAndContractType(contractAddress, teamId, options)
+    getBalanceForTeamId(contractAddress:string, teamId:string): string {
+        return this.offchainEventRepository.getBalanceByTeamIdAndContractType(contractAddress, teamId)
     }
 
-    async getRewardsForTeamSeason(contractAddress:string,team:Team, season:Season, options?:any) {
-        return this.offchainEventRepository.getRewardBalanceByTeamAndSeason(contractAddress, team, season, options)
+    getRewardsForTeamSeason(contractAddress:string, team:Team, season:Season): string {
+        return this.offchainEventRepository.getRewardBalanceByTeamAndSeason(contractAddress, team, season)
     }
 
 
-    async list(contractType:string, options?:any) : Promise<OffchainEvent[]> {
+    list(contractType:string, options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.list(contractType, options)
     }
 
-    async listAll(options?:any) : Promise<OffchainEvent[]> {
+    listAll(options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.listAll(options)
     }
 
-    async listByPage(options?:any) : Promise<OffchainEvent[]> {
+    listByPage(options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.listByPage(options)
     }
 
-    async getBalanceByPlayerIdAndContractType(contractType: string, playerId: string, options?: any): Promise<string> {
-        return this.offchainEventRepository.getBalanceByPlayerIdAndContractType(contractType, playerId, options)
+    getBalanceByPlayerIdAndContractType(contractType:string, playerId:string): string {
+        return this.offchainEventRepository.getBalanceByPlayerIdAndContractType(contractType, playerId)
     }
 
-    async getOffChainEventViewModels(oce:OffchainEvent[], season:Season, options?:any) {
+    getOffChainEventViewModels(oce:OffchainEvent[], season:Season) {
 
-        let teamIds = oce.flatMap( e => [e.fromTeamId, e.toTeamId])
-        let uniqueTeamIds = Array.from(new Set(teamIds.filter( i => i != undefined)))
+        let teamIds = oce.flatMap(e => [e.fromTeamId, e.toTeamId])
+        let uniqueTeamIds = Array.from(new Set(teamIds.filter((id): id is string => id != null)))
 
-        let tlssPlain:TeamLeagueSeason[] = []
+        let tlss:TeamLeagueSeason[] = []
 
-        if (uniqueTeamIds?.length > 0) {
+        if (uniqueTeamIds.length > 0) {
 
-            let teams:Team[] = await this.teamRepository.getByIds(uniqueTeamIds, options)
+            let teams:Team[] = this.teamRepository.getByIds(uniqueTeamIds)
 
-            let teamSeasonIds:TeamSeasonId[] = teams.map( t => { return { teamId: t._id, seasonId: season._id } })
+            let teamSeasonIds:TeamSeasonId[] = teams.map(t => {
+                return {
+                    teamId: t._id,
+                    seasonId: season._id
+                }
+            })
 
-            let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.getByTeamSeasonIds(teamSeasonIds, options)
-            tlssPlain = tlss?.map( tls => tls.get({ plain: true}))
+            tlss = this.teamLeagueSeasonService.getByTeamSeasonIds(teamSeasonIds)
         }
 
 
-        let playerIds = oce.map( e => e.playerId).filter( i => i != undefined)
-        let players:Player[] = await this.playerService.getByIds(playerIds, options)
+        let playerIds = oce.map(e => e.playerId).filter((id): id is string => id != null)
+        let players:Player[] = this.playerService.getByIds(playerIds)
 
 
-        const transactions: OffchainTransactionViewModel[] = []
+        const transactions:OffchainTransactionViewModel[] = []
         const txMap = new Map<string, OffchainTransactionViewModel>()
 
         for (const e of oce) {
 
-            const transactionId = (e.transactionId ?? e._id) as string
+            const transactionId = e.transactionId ?? e._id
 
             let tx = txMap.get(transactionId)
 
             if (!tx) {
-                tx = { transactionId, events: [] }
+                tx = {
+                    transactionId: transactionId,
+                    events: []
+                }
+
                 txMap.set(transactionId, tx)
-                transactions.push(tx) 
+                transactions.push(tx)
             }
 
             tx.events.push(e)
@@ -271,18 +259,32 @@ class OffchainEventService {
 
 
         return {
-            transactions:transactions,
-            teams: tlssPlain?.map( tls => { return { _id: tls.team._id, name: tls.team.name, cityName: tls.city?.name, owner: { _id: tls.team.userId } } }),
-            players: players?.map( p => { return { _id: p._id, fullName: p.fullName } })
+            transactions: transactions,
+            teams: tlss.map(tls => {
+                return {
+                    _id: tls.teamId,
+                    name: tls.team?.name,
+                    cityName: tls.city?.name,
+                    owner: {
+                        _id: tls.team?.userId
+                    }
+                }
+            }),
+            players: players.map(p => {
+                return {
+                    _id: p._id,
+                    fullName: p.fullName
+                }
+            })
         }
     }
 
-    async getDailyDiamondRewardByTeamIdForDate( teamId: string, forDate: string,  options?: any ): Promise<OffchainEvent | null> {
-        return this.offchainEventRepository.getDailyDiamondRewardByTeamIdForDate(teamId, forDate, options)
+    getDailyDiamondRewardByTeamIdForDate(teamId:string, forDate:string): OffchainEvent | null {
+        return this.offchainEventRepository.getDailyDiamondRewardByTeamIdForDate(teamId, forDate)
     }
 
-    async getMostRecentDailyDiamondRewardByTeamId( teamId: string, options?: any ): Promise<OffchainEvent | null> {
-        return this.offchainEventRepository.getMostRecentDailyDiamondRewardByTeamId(teamId, options)
+    getMostRecentDailyDiamondRewardByTeamId(teamId:string): OffchainEvent | null {
+        return this.offchainEventRepository.getMostRecentDailyDiamondRewardByTeamId(teamId)
     }
 
 }

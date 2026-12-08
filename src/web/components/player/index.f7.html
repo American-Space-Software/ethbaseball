@@ -1468,7 +1468,7 @@
 
   import { ContainerService } from "../../../service/container-service.ts"
   import { PlayerWebService } from "../../service/player-web-service.ts"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+
 
   import { StatService } from "../../../service/stat-service.ts"
   import { UniverseWebService } from "../../service/universe-web-service.ts"
@@ -1490,7 +1490,6 @@
     let statService = ContainerService.getInstance(StatService)
     let universeWebService = ContainerService.getInstance(UniverseWebService)
     let loginWebService = ContainerService.getInstance(LoginWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
     let offerWebService = ContainerService.getInstance(OfferWebService)
 
     let authInfo = props.authInfo

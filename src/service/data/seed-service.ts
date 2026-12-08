@@ -1,5 +1,4 @@
-import { inject, injectable } from "inversify";
-import { Seed } from "../../dto/seed.js";
+import { injectable } from "inversify";
 
 import seedrandom from "seedrandom"
 
@@ -8,17 +7,17 @@ import seedrandom from "seedrandom"
 class SeedService {
 
     private rng
-    
+
     constructor() {}
 
-    async getRNG() {
+    getRNG() {
 
         if (!this.rng) {
             this.rng = new seedrandom()
         }
 
         return this.rng
-    
+
     }
 
 

@@ -1,6 +1,8 @@
 import { Container } from "inversify";
 import Framework7 from 'framework7';
 
+import { TeamComponentService } from "baseball-sim-engine/presentation";
+
 import dayjs from "dayjs"
 import localizedFormat from 'dayjs/plugin/localizedFormat.js'
 
@@ -97,14 +99,13 @@ import { LoginWebService } from "./service/login-web-service.js";
 import { TeamController } from "./controller/team-controller.js";
 import { TeamWebService } from "./service/team-web-service.js";
 import { CityWebService } from "./service/city-web-service.js";
-import { TeamComponentService } from "./service/team-component-service.js";
+
 import { UniverseWebService } from "./service/universe-web-service.js";
 import { LineupService } from "../service/lineup-service.js";
 import { GameTransactionWebService } from "./service/game-transaction-web-service.js";
 import { LeagueController } from "./controller/league-controller.js";
 import { LeagueWebService } from "./service/league-web-service.js";
 import { DiamondWebService } from "./service/diamond-web-service.js";
-import { PostWebService } from "./service/post-web-service.js";
 import { UserController } from "./controller/user-controller.js";
 import { OffChainEventWebService } from "./service/off-chain-event-web-service.js";
 import { ActivityController } from "./controller/activity-controller.js";
@@ -118,6 +119,7 @@ import { WIN_EXPECTANCY_CHART } from "../service/enums.js";
 import { OfferWebService } from "./service/offer-web-service.js";
 import { OfferController } from "./controller/offer-controller.js";
 import { BoxscoreService } from "./service/boxscore-service.js";
+import { TeamRosterComponentService } from "./service/team-roster-component-service.js";
 
 
 Framework7.registerComponent("transaction-row", TransactionRow)
@@ -152,14 +154,14 @@ async function getContainer(env, footerRoutes, leagues) {
     setDiamondsAddress(env.DIAMONDS_ADDRESS)
 
     container  = new Container()
-    
+
     container.bind("footerRoutes").toConstantValue(footerRoutes)
     container.bind("leagues").toConstantValue(leagues)
 
 
 
     function framework7() {
-        
+
         return new Framework7({
             el: '#app', // App root element
             name: 'Ethereum Baseball League', // App name
@@ -199,13 +201,13 @@ async function getContainer(env, footerRoutes, leagues) {
             }
 
         })
-    
+
     }
-    
+
     function contracts() {
       return c
     }
-    
+
     container.bind("eventTarget").toConstantValue(eventTarget)
     container.bind("framework7").toConstantValue(framework7())
     container.bind("contracts").toConstantValue(contracts())
@@ -215,16 +217,16 @@ async function getContainer(env, footerRoutes, leagues) {
     container.bind("provider").toConstantValue(async () => {
 
         if (typeof window !== "undefined" && window['ethereum']) {
-    
+
           //@ts-ignore
           window.web3Provider = window.ethereum
-    
+
           return new BrowserProvider(window['ethereum'])
-    
+
         } 
-    
+
     })
-      
+
 
     container.bind("getDiamondsAddress").toConstantValue(() => {
         return _diamondsAddress
@@ -283,7 +285,6 @@ async function getContainer(env, footerRoutes, leagues) {
     container.bind(CityWebService).toSelf().inSingletonScope()
     container.bind(UniverseWebService).toSelf().inSingletonScope()
     container.bind(DiamondWebService).toSelf().inSingletonScope()
-    container.bind(PostWebService).toSelf().inSingletonScope()
     container.bind(TeamSharedService).toSelf().inSingletonScope()
     container.bind(PlayerSharedService).toSelf().inSingletonScope()
     container.bind(SimSharedService).toSelf().inSingletonScope()
@@ -291,7 +292,9 @@ async function getContainer(env, footerRoutes, leagues) {
 
     container.bind(GameTransactionWebService).toSelf().inSingletonScope()
 
-    container.bind(TeamComponentService).toSelf().inSingletonScope()
+    container.bind(TeamComponentService).toConstantValue(new TeamComponentService())
+    container.bind(TeamRosterComponentService).toSelf().inSingletonScope()
+
     container.bind(LeagueWebService).toSelf().inSingletonScope()
 
     container.bind(LineupService).toSelf().inSingletonScope()

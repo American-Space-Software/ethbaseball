@@ -1,17 +1,12 @@
+import { Player, Team, PlayerLeagueSeason, TeamLeagueSeason, Season, User, TeamMarketOffer } from "../repository/dtos.js"
 import { inject, injectable } from "inversify"
-import { Player } from "../dto/player.js"
-
 import { PlayerService } from "./data/player-service.js"
 
 import { ContractType, } from "./enums.js"
-import { Team } from "../dto/team.js"
 import { TeamService } from "./data/team-service.js"
 import { PlayerLeagueSeasonService } from "./data/player-league-season-service.js"
-import { PlayerLeagueSeason } from "../dto/player-league-season.js"
-import { TeamLeagueSeason } from "../dto/team-league-season.js"
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js"
 import { SeasonService } from "./data/season-service.js"
-import { Season } from "../dto/season.js"
 import { GameService } from "./data/game-service.js"
 import { OffchainEventService } from "./data/offchain-event-service.js"
 import { GameHitResultRepository } from "../repository/game-hit-result-repository.js"
@@ -20,12 +15,7 @@ import { TeamQueueService } from "./data/team-queue-service.js"
 import { LeagueService } from "./data/league-service.js"
 import { Handedness, HitterStatLine, HittingRatings, PitcherStatLine, PitchRatings, Position }  from 'baseball-sim-engine';
 import { UserService } from "./data/user-service.js"
-import { User } from "../dto/user.js"
 import { TeamMarketOfferService } from "./data/team-market-offer-service.js"
-import { TeamMarketOffer } from "../dto/team-market-offer.js"
-
-
-
 @injectable()
 class PlayerViewService {
 
@@ -89,7 +79,6 @@ class PlayerViewService {
                 let season:Season = await this.seasonService.get(currentPls.seasonId)
                 let tls:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season )
 
-                tls = tls.get({ plain: true })
 
                 resultTeamVm = {
                     name: tls.team?.name,
@@ -144,7 +133,7 @@ class PlayerViewService {
             careerPitcherStats: player.careerStats.pitching,
             careerSeasonsHitterStats: plsList.filter( p => p.teamId != undefined).map( p => {
 
-                let plain = p.get({ plain: true})
+                let plain = p
 
                 return Object.assign({ 
                     team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev }, 
@@ -155,7 +144,7 @@ class PlayerViewService {
             }),
             careerSeasonsPitcherStats: plsList.filter( p => p.teamId != undefined).map( p => {
 
-                let plain = p.get({ plain: true})
+                let plain = p
 
                 return Object.assign({ 
                     team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev }, 

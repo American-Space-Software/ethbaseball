@@ -1,16 +1,11 @@
 import { inject, injectable } from "inversify";
+import { TeamMarketOffer, Team, Season, PlayerLeagueSeason, Player, TeamLeagueSeason, User, League } from "../../repository/dtos.js";
+import { SchemaService } from "./schema-service.js";
 
 
-import { TeamMarketOffer } from "../../dto/team-market-offer.js";
-import { Team, TEAM_COLORS } from "../../dto/team.js";
-import { Notification } from "../../dto/notification.js";
 
-import { Season } from "../../dto/season.js";
 import { ContractType, FinanceSeason, GLICKO_SETTINGS, DEFAULT_ROSTER_CONSTRAINTS, TeamMarketOfferStatus, Lineup, DEFAULT_MAX_PITCH_COUNT, DEFAULT_DROP_PLAYER_DIAMONDS, NotificationEventType, NotificationChannel, NotificationStatus, NotificationEntityType } from "../enums.js";
 import { PlayerLeagueSeasonService } from "./player-league-season-service.js";
-import { PlayerLeagueSeason } from "../../dto/player-league-season.js";
-import { Player } from "../../dto/player.js";
-import { TeamLeagueSeason } from "../../dto/team-league-season.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
 import { PitchingRoleType, Position } from "baseball-sim-engine";
 import { LineupService } from "../lineup-service.js";
@@ -18,12 +13,10 @@ import { TeamService } from "./team-service.js";
 import { OffchainEventService } from "./offchain-event-service.js";
 import { SeasonService } from "./season-service.js";
 import { TeamQueueService } from "./team-queue-service.js";
-import { User } from "../../dto/user.js";
 import { PlayerService } from "./player-service.js";
 import { v4 as uuidv4 } from 'uuid';
 import { StatService } from "../stat-service.js";
 import { FinanceService } from "../finance-service.js";
-import { League } from "../../dto/league.js";
 import dayjs from "dayjs";
 import { PitchingRole } from "baseball-sim-engine";
 import { UserService } from "./user-service.js";
@@ -36,8 +29,8 @@ import { NotificationRepository } from "../../repository/notification-repository
 @injectable()
 class TeamTransactionService {
 
-    @inject("sequelize")
-    private sequelize:Function
+    @inject(SchemaService)
+    private schemaService:SchemaService
 
     @inject("NotificationRepository")
     private notificationRepository: NotificationRepository
@@ -60,19 +53,19 @@ class TeamTransactionService {
         
     ) {}
 
-    async get(_id:string, options?:any) : Promise<TeamMarketOffer> {
-        return this.teamMarketOfferService.get(_id, options)
+    get(_id:string) : TeamMarketOffer | undefined {
+        return this.teamMarketOfferService.get(_id)
     }
 
-    async put(tmo:TeamMarketOffer, options?:any) : Promise<TeamMarketOffer> {
-        return this.teamMarketOfferService.put(tmo, options)
+    put(tmo:TeamMarketOffer) : TeamMarketOffer {
+        return this.teamMarketOfferService.put(tmo)
     }
 
-    async signFreeAgent(user: User, player: Player, team: Team, date: Date, offChainEventTransactionId: string, options?: any) {
+    signFreeAgent(user: User, player: Player, team: Team, date: Date, offChainEventTransactionId: string) {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
+        let season: Season = this.seasonService.getMostRecent()
 
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (pls.userId) {
             throw new Error("Player is not a free agent.")
@@ -82,13 +75,13 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let userRosterSize = await this.playerLeagueSeasonService.getMostRecentCountByUserSeason(user._id, season, options)
+        let userRosterSize = this.playerLeagueSeasonService.getMostRecentCountByUserSeason(user._id, season)
 
         if (userRosterSize >= DEFAULT_ROSTER_CONSTRAINTS.maxTotalRosterSize) {
             throw new Error("User roster is full.")
         }
 
-        let diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id, options)
+        let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
 
         let askingPrice = this.playerService.getAskingPrice(pls)
 
@@ -96,22 +89,22 @@ class TeamTransactionService {
             throw new Error(`Team does not have enough diamonds to sign this player.`)
         }
 
-        let signedPLS: PlayerLeagueSeason = await this.movePlayerToUser(player, pls, user, season, date, options)
+        let signedPLS: PlayerLeagueSeason = this.movePlayerToUser(player, pls, user, season, date)
 
-        await this.teamQueueService.dequeueTeam(team, options)
+        this.teamQueueService.dequeueTeam(team)
 
-        let currentPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+        let currentPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
 
         if (currentPLSS.length < DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) {
 
-            let tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
+            let tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, season)
 
-            await this.assignPlayerToTeamByPLS(player, signedPLS, team, tls, season, date, options)
+            this.assignPlayerToTeamByPLS(player, signedPLS, team, tls, season, date)
 
-            let currentTeamPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+            let currentTeamPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
 
             try {
-                this.teamService.setLineupValidityAllowTiredStarters(team, tls, currentTeamPLSS.map(pls => pls.get({ plain: true })))
+                this.teamService.setLineupValidityAllowTiredStarters(team, tls, currentTeamPLSS)
             } catch (e) {
                 tls.hasValidLineup = false
 
@@ -120,26 +113,24 @@ class TeamTransactionService {
                 }
             }
 
-            tls.changed("lineups", true)
-            tls.changed("hasValidLineup", true)
 
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamLeagueSeasonService.put(tls)
 
         }
 
-        await this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId, options)
+        this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId)
 
-        await this.offchainEventService.createTeamBurnEvent(team._id, askingPrice, offChainEventTransactionId, options)
+        this.offchainEventService.createTeamBurnEvent(team._id, askingPrice, offChainEventTransactionId)
 
-        await this.cancelPendingPlayerBuyOffersIfUserRosterFull(user, season, options)
+        this.cancelPendingPlayerBuyOffersIfUserRosterFull(user, season)
 
     }
 
-    async dropPlayer(user: User, player: Player, date: Date, options?: any) {
+    dropPlayer(user: User, player: Player, date: Date) {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
+        let season: Season = this.seasonService.getMostRecent()
 
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls.userId) {
             throw new Error("Player is not owned.")
@@ -149,7 +140,7 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let teams: Team[] = await this.teamService.getByUser(user, options)
+        let teams: Team[] = this.teamService.getByUser(user)
         let paymentTeam: Team = teams[0]
 
         if (!paymentTeam) {
@@ -160,35 +151,35 @@ class TeamTransactionService {
         let tls: TeamLeagueSeason | undefined = undefined
 
         if (pls.teamId) {
-            rosterTeam = await this.teamService.get(pls.teamId, options)
+            rosterTeam = this.teamService.get(pls.teamId)
 
             if (user._id != rosterTeam.userId) {
                 throw new Error("Not authorized.")
             }
 
-            await this.teamQueueService.dequeueTeam(rosterTeam, options)
+            this.teamQueueService.dequeueTeam(rosterTeam)
         }
 
-        let diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, paymentTeam._id, options)
+        let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, paymentTeam._id)
 
         if (BigInt(diamondBalance) < BigInt(DEFAULT_DROP_PLAYER_DIAMONDS)) {
             throw new Error(`Team does not have enough diamonds to drop this player.`)
         }
 
-        let privateBuyOffers: TeamMarketOffer[] = await this.teamMarketOfferService.listPendingByPlayerId(player._id, options)
+        let privateBuyOffers: TeamMarketOffer[] = this.teamMarketOfferService.listPendingByPlayerId(player._id)
 
         for (let privateBuyOffer of privateBuyOffers) {
-            await this.cancelTeamMarketOffer(privateBuyOffer, options)
+            this.cancelTeamMarketOffer(privateBuyOffer)
         }
 
-        let saleListing: TeamMarketOffer | undefined = await this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id, options)
+        let saleListing: TeamMarketOffer | undefined = this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id)
 
         if (saleListing && saleListing.sellerUserId == user._id) {
-            await this.cancelTeamMarketOffer(saleListing, options)
+            this.cancelTeamMarketOffer(saleListing)
         }
 
         if (rosterTeam) {
-            tls = await this.teamLeagueSeasonService.getByTeamSeason(rosterTeam, season, options)
+            tls = this.teamLeagueSeasonService.getByTeamSeason(rosterTeam, season)
 
             this.lineupService.lineupRemove(tls.lineups[0], player._id)
             this.lineupService.rotationRemove(tls.lineups[0], player._id)
@@ -204,40 +195,38 @@ class TeamTransactionService {
             tls.lineups[0].valid = false
             tls.hasValidLineup = false
 
-            tls.changed("lineups", true)
-            tls.changed("hasValidLineup", true)
         }
 
-        await this.movePlayerToFreeAgency(player, pls, season, date, options)
+        this.movePlayerToFreeAgency(player, pls, season, date)
 
         let offChainEventTransactionId = uuidv4()
 
-        await this.offchainEventService.createPlayerDropTransferEvent(paymentTeam._id, player._id, offChainEventTransactionId, options)
-        await this.offchainEventService.createTeamBurnEvent(paymentTeam._id, DEFAULT_DROP_PLAYER_DIAMONDS, offChainEventTransactionId, options)
+        this.offchainEventService.createPlayerDropTransferEvent(paymentTeam._id, player._id, offChainEventTransactionId)
+        this.offchainEventService.createTeamBurnEvent(paymentTeam._id, DEFAULT_DROP_PLAYER_DIAMONDS, offChainEventTransactionId)
 
         if (rosterTeam) {
-            await this.teamService.put(rosterTeam, options)
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamService.put(rosterTeam)
+            this.teamLeagueSeasonService.put(tls)
         }
 
     }
 
-    async activatePlayer(user: User, team: Team, player: Player, date: Date, options?: any): Promise<TeamLeagueSeason> {
-        return await this.updateTeamRosterAssignment(user, team, date, player._id, undefined, options)
+    activatePlayer(user: User, team: Team, player: Player, date: Date): TeamLeagueSeason {
+        return this.updateTeamRosterAssignment(user, team, date, player._id, undefined)
     }
 
-    async deactivatePlayer(user: User, team: Team, player: Player, date: Date, options?: any): Promise<TeamLeagueSeason> {
-        return await this.updateTeamRosterAssignment(user, team, date, undefined, player._id, options)
+    deactivatePlayer(user: User, team: Team, player: Player, date: Date): TeamLeagueSeason {
+        return this.updateTeamRosterAssignment(user, team, date, undefined, player._id)
     }
 
-    async createPlayerSaleListing(user: User, player: Player, listPrice: string, options?: any): Promise<TeamMarketOffer> {
+    createPlayerSaleListing(user: User, player: Player, listPrice: string): TeamMarketOffer {
 
         if (BigInt(listPrice) <= BigInt(0)) {
             throw new Error("Diamond amount must be greater than zero.")
         }
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls.userId) {
             throw new Error("Player is not owned.")
@@ -247,36 +236,38 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let existingListing: TeamMarketOffer | undefined = await this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id, options)
+        let existingListing: TeamMarketOffer | undefined = this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id)
 
         if (existingListing) {
             throw new Error("Player already has an active sale listing.")
         }
 
-        let teams: Team[] = await this.teamService.getByUser(user, options)
+        let teams: Team[] = this.teamService.getByUser(user)
         let sellerPaymentTeam: Team = teams[0]
 
         if (!sellerPaymentTeam) {
             throw new Error("User does not have a team.")
         }
 
-        let tmo: TeamMarketOffer = await this.createTeamMarketOffer(undefined, sellerPaymentTeam, player, listPrice, options)
+        let tmo: TeamMarketOffer = this.createTeamMarketOffer(undefined, sellerPaymentTeam, player, listPrice)
 
-        let notification = Object.assign(new Notification(), {
+        this.notificationRepository.create({
             entityType: NotificationEntityType.TEAM_MARKET_OFFER,
             entityId: tmo._id,
             eventType: NotificationEventType.TEAM_MARKET_OFFER_LISTED,
             channel: NotificationChannel.DISCORD,
-            status: NotificationStatus.PENDING
+            status: NotificationStatus.PENDING,
+            attempts: 0,
+            lastError: null,
+            processedAt: null,
+            lastAttemptedAt: null
         })
-
-        await this.notificationRepository.put(notification, options)
 
         return tmo
 
     }
 
-    async buyPlayerSaleListing(user: User, tmo: TeamMarketOffer, options?: any): Promise<TeamMarketOffer> {
+    buyPlayerSaleListing(user: User, tmo: TeamMarketOffer): TeamMarketOffer {
 
         if (tmo.status != TeamMarketOfferStatus.PENDING) {
             throw new Error("Team market offer is not pending.")
@@ -290,7 +281,7 @@ class TeamTransactionService {
             throw new Error("Seller cannot buy their own listing.")
         }
 
-        let buyerTeams: Team[] = await this.teamService.getByUser(user, options)
+        let buyerTeams: Team[] = this.teamService.getByUser(user)
         let buyerPaymentTeam: Team = buyerTeams[0]
 
         if (!buyerPaymentTeam) {
@@ -301,10 +292,10 @@ class TeamTransactionService {
 
     }
 
-    async createPlayerBuyOffer(user: User, player: Player, diamondAmount: string, options?: any): Promise<TeamMarketOffer> {
+    createPlayerBuyOffer(user: User, player: Player, diamondAmount: string): TeamMarketOffer {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls?.userId) {
             throw new Error("Player is not owned.")
@@ -314,40 +305,42 @@ class TeamTransactionService {
             throw new Error("Cannot create a buy offer for your own player.")
         }
 
-        let buyerTeams: Team[] = await this.teamService.getByUser(user, options)
+        let buyerTeams: Team[] = this.teamService.getByUser(user)
         let buyerPaymentTeam: Team = buyerTeams[0]
 
         if (!buyerPaymentTeam) {
             throw new Error("User does not have a team.")
         }
 
-        let sellerUser: User = await this.userService.get(pls.userId, options)
-        let sellerTeams: Team[] = await this.teamService.getByUser(sellerUser, options)
+        let sellerUser: User = this.userService.get(pls.userId)
+        let sellerTeams: Team[] = this.teamService.getByUser(sellerUser)
         let sellerPaymentTeam: Team = sellerTeams[0]
 
         if (!sellerPaymentTeam) {
             throw new Error("Seller does not have a team.")
         }
 
-        let tmo = await this.createPrivatePlayerBuyOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount, options)
+        let tmo = this.createPrivatePlayerBuyOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount)
 
-        let notification = Object.assign(new Notification(), {
+        this.notificationRepository.create({
             entityType: NotificationEntityType.TEAM_MARKET_OFFER,
             entityId: tmo._id,
             eventType: NotificationEventType.TEAM_MARKET_OFFER_CREATED,
             channel: NotificationChannel.DISCORD,
-            status: NotificationStatus.PENDING
+            status: NotificationStatus.PENDING,
+            attempts: 0,
+            lastError: null,
+            processedAt: null,
+            lastAttemptedAt: null
         })
-
-        await this.notificationRepository.put(notification, options)
 
         return tmo
 
     }
 
-    async cancelPlayerBuyOffer(user: User, tmo: TeamMarketOffer, options?: any): Promise<TeamMarketOffer> {
+    cancelPlayerBuyOffer(user: User, tmo: TeamMarketOffer): TeamMarketOffer {
 
-        let currentOffer: TeamMarketOffer = await this.teamMarketOfferService.get(tmo._id, options)
+        let currentOffer: TeamMarketOffer = this.teamMarketOfferService.get(tmo._id)
 
         if (!currentOffer) {
             throw new Error("Team market offer not found.")
@@ -365,32 +358,34 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let cancelledOffer = await this.cancelTeamMarketOffer(currentOffer, options)
+        let cancelledOffer = this.cancelTeamMarketOffer(currentOffer)
 
-        let notification = Object.assign(new Notification(), {
+        this.notificationRepository.create({
             entityType: NotificationEntityType.TEAM_MARKET_OFFER,
             entityId: cancelledOffer._id,
             eventType: NotificationEventType.TEAM_MARKET_OFFER_CANCELLED,
             channel: NotificationChannel.DISCORD,
-            status: NotificationStatus.PENDING
+            status: NotificationStatus.PENDING,
+            attempts: 0,
+            lastError: null,
+            processedAt: null,
+            lastAttemptedAt: null
         })
-
-        await this.notificationRepository.put(notification, options)
 
         return cancelledOffer
 
     }
 
-    async createPrivatePlayerBuyOffer(buyerPaymentTeam: Team, sellerPaymentTeam: Team, player: Player, diamondAmount: string, options?: any): Promise<TeamMarketOffer> {
+    createPrivatePlayerBuyOffer(buyerPaymentTeam: Team, sellerPaymentTeam: Team, player: Player, diamondAmount: string): TeamMarketOffer {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls.userId || pls.userId != sellerPaymentTeam.userId) {
             throw new Error("Player is not owned by the seller.")
         }
 
-        let existingOffers: TeamMarketOffer[] = await this.teamMarketOfferService.listPendingByBuyerUserIdAndPlayerId(buyerPaymentTeam.userId, player._id, options)
+        let existingOffers: TeamMarketOffer[] = this.teamMarketOfferService.listPendingByBuyerUserIdAndPlayerId(buyerPaymentTeam.userId, player._id)
 
         let existingPendingOffer: TeamMarketOffer | undefined = existingOffers.length > 0 ? existingOffers[0] : undefined
 
@@ -398,14 +393,14 @@ class TeamTransactionService {
             throw new Error("Buyer already has a pending offer for this player.")
         }
 
-        return this.createTeamMarketOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount, options)
+        return this.createTeamMarketOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount)
 
     }
 
-    async cancelPlayerSaleListings(user: User, player: Player, options?: any): Promise<TeamMarketOffer[]> {
+    cancelPlayerSaleListings(user: User, player: Player): TeamMarketOffer[] {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls.userId) {
             throw new Error("Player is not owned.")
@@ -415,7 +410,7 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let saleListing: TeamMarketOffer | undefined = await this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id, options)
+        let saleListing: TeamMarketOffer | undefined = this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id)
 
         if (!saleListing) {
             return []
@@ -425,16 +420,16 @@ class TeamTransactionService {
             return []
         }
 
-        await this.cancelTeamMarketOffer(saleListing, options)
+        this.cancelTeamMarketOffer(saleListing)
 
         return [saleListing]
 
     }
 
-    async acceptHighestPlayerBuyOffer(user: User, player: Player, tmo: TeamMarketOffer, date: Date, options?: any): Promise<TeamMarketOffer> {
+    acceptHighestPlayerBuyOffer(user: User, player: Player, tmo: TeamMarketOffer, date: Date): TeamMarketOffer {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (!pls?.userId) {
             throw new Error("Player is not owned.")
@@ -460,7 +455,7 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let pendingOffers: TeamMarketOffer[] = await this.teamMarketOfferService.listPendingByPlayerId(player._id, options)
+        let pendingOffers: TeamMarketOffer[] = this.teamMarketOfferService.listPendingByPlayerId(player._id)
 
         let highestOffer: TeamMarketOffer = tmo
 
@@ -478,26 +473,28 @@ class TeamTransactionService {
 
         }
 
-        let acceptedOffer = await this.acceptAndProcessTeamMarketOffer(user, highestOffer, date, options)
+        let acceptedOffer = this.acceptAndProcessTeamMarketOffer(user, highestOffer, date)
 
-        let notification = Object.assign(new Notification(), {
+        this.notificationRepository.create({
             entityType: NotificationEntityType.TEAM_MARKET_OFFER,
             entityId: acceptedOffer._id,
             eventType: NotificationEventType.TEAM_MARKET_OFFER_ACCEPTED,
             channel: NotificationChannel.DISCORD,
-            status: NotificationStatus.PENDING
+            status: NotificationStatus.PENDING,
+            attempts: 0,
+            lastError: null,
+            processedAt: null,
+            lastAttemptedAt: null
         })
-
-        await this.notificationRepository.put(notification, options)
 
         return acceptedOffer
 
     }
 
-    async updateTeamRosterAssignment(user: User, team: Team, date: Date, addPlayerId?: string, removePlayerId?: string, options?: any): Promise<TeamLeagueSeason> {
+    updateTeamRosterAssignment(user: User, team: Team, date: Date, addPlayerId?: string, removePlayerId?: string): TeamLeagueSeason {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, season)
 
         if (user._id != team.userId) {
             throw new Error("Not authorized.")
@@ -511,12 +508,12 @@ class TeamTransactionService {
             throw new Error("Activate and deactivate players separately.")
         }
 
-        await this.teamQueueService.dequeueTeam(team, options)
+        this.teamQueueService.dequeueTeam(team)
 
         if (removePlayerId) {
 
-            let removePlayer: Player = await this.playerService.get(removePlayerId, options)
-            let removePLS: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(removePlayer, season, options)
+            let removePlayer: Player = this.playerService.get(removePlayerId)
+            let removePLS: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(removePlayer, season)
 
             if (removePLS.userId != user._id) {
                 throw new Error("Player is not owned by this user.")
@@ -528,24 +525,24 @@ class TeamTransactionService {
 
             this.removePlayerFromLineups(tls.lineups, removePlayer._id)
 
-            await this.movePlayerToUser(removePlayer, removePLS, user, season, date, options)
+            this.movePlayerToUser(removePlayer, removePLS, user, season, date)
 
-            await this.updateRoster(tls.lineups, team, options)
+            this.updateRoster(tls.lineups, team)
 
-            return await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
+            return this.teamLeagueSeasonService.getByTeamSeason(team, season)
 
         }
 
         if (addPlayerId) {
 
-            let currentTeamPLS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+            let currentTeamPLS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
 
             if (currentTeamPLS.length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) {
                 throw new Error("Team roster is full.")
             }
 
-            let addPlayer: Player = await this.playerService.get(addPlayerId, options)
-            let addPLS: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(addPlayer, season, options)
+            let addPlayer: Player = this.playerService.get(addPlayerId)
+            let addPLS: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(addPlayer, season)
 
             if (addPLS.userId != user._id) {
                 throw new Error("Player is not owned by this user.")
@@ -578,19 +575,19 @@ class TeamTransactionService {
 
             }
 
-            await this.assignPlayerToTeamByPLS(addPlayer, addPLS, team, tls, season, date, options)
+            this.assignPlayerToTeamByPLS(addPlayer, addPLS, team, tls, season, date)
 
             this.assertPlayerExistsInLineups(tls.lineups, addPlayer._id)
 
-            await this.updateRoster(tls.lineups, team, options)
+            this.updateRoster(tls.lineups, team)
 
-            return await this.teamLeagueSeasonService.getByTeamSeason(team, season, options)
+            return this.teamLeagueSeasonService.getByTeamSeason(team, season)
 
         }
 
     }
 
-    async createTeamMarketOffer(buyerPaymentTeam: Team | undefined, sellerPaymentTeam: Team, salePlayer: Player, diamondAmount: string, options?: any): Promise<TeamMarketOffer> {
+    createTeamMarketOffer(buyerPaymentTeam: Team | undefined, sellerPaymentTeam: Team, salePlayer: Player, diamondAmount: string): TeamMarketOffer {
 
         if (BigInt(diamondAmount) <= BigInt(0)) {
             throw new Error("Diamond amount must be greater than zero.")
@@ -600,22 +597,25 @@ class TeamTransactionService {
             throw new Error("Buyer and seller payment teams cannot be the same.")
         }
 
-        let tmo: TeamMarketOffer = TeamMarketOffer.build({
+        let tmo: TeamMarketOffer = {
             _id: uuidv4(),
-            buyerUserId: buyerPaymentTeam?.userId,
-            sellerUserId: sellerPaymentTeam.userId,
-            buyerPaymentTeamId: buyerPaymentTeam?._id,
+            buyerUserId: buyerPaymentTeam?.userId ?? null,
+            sellerUserId: sellerPaymentTeam.userId!,
+            buyerPaymentTeamId: buyerPaymentTeam?._id ?? null,
             sellerPaymentTeamId: sellerPaymentTeam._id,
             salePlayerId: salePlayer._id,
             diamondAmount: diamondAmount,
             status: TeamMarketOfferStatus.PENDING,
-            escrowTransactionId: undefined,
-            settlementTransactionId: undefined
-        })
+            escrowTransactionId: null,
+            settlementTransactionId: null,
+            expires: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
         if (buyerPaymentTeam) {
 
-            let diamondBalance = await this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerPaymentTeam._id, options)
+            let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerPaymentTeam._id)
 
             if (BigInt(diamondBalance) < BigInt(diamondAmount)) {
                 throw new Error("Buyer does not have enough diamonds.")
@@ -623,19 +623,17 @@ class TeamTransactionService {
 
             let escrowTransactionId = uuidv4()
 
-            await this.offchainEventService.createTeamBurnEvent(buyerPaymentTeam._id, diamondAmount, escrowTransactionId, options)
+            this.offchainEventService.createTeamBurnEvent(buyerPaymentTeam._id, diamondAmount, escrowTransactionId)
 
             tmo.escrowTransactionId = escrowTransactionId
 
         }
 
-        await this.put(tmo, options)
-
-        return tmo
+        return this.put(tmo)
 
     }
 
-    async cancelTeamMarketOffer(tmo: TeamMarketOffer, options?: any): Promise<TeamMarketOffer> {
+    cancelTeamMarketOffer(tmo: TeamMarketOffer): TeamMarketOffer {
 
         if (tmo.status != TeamMarketOfferStatus.PENDING) {
             throw new Error("Team market offer is not pending.")
@@ -645,7 +643,7 @@ class TeamTransactionService {
 
         if (tmo.buyerPaymentTeamId && tmo.escrowTransactionId && BigInt(tmo.diamondAmount) > BigInt(0)) {
 
-            await this.offchainEventService.createTeamMintEvent(
+            this.offchainEventService.createTeamMintEvent(
                 tmo.buyerPaymentTeamId,
                 tmo.diamondAmount,
                 {
@@ -653,8 +651,7 @@ class TeamTransactionService {
                     teamMarketOfferId: tmo._id,
                     escrowTransactionId: tmo.escrowTransactionId
                 },
-                settlementTransactionId,
-                options
+                settlementTransactionId
             )
 
         }
@@ -662,13 +659,11 @@ class TeamTransactionService {
         tmo.status = TeamMarketOfferStatus.CANCELLED
         tmo.settlementTransactionId = settlementTransactionId
 
-        await this.put(tmo, options)
-
-        return tmo
+        return this.put(tmo)
 
     }
 
-    async acceptAndProcessTeamMarketOffer(user: User, tmo: TeamMarketOffer, date: Date, options?: any): Promise<TeamMarketOffer> {
+    acceptAndProcessTeamMarketOffer(user: User, tmo: TeamMarketOffer, date: Date): TeamMarketOffer {
 
         if (tmo.status != TeamMarketOfferStatus.PENDING) {
             throw new Error("Team market offer is not pending.")
@@ -682,10 +677,10 @@ class TeamTransactionService {
             throw new Error("Not authorized.")
         }
 
-        let season: Season = await this.seasonService.getMostRecent(options)
+        let season: Season = this.seasonService.getMostRecent()
 
-        let buyerPaymentTeam: Team = await this.teamService.get(tmo.buyerPaymentTeamId, options)
-        let sellerPaymentTeam: Team = await this.teamService.get(tmo.sellerPaymentTeamId, options)
+        let buyerPaymentTeam: Team = this.teamService.get(tmo.buyerPaymentTeamId)
+        let sellerPaymentTeam: Team = this.teamService.get(tmo.sellerPaymentTeamId)
 
         if (buyerPaymentTeam.userId != tmo.buyerUserId) {
             throw new Error("Buyer payment team is not owned by the buyer.")
@@ -695,7 +690,7 @@ class TeamTransactionService {
             throw new Error("Seller payment team is not owned by the seller.")
         }
 
-        let buyerRosterSize = await this.playerLeagueSeasonService.getMostRecentCountByUserSeason(tmo.buyerUserId, season, options)
+        let buyerRosterSize = this.playerLeagueSeasonService.getMostRecentCountByUserSeason(tmo.buyerUserId, season)
 
         if (buyerRosterSize + 1 > DEFAULT_ROSTER_CONSTRAINTS.maxTotalRosterSize) {
             throw new Error("Buyer roster is full.")
@@ -704,8 +699,8 @@ class TeamTransactionService {
         let settlementTransactionId = uuidv4()
         let changedTlsByTeamId: Map<string, TeamLeagueSeason> = new Map()
 
-        let player: Player = await this.playerService.get(tmo.salePlayerId, options)
-        let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let player: Player = this.playerService.get(tmo.salePlayerId)
+        let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (pls.userId != tmo.sellerUserId) {
             throw new Error("Player is not owned by the seller.")
@@ -713,18 +708,18 @@ class TeamTransactionService {
 
         if (pls.teamId) {
 
-            let activeTeam: Team = await this.teamService.get(pls.teamId, options)
+            let activeTeam: Team = this.teamService.get(pls.teamId)
 
             if (activeTeam.userId != tmo.sellerUserId) {
                 throw new Error("Player is assigned to a team not owned by the seller.")
             }
 
-            await this.teamQueueService.dequeueTeam(activeTeam, options)
+            this.teamQueueService.dequeueTeam(activeTeam)
 
             let tls: TeamLeagueSeason = changedTlsByTeamId.get(activeTeam._id)
 
             if (!tls) {
-                tls = await this.teamLeagueSeasonService.getByTeamSeason(activeTeam, season, options)
+                tls = this.teamLeagueSeasonService.getByTeamSeason(activeTeam, season)
                 changedTlsByTeamId.set(activeTeam._id, tls)
             }
 
@@ -742,46 +737,52 @@ class TeamTransactionService {
             tls.lineups[0].valid = false
             tls.hasValidLineup = false
 
-            tls.changed("lineups", true)
-            tls.changed("hasValidLineup", true)
 
         }
 
-        pls.endDate = date
+        pls.endDate = date.toISOString()
 
-        await this.playerLeagueSeasonService.put(pls, options)
+        this.playerLeagueSeasonService.put(pls)
 
-        let nextPLS = new PlayerLeagueSeason()
+        let nextPLS: PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: season._id,
+            seasonIndex: pls.seasonIndex + 1,
+            primaryPosition: pls.primaryPosition,
+            age: player.age,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            startDate: date.toISOString(),
+            endDate: season.endDate,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            },
+            leagueId: null,
+            teamId: null,
+            userId: null,
+            percentileRatings: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
-        nextPLS.playerId = pls.playerId
-        nextPLS.seasonId = season._id
         nextPLS.leagueId = pls.leagueId
         nextPLS.userId = tmo.buyerUserId
-        nextPLS.teamId = undefined
-        nextPLS.seasonIndex = pls.seasonIndex + 1
-        nextPLS.primaryPosition = pls.primaryPosition
-        nextPLS.overallRating = pls.overallRating
-        nextPLS.hittingRatings = pls.hittingRatings
-        nextPLS.pitchRatings = pls.pitchRatings
-        nextPLS.potentialOverallRating = pls.potentialOverallRating
-        nextPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextPLS.startDate = date
-        nextPLS.endDate = season.endDate
-        nextPLS.age = player.age
+        nextPLS.teamId = null
 
-        nextPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
-        }
 
-        await this.playerLeagueSeasonService.put(nextPLS, options)
+        nextPLS = this.playerLeagueSeasonService.put(nextPLS)
 
-        await this.offchainEventService.createPlayerTransferEvent(sellerPaymentTeam._id, buyerPaymentTeam._id, player._id, settlementTransactionId, options)
+        this.offchainEventService.createPlayerTransferEvent(sellerPaymentTeam._id, buyerPaymentTeam._id, player._id, settlementTransactionId)
 
-        let privateBuyOffers: TeamMarketOffer[] = await this.teamMarketOfferService.listPendingByPlayerId(player._id, options)
+        let privateBuyOffers: TeamMarketOffer[] = this.teamMarketOfferService.listPendingByPlayerId(player._id)
 
         for (let privateBuyOffer of privateBuyOffers) {
 
@@ -789,17 +790,17 @@ class TeamTransactionService {
                 continue
             }
 
-            await this.cancelTeamMarketOffer(privateBuyOffer, options)
+            this.cancelTeamMarketOffer(privateBuyOffer)
 
         }
 
-        let saleListing: TeamMarketOffer | undefined = await this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id, options)
+        let saleListing: TeamMarketOffer | undefined = this.teamMarketOfferService.getPendingSaleListingByPlayerId(player._id)
 
         if (saleListing && saleListing._id != tmo._id && saleListing.sellerUserId == user._id) {
-            await this.cancelTeamMarketOffer(saleListing, options)
+            this.cancelTeamMarketOffer(saleListing)
         }
 
-        await this.offchainEventService.createTeamMintEvent(
+        this.offchainEventService.createTeamMintEvent(
             sellerPaymentTeam._id,
             tmo.diamondAmount,
             {
@@ -807,42 +808,41 @@ class TeamTransactionService {
                 teamMarketOfferId: tmo._id,
                 escrowTransactionId: tmo.escrowTransactionId
             },
-            settlementTransactionId,
-            options
+            settlementTransactionId
         )
 
         for (let tls of changedTlsByTeamId.values()) {
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamLeagueSeasonService.put(tls)
         }
 
         tmo.status = TeamMarketOfferStatus.PROCESSED
         tmo.settlementTransactionId = settlementTransactionId
 
-        await this.put(tmo, options)
+        tmo = this.put(tmo)
 
-        let buyerUser: User = await this.userService.get(tmo.buyerUserId, options)
+        let buyerUser: User = this.userService.get(tmo.buyerUserId)
 
-        await this.cancelPendingPlayerBuyOffersIfUserRosterFull(buyerUser, season, options)
+        this.cancelPendingPlayerBuyOffersIfUserRosterFull(buyerUser, season)
 
         return tmo
 
     }
 
-    async createForUser(user: User, league: League, season: Season, options?: any): Promise<{team: Team, tls: TeamLeagueSeason}> {
+    createForUser(user: User, league: League, season: Season): {team: Team, tls: TeamLeagueSeason} {
 
-        let createdTeam = await this.teamService.createForUser(user, league, season, options)
+        let createdTeam = this.teamService.createForUser(user, league, season)
 
-        await this.fillAndValidateRoster(user, createdTeam.team, createdTeam.tls, [], season, season.startDate, true, options)
+        this.fillAndValidateRoster(user, createdTeam.team, createdTeam.tls, [], season, new Date(season.startDate), true)
 
-        return createdTeam
+        return { team: createdTeam.team, tls: this.teamLeagueSeasonService.getByTeamSeason(createdTeam.team, season)! }
 
     }
 
-    async fillAndValidateRoster(user: User, team: Team, tls: TeamLeagueSeason, roster: PlayerLeagueSeason[], season: Season, date: Date, minimumOnly: boolean, options?: any) {
+    fillAndValidateRoster(user: User, team: Team, tls: TeamLeagueSeason, roster: PlayerLeagueSeason[], season: Season, date: Date, minimumOnly: boolean) {
 
         let added = {
-            players: [],
-            plss: []
+            players: [] as Player[],
+            plss: [] as PlayerLeagueSeason[]
         }
 
         let required: Position[] = this.listRequiredRosterSpots(roster)
@@ -858,50 +858,53 @@ class TeamTransactionService {
 
             let assignedPLS: PlayerLeagueSeason
 
-            let inactivePlss = await this.playerLeagueSeasonService.getMostRecentInactiveByUserSeason(user, season, options)
+            let inactivePlss = this.playerLeagueSeasonService.getMostRecentInactiveByUserSeason(user, season)
 
             let inactivePls = inactivePlss.find(pls => pls.primaryPosition == position)
 
             if (inactivePls) {
 
-                let inactivePlayer = await this.playerService.get(inactivePls.playerId, options)
+                let inactivePlayer = this.playerService.get(inactivePls.playerId)
 
-                await this.activatePlayer(user, team, inactivePlayer, date, options)
+                this.teamLeagueSeasonService.put(tls)
+                let updatedTLS = this.activatePlayer(user, team, inactivePlayer, date)
+                tls.lineups = updatedTLS.lineups
+                tls.hasValidLineup = updatedTLS.hasValidLineup
 
-                assignedPLS = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(inactivePlayer, season, options)
+                assignedPLS = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(inactivePlayer, season)
 
             } else {
 
-                let freeAgentPlss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getFreeAgentsByPosition(position, season, 1, 0, options)
+                let freeAgentPlss: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getFreeAgentsByPosition(position, season, 1, 0)
 
                 let pls: PlayerLeagueSeason
                 let player: Player
 
                 if (minimumOnly || freeAgentPlss?.length < 1) {
 
-                    player = await this.playerService.scoutPlayer({
+                    player = this.playerService.scoutPlayer({
                         onDate: dayjs(date).format("YYYY-MM-DD"),
                         type: position
                     })
 
-                    await this.playerService.put(player, options)
+                    this.playerService.put(player)
 
-                    pls = await this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1, options)
+                    pls = this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1)
 
                 } else {
 
-                    pls = await this.playerLeagueSeasonService.getById(freeAgentPlss[0]._id, options)
-                    player = await this.playerService.get(freeAgentPlss[0].playerId, options)
+                    pls = this.playerLeagueSeasonService.getById(freeAgentPlss[0]._id)
+                    player = this.playerService.get(freeAgentPlss[0].playerId)
 
                 }
 
-                assignedPLS = await this.signAvailablePlayer(user, player, pls, team, tls, season, date, offChainEventTransactionId, options)
+                assignedPLS = this.signAvailablePlayer(user, player, pls, team, tls, season, date, offChainEventTransactionId)
 
             }
 
             roster.push(assignedPLS)
 
-            let addedPlayer = await this.playerService.get(assignedPLS.playerId, options)
+            let addedPlayer = this.playerService.get(assignedPLS.playerId)
 
             added.players.push(addedPlayer)
             added.plss.push(assignedPLS)
@@ -910,18 +913,16 @@ class TeamTransactionService {
 
         if (shuffled?.length > 0) {
 
-            let currentTeamPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+            let currentTeamPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
 
             this.teamService.setLineupValidityAllowTiredStarters(
                 team,
                 tls,
-                currentTeamPLSS.map(pls => pls.get({ plain: true }))
+                currentTeamPLSS
             )
 
-            tls.changed("lineups", true)
-            tls.changed("hasValidLineup", true)
 
-            await this.teamLeagueSeasonService.put(tls, options)
+            this.teamLeagueSeasonService.put(tls)
 
         }
 
@@ -929,14 +930,14 @@ class TeamTransactionService {
 
     }
 
-    async updateRoster(lineups: Lineup[], team: Team, options?: any) {
+    updateRoster(lineups: Lineup[], team: Team) {
 
-        let season: Season = await this.seasonService.getMostRecent(options)
-        let currentTLS: TeamLeagueSeason = await this.teamLeagueSeasonService.getMostRecent(team, options)
+        let season: Season = this.seasonService.getMostRecent()
+        let currentTLS: TeamLeagueSeason = this.teamLeagueSeasonService.getMostRecent(team)
 
         let playerIds = this.getPlayerIdsFromLineups(lineups)
 
-        let currentTeamPLS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season, options)
+        let currentTeamPLS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
         let currentTeamPlayerIds = new Set(currentTeamPLS.map(pls => pls.playerId))
         let submittedPlayerIds = new Set(playerIds)
 
@@ -946,8 +947,8 @@ class TeamTransactionService {
 
         for (let playerId of playerIds) {
 
-            let player: Player = await this.playerService.get(playerId, options)
-            let pls: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+            let player: Player = this.playerService.get(playerId)
+            let pls: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
             if (pls.userId != team.userId) {
                 throw new Error("Invalid player in roster.")
@@ -969,12 +970,11 @@ class TeamTransactionService {
             }
         }
 
-        await this.updatePitcherMaxPitchCountsForLineups(lineups, options)
+        this.updatePitcherMaxPitchCountsForLineups(lineups)
 
         currentTLS.lineups = lineups
-        currentTLS.changed("lineups", true)
 
-        let updatedTeamPLSPlain = currentTeamPLS.map(pls => pls.get({ plain: true }))
+        let updatedTeamPLSPlain = currentTeamPLS
 
         try {
 
@@ -1006,26 +1006,25 @@ class TeamTransactionService {
 
         }
 
-        currentTLS.changed("hasValidLineup", true)
 
-        await this.teamLeagueSeasonService.put(currentTLS, options)
+        this.teamLeagueSeasonService.put(currentTLS)
 
     }
 
-    async cancelPendingPlayerBuyOffersIfUserRosterFull(user: User, season: Season, options?: any): Promise<TeamMarketOffer[]> {
+    cancelPendingPlayerBuyOffersIfUserRosterFull(user: User, season: Season): TeamMarketOffer[] {
 
-        let rosterSize = await this.playerLeagueSeasonService.getMostRecentCountByUserSeason( user._id, season, options )
+        let rosterSize = this.playerLeagueSeasonService.getMostRecentCountByUserSeason( user._id, season )
 
         if (rosterSize < DEFAULT_ROSTER_CONSTRAINTS.maxTotalRosterSize) {
             return []
         }
 
-        let offers: TeamMarketOffer[] = await this.teamMarketOfferService.listPendingByBuyerUserId( user._id, options )
+        let offers: TeamMarketOffer[] = this.teamMarketOfferService.listPendingByBuyerUserId( user._id )
 
         let cancelled: TeamMarketOffer[] = []
 
         for (const offer of offers) {
-            cancelled.push(await this.cancelTeamMarketOffer(offer, options))
+            cancelled.push(this.cancelTeamMarketOffer(offer))
         }
 
         return cancelled
@@ -1103,9 +1102,9 @@ class TeamTransactionService {
 
     }
 
-    private async movePlayerToUser(player: Player, pls: PlayerLeagueSeason, user: User, season: Season, date: Date, options?: any): Promise<PlayerLeagueSeason> {
+    private movePlayerToUser(player: Player, pls: PlayerLeagueSeason, user: User, season: Season, date: Date): PlayerLeagueSeason {
 
-        let currentPLS: PlayerLeagueSeason = await this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season, options)
+        let currentPLS: PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
         if (currentPLS.userId == user._id && !currentPLS.teamId) {
             return currentPLS
@@ -1116,7 +1115,7 @@ class TeamTransactionService {
         }
 
         if (!currentPLS.userId && !this.isZeroAddressUser(user)) {
-            let userRosterSize = await this.playerLeagueSeasonService.getMostRecentCountByUserSeason(user._id, season, options)
+            let userRosterSize = this.playerLeagueSeasonService.getMostRecentCountByUserSeason(user._id, season)
 
             if (userRosterSize >= DEFAULT_ROSTER_CONSTRAINTS.maxTotalRosterSize) {
                 throw new Error("User roster is full.")
@@ -1125,74 +1124,90 @@ class TeamTransactionService {
 
         pls = currentPLS
 
-        pls.endDate = date
+        pls.endDate = date.toISOString()
 
-        await this.playerLeagueSeasonService.put(pls, options)
+        this.playerLeagueSeasonService.put(pls)
 
-        let nextPLS = new PlayerLeagueSeason()
-
-        nextPLS.playerId = pls.playerId
-        nextPLS.seasonId = season._id
-        nextPLS.leagueId = pls.leagueId
-        nextPLS.userId = user._id
-        nextPLS.teamId = undefined
-        nextPLS.seasonIndex = pls.seasonIndex + 1
-        nextPLS.primaryPosition = pls.primaryPosition
-        nextPLS.overallRating = pls.overallRating
-        nextPLS.hittingRatings = pls.hittingRatings
-        nextPLS.pitchRatings = pls.pitchRatings
-        nextPLS.potentialOverallRating = pls.potentialOverallRating
-        nextPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextPLS.startDate = date
-        nextPLS.endDate = season.endDate
-        nextPLS.age = player.age
-
-        nextPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
+        let nextPLS: PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: season._id,
+            seasonIndex: pls.seasonIndex + 1,
+            primaryPosition: pls.primaryPosition,
+            age: player.age,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            startDate: date.toISOString(),
+            endDate: season.endDate,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            },
+            leagueId: null,
+            teamId: null,
+            userId: null,
+            percentileRatings: null,
+            lastUpdated: null,
+            dateCreated: null
         }
 
-        await this.playerLeagueSeasonService.put(nextPLS, options)
+        nextPLS.leagueId = pls.leagueId
+        nextPLS.userId = user._id
+        nextPLS.teamId = null
+
+
+        nextPLS = this.playerLeagueSeasonService.put(nextPLS)
 
         return nextPLS
 
     }
 
-    private async movePlayerToFreeAgency(player:Player, pls:PlayerLeagueSeason, season:Season, date:Date, options?:any): Promise<PlayerLeagueSeason> {
+    private movePlayerToFreeAgency(player:Player, pls:PlayerLeagueSeason, season:Season, date:Date): PlayerLeagueSeason {
 
-        pls.endDate = date
+        pls.endDate = date.toISOString()
 
-        await this.playerLeagueSeasonService.put(pls, options)
+        this.playerLeagueSeasonService.put(pls)
 
-        let nextPLS = new PlayerLeagueSeason()
+        let nextPLS: PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: season._id,
+            seasonIndex: pls.seasonIndex + 1,
+            primaryPosition: pls.primaryPosition,
+            age: player.age,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            startDate: date.toISOString(),
+            endDate: season.endDate,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            },
+            leagueId: null,
+            teamId: null,
+            userId: null,
+            percentileRatings: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
-        nextPLS.playerId = pls.playerId
-        nextPLS.seasonId = season._id
-        nextPLS.seasonIndex = pls.seasonIndex + 1
-        nextPLS.primaryPosition = pls.primaryPosition
-        nextPLS.overallRating = pls.overallRating
-        nextPLS.hittingRatings = pls.hittingRatings
-        nextPLS.pitchRatings = pls.pitchRatings
-        nextPLS.potentialOverallRating = pls.potentialOverallRating
-        nextPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextPLS.startDate = date
-        nextPLS.endDate = season.endDate
-        nextPLS.age = player.age
         nextPLS.teamId = null
         nextPLS.userId = null
 
-        nextPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
-        }
 
-        await this.playerLeagueSeasonService.put(nextPLS, options)
+        nextPLS = this.playerLeagueSeasonService.put(nextPLS)
 
         return nextPLS
 
@@ -1257,23 +1272,23 @@ class TeamTransactionService {
 
     }
 
-    async signAvailablePlayer(user: User, player: Player, pls: PlayerLeagueSeason, team: Team, tls: TeamLeagueSeason, season: Season, date: Date, offChainEventTransactionId: string, options?: any): Promise<PlayerLeagueSeason> {
+    signAvailablePlayer(user: User, player: Player, pls: PlayerLeagueSeason, team: Team, tls: TeamLeagueSeason, season: Season, date: Date, offChainEventTransactionId: string): PlayerLeagueSeason {
 
-        let signedPLS: PlayerLeagueSeason = await this.movePlayerToUser(player, pls, user, season, date, options)
+        let signedPLS: PlayerLeagueSeason = this.movePlayerToUser(player, pls, user, season, date)
 
-        let assignedPLS: PlayerLeagueSeason = await this.assignPlayerToTeamByPLS(player, signedPLS, team, tls, season, date, options)
+        let assignedPLS: PlayerLeagueSeason = this.assignPlayerToTeamByPLS(player, signedPLS, team, tls, season, date)
 
-        await this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId, options)
+        this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId)
 
-        await this.playerService.put(player, options)
+        this.playerService.put(player)
 
-        await this.cancelPendingPlayerBuyOffersIfUserRosterFull(user, season, options)
+        this.cancelPendingPlayerBuyOffersIfUserRosterFull(user, season)
 
         return assignedPLS
 
     }
 
-    private async assignPlayerToTeamByPLS(player: Player, pls: PlayerLeagueSeason, team: Team, tls: TeamLeagueSeason, season: Season, date: Date, options?: any): Promise<PlayerLeagueSeason> {
+    private assignPlayerToTeamByPLS(player: Player, pls: PlayerLeagueSeason, team: Team, tls: TeamLeagueSeason, season: Season, date: Date): PlayerLeagueSeason {
 
         if (!tls.lineups[0].availablePitchers) {
             tls.lineups[0].availablePitchers = []
@@ -1299,7 +1314,7 @@ class TeamTransactionService {
 
                 if (maxPitches < player.maxPitchCount) {
                     player.maxPitchCount = maxPitches
-                    await this.playerService.put(player, options)
+                    this.playerService.put(player)
                 }
             }
 
@@ -1321,37 +1336,45 @@ class TeamTransactionService {
 
         }
 
-        pls.endDate = date
+        pls.endDate = date.toISOString()
 
-        await this.playerLeagueSeasonService.put(pls, options)
+        this.playerLeagueSeasonService.put(pls)
 
-        let nextPLS = new PlayerLeagueSeason()
+        let nextPLS: PlayerLeagueSeason = {
+            _id: uuidv4(),
+            playerId: pls.playerId,
+            seasonId: season._id,
+            seasonIndex: pls.seasonIndex + 1,
+            primaryPosition: pls.primaryPosition,
+            age: player.age,
+            overallRating: pls.overallRating,
+            hittingRatings: pls.hittingRatings,
+            pitchRatings: pls.pitchRatings,
+            potentialOverallRating: pls.potentialOverallRating,
+            potentialHittingRatings: pls.potentialHittingRatings,
+            potentialPitchRatings: pls.potentialPitchRatings,
+            startDate: date.toISOString(),
+            endDate: season.endDate,
+            stats: {
+                //@ts-ignore
+                hitting: this.statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: this.statService.mergePitchResultsToStatLine({}, {})
+            },
+            leagueId: null,
+            teamId: null,
+            userId: null,
+            percentileRatings: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
-        nextPLS.playerId = pls.playerId
-        nextPLS.seasonId = season._id
         nextPLS.leagueId = tls.leagueId
         nextPLS.userId = pls.userId
         nextPLS.teamId = team._id
-        nextPLS.seasonIndex = pls.seasonIndex + 1
-        nextPLS.primaryPosition = pls.primaryPosition
-        nextPLS.overallRating = pls.overallRating
-        nextPLS.hittingRatings = pls.hittingRatings
-        nextPLS.pitchRatings = pls.pitchRatings
-        nextPLS.potentialOverallRating = pls.potentialOverallRating
-        nextPLS.potentialHittingRatings = pls.potentialHittingRatings
-        nextPLS.potentialPitchRatings = pls.potentialPitchRatings
-        nextPLS.startDate = date
-        nextPLS.endDate = season.endDate
-        nextPLS.age = player.age
 
-        nextPLS.stats = {
-            //@ts-ignore
-            hitting: this.statService.mergeHitResultsToStatLine({}, {}),
-            //@ts-ignore
-            pitching: this.statService.mergePitchResultsToStatLine({}, {})
-        }
 
-        await this.playerLeagueSeasonService.put(nextPLS, options)
+        nextPLS = this.playerLeagueSeasonService.put(nextPLS)
 
         return nextPLS
 
@@ -1409,7 +1432,7 @@ class TeamTransactionService {
 
     }
 
-    private async updatePitcherMaxPitchCountsForLineups(lineups:Lineup[], options?:any): Promise<void> {
+    private updatePitcherMaxPitchCountsForLineups(lineups:Lineup[]): void {
 
         for (let lineup of lineups) {
 
@@ -1422,11 +1445,11 @@ class TeamTransactionService {
 
                     let maxPitchCount = this.playerService.getMaxPitchCountForBullpenRole(pitchingRole.role)
 
-                    let player:Player = await this.playerService.get(pitchingRole.playerId, options)
+                    let player:Player = this.playerService.get(pitchingRole.playerId)
 
                     if (maxPitchCount < player.maxPitchCount) {
                         player.maxPitchCount = maxPitchCount
-                        await this.playerService.put(player, options)
+                        this.playerService.put(player)
                     }
 
                 }
@@ -1474,22 +1497,18 @@ class TeamTransactionService {
         return user.address?.toLowerCase() == "0x0000000000000000000000000000000000000000"
     }    
     
-    public async fillAllRosters() {
-
-        let s = await this.sequelize()
+    public fillAllRosters() {
 
         let date = new Date(new Date().toUTCString())
 
-        await s.transaction(async (t1) => {
+        this.schemaService.transaction(() => {
 
-            let options = { transaction: t1 }
+            let league: League = this.leagueService.get(`c3feecd3-e8d9-4417-b30d-07db974c755e`)
 
-            let league: League = await this.leagueService.get(`c3feecd3-e8d9-4417-b30d-07db974c755e`, options)
+            let lastSeason: Season = this.seasonService.get(`fb1f7fd2-10cd-4ef3-9725-e09c225dc642`)
+            let currentSeason: Season = this.seasonService.get(`6a3a1c27-1753-43c6-9eed-1768a17ee01a`)
 
-            let lastSeason: Season = await this.seasonService.get(`fb1f7fd2-10cd-4ef3-9725-e09c225dc642`, options)
-            let currentSeason: Season = await this.seasonService.get(`6a3a1c27-1753-43c6-9eed-1768a17ee01a`, options)
-
-            let teams: Team[] = await this.teamService.list(25000, 0, options)
+            let teams: Team[] = this.teamService.list(25000, 0)
 
             console.log(`[FILL ROSTERS] Starting ${teams.length} teams`)
 
@@ -1506,29 +1525,27 @@ class TeamTransactionService {
                     continue
                 }
 
-                let user: User = await this.userService.get(team.userId, options)
+                let user: User = this.userService.get(team.userId)
 
-                let tls: TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, currentSeason, options)
+                let tls: TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(team, currentSeason)
 
                 if (!tls) {
 
                     console.log(`[FILL ROSTERS] ${team._id} missing TLS, rolling over`)
 
-                    let previousPLSS: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(
+                    let previousPLSS: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(
                         team,
-                        lastSeason,
-                        options
+                        lastSeason
                     )
 
                     console.log(`[FILL ROSTERS] ${team._id} found ${previousPLSS.length} previous PLS`)
 
-                    let rollover = await this.ladderService.rolloverTeamToNextSeason(
+                    let rollover = this.ladderService.rolloverTeamToNextSeason(
                         team,
                         lastSeason,
                         currentSeason,
                         league,
-                        previousPLSS,
-                        options
+                        previousPLSS
                     )
 
                     tls = rollover.tls
@@ -1536,23 +1553,21 @@ class TeamTransactionService {
                     console.log(`[FILL ROSTERS] ${team._id} rollover complete. New PLS=${rollover.plss.length}`)
                 }
 
-                let plss: PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getMostRecentByTeamSeason(
+                let plss: PlayerLeagueSeason[] = this.playerLeagueSeasonService.getMostRecentByTeamSeason(
                     team,
-                    currentSeason,
-                    options
+                    currentSeason
                 )
 
                 console.log(`[FILL ROSTERS] ${team._id} current PLS=${plss.length}`)
 
-                await this.fillAndValidateRoster(
+                this.fillAndValidateRoster(
                     user,
                     team,
                     tls,
                     plss,
                     currentSeason,
                     date,
-                    true,
-                    options
+                    true
                 )
 
                 console.log(`[FILL ROSTERS] ${team._id} roster validated`)

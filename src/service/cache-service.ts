@@ -1,15 +1,11 @@
+import { Player, Team, Owner, Season, Universe } from "../repository/dtos.js"
 import { inject, injectable } from "inversify";
 import fs from "fs"
 import { PlayerService } from "./data/player-service.js";
-import { Player } from "../dto/player.js";
-import { Team } from "../dto/team.js";
 import { TeamService } from "./data/team-service.js";
-import { Owner } from "../dto/owner.js";
 import { OwnerService } from "./data/owner-service.js";
 import dayjs from "dayjs";
 import { SeasonService } from "./data/season-service.js";
-import { Season } from "../dto/season.js";
-import { Universe } from "../dto/universe.js";
 import { UniverseService } from "./universe-service.js";
 
 
@@ -41,8 +37,8 @@ const ENV_TAG = "env"
 // let lastPlayersUpdate:Date
 let lastOwnersUpdate:Date
 let lastTeamssUpdate:Date
-let mostRecentSeasonUpdate:Date
-let lastUniverseDate:Date
+let mostRecentSeasonUpdate:string
+let lastUniverseDate:string
 
 @injectable()
 class CacheService {
@@ -67,16 +63,16 @@ class CacheService {
         let past = dayjs('1903-01-01').toDate()
 
         // let updatedPlayers:Player[] = await this.playerService.getUpdatedLastGameSince(past, { limit: 1 })
-        let updatedTeams:Team[] = await this.teamService.getUpdatedSince(past, { limit: 1 })
+        let updatedTeams:Team[] = await this.teamService.getUpdatedSince(past)
         let updatedOwners:Owner[] = await this.ownerService.getUpdatedSince(past, { limit: 1 })
         let mostRecentSeason:Season = await this.seasonService.getMostRecent()
 
         let universe:Universe = this.getUniverse()
 
-        mostRecentSeasonUpdate = mostRecentSeason?.lastUpdated  || new Date(new Date().toUTCString())
+        mostRecentSeasonUpdate = mostRecentSeason?.lastUpdated || new Date().toISOString()
         // lastPlayersUpdate = updatedPlayers[0]?.lastGameUpdate || new Date(new Date().toUTCString())
-        lastOwnersUpdate = updatedOwners[0]?.lastUpdated || new Date(new Date().toUTCString())
-        lastTeamssUpdate = updatedTeams[0]?.lastUpdated || new Date(new Date().toUTCString())
+        lastOwnersUpdate = new Date(updatedOwners[0]?.lastUpdated || new Date().toISOString())
+        lastTeamssUpdate = new Date(updatedTeams[0]?.lastUpdated || new Date().toISOString())
         lastUniverseDate = universe.currentDate
     }
 
@@ -94,12 +90,12 @@ class CacheService {
 
     async clearTeamsTag() {
         //Teams
-        let updatedTeams:Team[] = await this.teamService.getUpdatedSince(lastTeamssUpdate, { limit: 1 })
+        let updatedTeams:Team[] = await this.teamService.getUpdatedSince(lastTeamssUpdate)
 
         if (updatedTeams?.length > 0) {
             console.log("Clearing 'teams' cache.")
             this.clearTag(TEAMS)
-            lastTeamssUpdate = updatedTeams[0].lastUpdated//new Date(new Date().toUTCString()) 
+            lastTeamssUpdate = new Date(updatedTeams[0].lastUpdated)//new Date(new Date().toUTCString()) 
         }
     }
 
@@ -110,7 +106,7 @@ class CacheService {
         if (updatedOwners?.length > 0) {
             console.log("Clearing 'owners' cache.")
             this.clearTag(OWNERS)
-            lastOwnersUpdate = updatedOwners[0].lastUpdated//new Date(new Date().toUTCString()) 
+            lastOwnersUpdate = new Date(updatedOwners[0].lastUpdated)//new Date(new Date().toUTCString()) 
         }
     }
 

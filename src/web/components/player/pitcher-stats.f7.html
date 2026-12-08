@@ -6,7 +6,7 @@
                     ${actions ? $h`<th class="action"></th>` : $h` `}
                     <th class="image"></th>
                     <th @click=${sortRows} class="name">Name</th>
-                    
+
                     <th class="stamina " data-sort="stamina">🪫</th>
                     ${showAskingPrice ? $h`<th class="numeric-cell">Cost</th>` : $h` `}
 
@@ -45,7 +45,7 @@
 
                             ${actions ? $h`
                                 <td class="action">
-                                  
+
                                     ${actions.showMove(p) ? $h`
                                         <a @click="${actions.move}" class="button button-outline button-move" data-id="${p._id}" data-position="${p.primaryPosition}" data-action-row="pitcher-stats" data-move-target="${actions.moveTarget}" data-is-move-target="${actions.isMoveTarget}" data-spot="${startIndex + index}">${actions.moveText(p)}</a>
                                     ` : $h``}
@@ -72,11 +72,11 @@
 
                                 ${p?._id ? $h`
                                     <a href="${universeWebService.startDateLink(`/p/${p._id}`)}">${p.fullName}</a><br />
-                                    ${p.team ? $h`<span class="position">${teamWebService.getTeamName(p.team)}</span> - ` : $h` `} <span class="position">${p.primaryPosition}</span> ${startIndex > 0 ? $h` - <span class="position">${teamComponentService.getBullpenRoleDisplyForSpot(startIndex + index)}</span>` : $h` `}
+                                    ${p.team ? $h`<span class="position">${teamWebService.getTeamName(p.team)}</span> - ` : $h` `} <span class="position">${p.primaryPosition}</span> ${startIndex > 0 ? $h` - <span class="position">${teamRosterComponentService.getBullpenRoleDisplyForSpot(startIndex + index)}</span>` : $h` `}
                                 ` : $h`
                                     <a href="${universeWebService.startDateLink(`/players/?position=P&rank=0`)}" style="font-weight: normal;">${p.fullName}</a><br />
                                 `}
-                                
+
                             </td>
 
 
@@ -151,7 +151,8 @@
   import { PagingService } from "../../../service/paging-service.ts"
   import { UniverseWebService } from "../../service/universe-web-service.ts"
   import { TeamWebService } from "../../service/team-web-service.ts"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
 
   import StaminaBar from "../common/stamina-bar.f7.html"
 
@@ -162,7 +163,7 @@
     let pagingService = ContainerService.getInstance(PagingService)
     let universeWebService = ContainerService.getInstance(UniverseWebService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
 
     const badge = (rating) => {
       if (rating == null) return ""

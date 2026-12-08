@@ -1,17 +1,13 @@
 import { inject, injectable } from "inversify"
-import { Game, GameTeam, GamePlayer as GP } from "../../dto/game.js"
+
 import {  BaseRunners, TeamInfo,  OverallRecord, STANDARD_INNINGS, } from "../enums.js"
 
 import { GameRepository } from "../../repository/game-repository.js"
 import { SeedService } from "./seed-service.js"
 
-import { Team } from "../../dto/team.js"
-import { League } from "../../dto/league.js"
-import { Season } from "../../dto/season.js"
-import { TeamLeagueSeason } from "../../dto/team-league-season.js"
+
 import { GameTeamRepository } from "../../repository/game-team-repository.js"
-import { GamePitchResult } from "../../dto/game-pitch-result.js"
-import { GameHitResult } from "../../dto/game-hit-result.js"
+
 import { GamePlayerRepository } from "../../repository/game-player-repository.js"
 import { GameSharedService } from "../shared/game-shared-service.js"
 import type { LastPlay, UpcomingMatchup, GamePlayer, Play, Score } from 'baseball-sim-engine';
@@ -19,6 +15,7 @@ import { AtBatInfo, HomeAway, PitchingRoleType } from 'baseball-sim-engine';
 
 import { v4 as uuidv4 } from 'uuid';
 import { SimSharedService } from "../shared/sim-shared-service.js"
+import { Team, League, Season, TeamLeagueSeason, GamePitchResult, GameHitResult, Game, GameTeam, GamePlayer as GP, CreateWithId } from "../../repository/dtos.js"
 
 
 @injectable()
@@ -40,32 +37,32 @@ class GameService {
         private simSharedService:SimSharedService
     ) { }
 
-    async get(_id:string, options?:any) {
-        return this.gameRepository.get(_id, options)
+    get(_id:string) {
+        return this.gameRepository.get(_id)
     }
 
-    async getByIds(_ids:string[], options?:any) {
-        return this.gameRepository.getByIds(_ids, options)
+    getByIds(_ids:string[]) {
+        return this.gameRepository.getByIds(_ids)
     }
 
-    async put(game:Game, options?:any) {
-        return this.gameRepository.put(game, options)
+    put(game:Game) {
+        return this.gameRepository.put(game)
     }
 
-    async getReadyForIncrementIds(options?:any) {
-        return this.gameRepository.getReadyForIncrementIds(options)
+    getReadyForIncrementIds() {
+        return this.gameRepository.getReadyForIncrementIds()
     }
 
-    async getLastUpdate(options?:any) : Promise<Date> {
-        return this.gameRepository.getLastUpdate(options)
+    getLastUpdate() : Date | undefined {
+        return this.gameRepository.getLastUpdate()
     }
 
-    async getUpdatedSince(date:Date, options?:any) : Promise<Game[]> {
+    getUpdatedSince(date:Date) : Game[] {
 
-        let ids = await this.gameRepository.getIdsUpdatedSince(date, options)
+        let ids = this.gameRepository.getIdsUpdatedSince(date)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -76,12 +73,12 @@ class GameService {
 
     }
 
-    async getCreatedSince(date:Date, options?:any) : Promise<Game[]> {
+    getCreatedSince(date:Date) : Game[] {
 
-        let ids = await this.gameRepository.getIdsCreatedSince(date, options)
+        let ids = this.gameRepository.getIdsCreatedSince(date)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -93,16 +90,16 @@ class GameService {
     }
 
 
-    async getRecentScheduledDate(options?:any) : Promise<Date> {
-        return this.gameRepository.getRecentScheduledDate(options)
+    getRecentScheduledDate() : Date | undefined {
+        return this.gameRepository.getRecentScheduledDate()
     }
 
-    async getByLeague(league:League, options?:any) {
+    getByLeague(league:League, options: { limit?: number, offset?: number } = {}) {
 
-        let ids = await this.gameRepository.getByLeagueIds(league, options)
+        let ids = this.gameRepository.getByLeagueIds(league, options)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -112,12 +109,12 @@ class GameService {
         return games
     }
 
-    async getByDateAndTeam(date:Date, team:Team, options?:any) {
+    getByDateAndTeam(date:Date, team:Team) {
 
-        let ids = await this.gameRepository.getByDateAndTeamIds(date, [team], options)
+        let ids = this.gameRepository.getByDateAndTeamIds(date, [team])
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -127,12 +124,12 @@ class GameService {
         return games
     }
 
-    async getByDatesAndTeam(dates:Date[], team:Team, options?:any) {
+    getByDatesAndTeam(dates:Date[], team:Team) {
 
-        let ids = await this.gameRepository.getByDatesAndTeamIds(dates, [team], options)
+        let ids = this.gameRepository.getByDatesAndTeamIds(dates, [team])
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -142,12 +139,12 @@ class GameService {
         return games
     }
 
-    async getByDateAndTeams(date:Date, teams:Team[], options?:any) {
+    getByDateAndTeams(date:Date, teams:Team[]) {
 
-        let ids = await this.gameRepository.getByDateAndTeamIds(date, teams, options)
+        let ids = this.gameRepository.getByDateAndTeamIds(date, teams)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -157,12 +154,12 @@ class GameService {
         return games
     }
 
-    async getRecentByTeam(team:Team, options?:any) {
+    getRecentByTeam(team:Team, options: { limit?: number, offset?: number } = {}) {
 
-        let ids = await this.gameRepository.getRecentIdsByTeam(team, options.limit, options.offset, options)
+        let ids = this.gameRepository.getRecentIdsByTeam(team, options.limit, options.offset)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -172,12 +169,12 @@ class GameService {
         return games
     }
 
-    async getByDatesAndTeams(dates:Date[], teams:Team[], options?:any) {
+    getByDatesAndTeams(dates:Date[], teams:Team[]) {
 
-        let ids = await this.gameRepository.getByDatesAndTeamIds(dates, teams, options)
+        let ids = this.gameRepository.getByDatesAndTeamIds(dates, teams)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -187,12 +184,12 @@ class GameService {
         return games
     }
 
-    async getByTeamAndSeason(team:Team, season:Season, options?:any) {
+    getByTeamAndSeason(team:Team, season:Season) {
 
-        let ids = await this.gameRepository.getIdsByTeamAndSeason(team, season, options)
+        let ids = this.gameRepository.getIdsByTeamAndSeason(team, season)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -202,12 +199,12 @@ class GameService {
         return games
     }
 
-    async getNoSummary(options?:any) {
+    getNoSummary(options: { limit?: number, offset?: number } = {}) {
 
-        let ids = await this.gameRepository.getIdsNoSummary(options)
+        let ids = this.gameRepository.getIdsNoSummary(options)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -217,16 +214,16 @@ class GameService {
         return games
     }
 
-    async getIdsByDate(date:Date, options?:any) {
-        return this.gameRepository.getByDateIds(date, options)
+    getIdsByDate(date:Date) {
+        return this.gameRepository.getByDateIds(date)
     }
 
-    async getInProgressByTeam(team:Team, options?:any) : Promise<Game[]> {
+    getInProgressByTeam(team:Team) : Game[] {
 
-        let ids = await this.gameRepository.getInProgressIdsByTeam(team, options)
+        let ids = this.gameRepository.getInProgressIdsByTeam(team)
         if (ids.length == 0) return []
 
-        let games:Game[] = await this.gameRepository.getByIds(ids, options)
+        let games:Game[] = this.gameRepository.getByIds(ids)
         
         //Sort so it matches ids order
         games.sort(function(a,b) {
@@ -237,45 +234,45 @@ class GameService {
 
     }
 
-    async getUnfinishedByDateIds(date:Date, options?:any): Promise<string[]> {
-        return this.gameRepository.getUnfinishedByDateIds(date, options)
+    getUnfinishedByDateIds(date:Date): string[] {
+        return this.gameRepository.getUnfinishedByDateIds(date)
     }
 
-    async getUnfinishedByDateAndLeagueIds(date:Date, league:League, options?:any): Promise<string[]> {
-        return this.gameRepository.getUnfinishedByDateAndLeagueIds(date, league, options)
+    getUnfinishedByDateAndLeagueIds(date:Date, league:League): string[] {
+        return this.gameRepository.getUnfinishedByDateAndLeagueIds(date, league)
     }
 
-    async getUnfinishedByLeagueIds(league:League, options?:any): Promise<string[]> {
-        return this.gameRepository.getUnfinishedByLeagueIds(league, options)
+    getUnfinishedByLeagueIds(league:League): string[] {
+        return this.gameRepository.getUnfinishedByLeagueIds(league)
     }
 
-    async getResultsByDate(date:Date, options?:any) : Promise<{ winningTeamId:string, losingTeamId:string }[]>  {
-        return this.gameRepository.getResultsByDate(date, options)
+    getResultsByDate(date:Date) : { winningTeamId:string | null, losingTeamId:string | null }[]  {
+        return this.gameRepository.getResultsByDate(date)
     }
 
-    async getPreviousDatesWithUnfinishedGames(date:Date, options?:any): Promise<string[]> {
-        return this.gameRepository.getPreviousDatesWithUnfinishedGames(date, options)
+    getPreviousDatesWithUnfinishedGames(date:Date): string[] {
+        return this.gameRepository.getPreviousDatesWithUnfinishedGames(date)
     }
 
-    async getCompleteAndUnfinishedByDateIds(date:Date, options?:any): Promise<string[]> {
-        return this.gameRepository.getCompleteAndUnfinishedByDateIds(date, options)
+    getCompleteAndUnfinishedByDateIds(date:Date): string[] {
+        return this.gameRepository.getCompleteAndUnfinishedByDateIds(date)
     }
 
-    async getInProgressIdsByDate(date:Date, options?:any) : Promise<string[]> {
-        return this.gameRepository.getInProgressIdsByDate(date, options)
+    getInProgressIdsByDate(date:Date) : string[] {
+        return this.gameRepository.getInProgressIdsByDate(date)
     }
 
-    async updateGameRatings(games:Game[], options?:any) {
-        return this.gameRepository.updateGameRatings(games, options)
+    updateGameRatings(games:Game[]) {
+        return this.gameRepository.updateGameRatings(games)
     }
 
-    async getGameCountsByTeamSeason(team:Team, season:Season, date:Date, options?:any) {
-        return this.gameRepository.getGameCountsByTeamSeason(team, season, date, options)
+    getGameCountsByTeamSeason(team:Team, season:Season, date:Date) {
+        return this.gameRepository.getGameCountsByTeamSeason(team, season, date)
     }
 
-    async getGames(league:League, options?:any) : Promise<GameSummaryViewModel[]> {
+    getGames(league:League, options: { limit?: number, offset?: number } = {}) : GameSummaryViewModel[] {
 
-        let games = await this.getByLeague(league, options)
+        let games = this.getByLeague(league, options)
 
         return games.map( g => this.getGameSummaryViewModel(g))
 
@@ -284,7 +281,7 @@ class GameService {
     incrementGame(game:Game, completeGame:boolean, rng) {
         
         game.isStarted = true
-        game.currentSimDate = new Date(new Date().toUTCString())
+        game.currentSimDate = new Date(new Date().toUTCString()).toISOString()
         
         if (completeGame) {
 
@@ -299,15 +296,6 @@ class GameService {
             this.simSharedService.simPitch(game, rng)
         }
 
-        game.changed('home', true)
-        game.changed('away', true)
-        game.changed('halfInnings', true)
-        game.changed('count', true)
-        game.changed('score', true)
-        game.changed('isComplete', true)
-        game.changed('isStarted', true)
-        game.changed('currentSimDate', true)
-        game.changed('substitutions', true)
         
     }
 
@@ -454,7 +442,7 @@ class GameService {
                 color1: game.home.color1,
                 color2: game.home.color2
             },
-            startDate: game.startDate,
+            startDate: game.startDate == null ? undefined : new Date(game.startDate),
             baseRunners: baseRunners,
             matchup: matchup,
             play: play,
@@ -530,11 +518,38 @@ class GameService {
 
     }
     
-    async scheduleGame(command:GameScheduleCommand, options?:any) : Promise<Game> {
+    scheduleGame(command:GameScheduleCommand) : Game {
         
-        let game:Game = new Game()
-
-        game._id = uuidv4()
+        let game:Game = {
+            _id: uuidv4(),
+            away: null,
+            home: null,
+            count: null,
+            score: null,
+            halfInnings: null,
+            playIndex: 0,
+            pitchEnvironmentTarget: null,
+            summary: null,
+            currentInning: null,
+            isStarted: null,
+            isTopInning: null,
+            isComplete: null,
+            isFinished: null,
+            seasonId: command.season._id,
+            leagueId: command.league._id,
+            stadiumId: null,
+            winningPitcherId: null,
+            losingPitcherId: null,
+            winningTeamId: null,
+            losingTeamId: null,
+            currentSimDate: null,
+            startDate: null,
+            gameDate: null,
+            substitutions: null,
+            useDH: false,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
         this.simSharedService.initGame(game)
 
@@ -543,26 +558,28 @@ class GameService {
         game.away = this.buildTeamInfo(command.awayTLS, command.awayTLS.team.colors.color1, command.awayTLS.team.colors.color2, HomeAway.AWAY)            
         game.home = this.buildTeamInfo(command.homeTLS, command.homeTLS.team.colors.color1, command.homeTLS.team.colors.color2, HomeAway.HOME)
 
-        game.startDate = command.startDate
-        game.gameDate = command.startDate
+        game.startDate = command.startDate?.toISOString() ?? null
+        game.gameDate = command.startDate?.toISOString().slice(0, 10) ?? null
         game.seasonId = command.season._id
         game.leagueId = command.league._id
         game.stadiumId = command.homeTLS.stadiumId
 
-        await this.put(game, options)
+        game = this.put(game)
 
 
         //Create association to teams        
-        let homeGameTeam = new GameTeam()
-        homeGameTeam.gameId = game._id
-        homeGameTeam.teamId = game.home._id
+        let homeGameTeam:CreateWithId<GameTeam> = {
+            gameId: game._id,
+            teamId: game.home._id
+        }
 
-        let awayGameTeam = new GameTeam()
-        awayGameTeam.gameId = game._id
-        awayGameTeam.teamId = game.away._id
+        let awayGameTeam:CreateWithId<GameTeam> = {
+            gameId: game._id,
+            teamId: game.away._id
+        }
 
-        await this.gameTeamRepository.put(homeGameTeam, options)
-        await this.gameTeamRepository.put(awayGameTeam, options)
+        this.gameTeamRepository.create(homeGameTeam)
+        this.gameTeamRepository.create(awayGameTeam)
 
         return game        
     }
@@ -572,51 +589,152 @@ class GameService {
 
     createHitResult(game:Game, player:GamePlayer) : GameHitResult {
 
-        let ghr = new GameHitResult()
+        let result:Partial<GameHitResult> = player.hitResult
 
-        ghr.gameId = game._id
-        ghr.playerId = player._id
-        ghr.teamId = player.teamId
-        ghr.age = player.age
-        ghr.startDate = game.startDate
-
-        Object.assign(ghr, player.hitResult)
-
-
-        ghr.overallRatingBefore = player.overallRating.before
-
-        return ghr
+        return {
+            gameId: game._id,
+            teamId: player.teamId,
+            playerId: player._id,
+            age: player.age,
+            teamWins: result.teamWins ?? 0,
+            teamLosses: result.teamLosses ?? 0,
+            pa: result.pa ?? 0,
+            atBats: result.atBats ?? 0,
+            hits: result.hits ?? 0,
+            singles: result.singles ?? 0,
+            doubles: result.doubles ?? 0,
+            triples: result.triples ?? 0,
+            homeRuns: result.homeRuns ?? 0,
+            runs: result.runs ?? 0,
+            rbi: result.rbi ?? 0,
+            bb: result.bb ?? 0,
+            sbAttempts: result.sbAttempts ?? 0,
+            sb: result.sb ?? 0,
+            cs: result.cs ?? 0,
+            hbp: result.hbp ?? 0,
+            so: result.so ?? 0,
+            lob: result.lob ?? 0,
+            sacBunts: result.sacBunts ?? 0,
+            sacFlys: result.sacFlys ?? 0,
+            groundOuts: result.groundOuts ?? 0,
+            flyOuts: result.flyOuts ?? 0,
+            lineOuts: result.lineOuts ?? 0,
+            outs: result.outs ?? 0,
+            groundBalls: result.groundBalls ?? 0,
+            lineDrives: result.lineDrives ?? 0,
+            flyBalls: result.flyBalls ?? 0,
+            gidp: result.gidp ?? 0,
+            po: result.po ?? 0,
+            assists: result.assists ?? 0,
+            outfieldAssists: result.outfieldAssists ?? 0,
+            csDefense: result.csDefense ?? 0,
+            doublePlays: result.doublePlays ?? 0,
+            e: result.e ?? 0,
+            passedBalls: result.passedBalls ?? 0,
+            wpa: result.wpa ?? null,
+            pitches: result.pitches ?? 0,
+            balls: result.balls ?? 0,
+            strikes: result.strikes ?? 0,
+            fouls: result.fouls ?? 0,
+            inZone: result.inZone ?? 0,
+            swings: result.swings ?? 0,
+            swingAtBalls: result.swingAtBalls ?? 0,
+            swingAtStrikes: result.swingAtStrikes ?? 0,
+            ballsInPlay: result.ballsInPlay ?? 0,
+            inZoneContact: result.inZoneContact ?? 0,
+            outZoneContact: result.outZoneContact ?? 0,
+            totalPitchQuality: result.totalPitchQuality ?? 0,
+            totalPitchPowerQuality: result.totalPitchPowerQuality ?? 0,
+            totalPitchLocationQuality: result.totalPitchLocationQuality ?? 0,
+            totalPitchMovementQuality: result.totalPitchMovementQuality ?? 0,
+            overallRatingBefore: player.overallRating.before ?? null,
+            overallRatingAfter: null,
+            careerStats: null,
+            startDate: game.startDate,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
     }
 
     createPitchResult(game:Game, player:GamePlayer) : GamePitchResult {
 
-        let gpr = new GamePitchResult()
-        gpr.gameId = game._id
-        gpr.playerId = player._id
-        gpr.teamId = player.teamId
-        gpr.age = player.age
-        gpr.startDate = game.startDate
+        let result:Partial<GamePitchResult> = player.pitchResult
 
-        Object.assign(gpr, player.pitchResult)
-        
-        gpr.overallRatingBefore = player.overallRating.before
+        return {
+            gameId: game._id,
+            teamId: player.teamId,
+            playerId: player._id,
+            age: player.age,
+            teamWins: result.teamWins ?? 0,
+            teamLosses: result.teamLosses ?? 0,
+            starts: result.starts ?? 0,
+            wins: result.wins ?? 0,
+            losses: result.losses ?? 0,
+            saves: result.saves ?? 0,
+            bs: result.bs ?? 0,
+            outs: result.outs ?? 0,
+            er: result.er ?? 0,
+            so: result.so ?? 0,
+            hits: result.hits ?? 0,
+            bb: result.bb ?? 0,
+            sho: result.sho ?? 0,
+            cg: result.cg ?? 0,
+            hbp: result.hbp ?? 0,
+            singles: result.singles ?? 0,
+            doubles: result.doubles ?? 0,
+            triples: result.triples ?? 0,
+            battersFaced: result.battersFaced ?? 0,
+            atBats: result.atBats ?? 0,
+            runs: result.runs ?? 0,
+            homeRuns: result.homeRuns ?? 0,
+            groundOuts: result.groundOuts ?? 0,
+            flyOuts: result.flyOuts ?? 0,
+            lineOuts: result.lineOuts ?? 0,
+            groundBalls: result.groundBalls ?? 0,
+            lineDrives: result.lineDrives ?? 0,
+            flyBalls: result.flyBalls ?? 0,
+            sacFlys: result.sacFlys ?? 0,
+            wpa: result.wpa ?? null,
+            wildPitches: result.wildPitches ?? 0,
+            pitches: result.pitches ?? 0,
+            strikes: result.strikes ?? 0,
+            balls: result.balls ?? 0,
+            fouls: result.fouls ?? 0,
+            inZone: result.inZone ?? 0,
+            swings: result.swings ?? 0,
+            swingAtBalls: result.swingAtBalls ?? 0,
+            swingAtStrikes: result.swingAtStrikes ?? 0,
+            ballsInPlay: result.ballsInPlay ?? 0,
+            inZoneContact: result.inZoneContact ?? 0,
+            outZoneContact: result.outZoneContact ?? 0,
+            totalPitchQuality: result.totalPitchQuality ?? 0,
+            totalPitchPowerQuality: result.totalPitchPowerQuality ?? 0,
+            totalPitchLocationQuality: result.totalPitchLocationQuality ?? 0,
+            totalPitchMovementQuality: result.totalPitchMovementQuality ?? 0,
+            overallRatingBefore: player.overallRating.before ?? null,
+            overallRatingAfter: null,
+            careerStats: null,
+            startDate: game.startDate,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
-        return gpr
     }
 
-    async createGamePlayers(game:Game, playerIds:string[], options?:any) {
+    createGamePlayers(game:Game, playerIds:string[]) {
 
-        let gamePlayers:GP[] = []
+        let gamePlayers:CreateWithId<GP>[] = []
 
         for (let id of playerIds) {
-            let gp = new GP()
-            gp.gameId = game._id
-            gp.playerId = id
+            let gp:CreateWithId<GP> = {
+                gameId: game._id,
+                playerId: id
+            }
             gamePlayers.push(gp)
         }
 
-        await this.gamePlayerRepository.insertAll(gamePlayers, options)
+        this.gamePlayerRepository.insertAll(gamePlayers)
 
     }
 

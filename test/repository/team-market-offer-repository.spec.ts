@@ -1,0 +1,179 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { getContainer } from "../inversify.config.js"
+import { SchemaService } from "../../src/service/data/schema-service.js"
+import { TeamMarketOfferRepository } from "../../src/repository/team-market-offer-repository.js"
+import type { TeamMarketOffer } from "../../src/repository/dtos.js"
+import { TeamMarketOfferStatus } from "../../src/service/enums.js"
+
+describe("TeamMarketOfferRepository", () => {
+    let schemaService: SchemaService
+    let repository: TeamMarketOfferRepository
+    let sellerUserId: string
+    let sellerPaymentTeamId: string
+    let salePlayerId: string
+
+    function createUser(): string {
+        const id = randomUUID()
+        schemaService.getDatabase().prepare(`INSERT INTO user (_id, address) VALUES (?, ?)`).run(id, id)
+        return id
+    }
+
+    function createTeam(): string {
+        const id = randomUUID()
+        schemaService.getDatabase().prepare(`INSERT INTO team (_id, longTermRating, seasonRating, developmentStrategy, colors) VALUES (?, '{}', '{}', '{}', '{}')`).run(id)
+        return id
+    }
+
+    function createPlayer(): string {
+        const id = randomUUID()
+        schemaService.getDatabase().prepare(`
+            INSERT INTO player (_id, firstName, lastName, primaryPosition, zodiacSign, personalityType,
+                pitchingProfile, hittingProfile, throws, hits, isRetired, age, stamina, overallRating,
+                pitchRatings, hittingRatings, potentialOverallRating, potentialPitchRatings, potentialHittingRatings)
+            VALUES (?, 'Bob', 'Smith', 'C', 'ZOD', 'ENFJ', '{}', '{}', 'R', 'L', 0, 18, 1, 60, '{}', '{}', 75, '{}', '{}')
+        `).run(id)
+        return id
+    }
+
+    function listing(overrides: Partial<TeamMarketOffer> = {}): TeamMarketOffer {
+        return repository.put({
+            sellerUserId: sellerUserId,
+            sellerPaymentTeamId: sellerPaymentTeamId,
+            salePlayerId: salePlayerId,
+            diamondAmount: "100",
+            status: TeamMarketOfferStatus.PENDING,
+            ...overrides
+        })
+    }
+
+    function bid(amount: string, overrides: Partial<TeamMarketOffer> = {}): TeamMarketOffer {
+        return listing({
+            buyerUserId: createUser(),
+            buyerPaymentTeamId: createTeam(),
+            escrowTransactionId: randomUUID(),
+            diamondAmount: amount,
+            ...overrides
+        })
+    }
+
+    beforeEach(async () => {
+        const container = getContainer()
+        schemaService = container.get(SchemaService)
+        await schemaService.load()
+        repository = container.get<TeamMarketOfferRepository>("TeamMarketOfferRepository")
+        sellerUserId = createUser()
+        sellerPaymentTeamId = createTeam()
+        salePlayerId = createPlayer()
+    })
+
+    afterEach(() => schemaService.close())
+
+    it("creates and retrieves an offer with exact diamond amount and nullable fields", () => {
+        const offer = bid("100000000000000000000000000000000000001")
+        assert.ok(offer._id)
+        assert.equal(offer.diamondAmount, "100000000000000000000000000000000000001")
+        assert.equal(offer.settlementTransactionId, null)
+        assert.equal(offer.expires, null)
+        assert.ok(offer.dateCreated)
+        assert.ok(offer.lastUpdated)
+        assert.deepEqual(repository.get(offer._id), offer)
+        assert.equal(repository.get("missing"), undefined)
+    })
+
+    it("updates status while preserving creation date", () => {
+        const offer = listing({dateCreated: "2025-01-01T00:00:00.000Z"})
+        const saved = repository.put({...offer, status: TeamMarketOfferStatus.CANCELLED, dateCreated: "2026-01-01T00:00:00.000Z"})
+        assert.equal(saved.dateCreated, offer.dateCreated)
+        assert.equal(saved.status, TeamMarketOfferStatus.CANCELLED)
+        assert.deepEqual(repository.get(saved._id!), saved)
+    })
+
+    it("finds only pending public listings for a player", () => {
+        const expected = listing()
+        bid("200")
+        listing({salePlayerId: createPlayer()})
+        listing({status: TeamMarketOfferStatus.CANCELLED})
+        assert.deepEqual(repository.getPendingSaleListingByPlayerId(salePlayerId), expected)
+        assert.equal(repository.getPendingSaleListingByPlayerId(createPlayer()), undefined)
+    })
+
+    it("filters pending public listings by seller", () => {
+        const expected = listing()
+        bid("200")
+        listing({sellerUserId: createUser(), salePlayerId: createPlayer()})
+        listing({status: TeamMarketOfferStatus.CANCELLED})
+        assert.deepEqual(repository.listSaleListingsBySellerUserId(sellerUserId), [expected])
+    })
+
+    it("sorts pending bids exactly, excluding public listings and other players", () => {
+        const low = bid("100000000000000000000000000000000000000")
+        const high = bid("100000000000000000000000000000000000001")
+        bid("999999999999999999999999999999999999999", {status: TeamMarketOfferStatus.CANCELLED})
+        bid("999999999999999999999999999999999999999", {salePlayerId: createPlayer()})
+        listing({diamondAmount: "999999999999999999999999999999999999999"})
+        assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [high, low])
+        assert.deepEqual(repository.getHighestPendingByPlayerId(salePlayerId), high)
+        assert.equal(repository.getHighestPendingByPlayerId(createPlayer()), undefined)
+    })
+
+    it("filters bids by buyer and optionally player", () => {
+        const first = bid("100", {dateCreated: "2025-01-01T00:00:00.000Z"})
+        const second = bid("200", {buyerUserId: first.buyerUserId, salePlayerId: createPlayer(), dateCreated: "2025-01-02T00:00:00.000Z"})
+        bid("300")
+        bid("400", {buyerUserId: first.buyerUserId, status: TeamMarketOfferStatus.CANCELLED})
+        listing({sellerUserId: first.buyerUserId!, salePlayerId: createPlayer()})
+        assert.deepEqual(repository.listPendingByBuyerUserId(first.buyerUserId!), [second, first])
+        assert.deepEqual(repository.listPendingByBuyerUserIdAndPlayerId(first.buyerUserId!, salePlayerId), [first])
+    })
+
+    it("paginates pending public listings newest first", () => {
+        const first = listing({dateCreated: "2025-01-01T00:00:00.000Z"})
+        const second = listing({salePlayerId: createPlayer(), dateCreated: "2025-01-02T00:00:00.000Z"})
+        const third = listing({salePlayerId: createPlayer(), dateCreated: "2025-01-03T00:00:00.000Z"})
+        bid("500")
+        listing({status: TeamMarketOfferStatus.CANCELLED})
+        assert.deepEqual(repository.listPendingSaleListings(), [third, second, first])
+        assert.deepEqual(repository.listPendingSaleListings({limit: 2}), [third, second])
+        assert.deepEqual(repository.listPendingSaleListings({limit: 2, offset: 2}), [first])
+        assert.deepEqual(repository.listPendingSaleListings({offset: 1}), [second, first])
+    })
+
+    it("returns one highest pending bid per player for the seller, with original tie breaking", () => {
+        const first = bid("900000000000000000001", {dateCreated: "2025-01-01T00:00:00.000Z"})
+        bid(first.diamondAmount, {dateCreated: "2025-01-02T00:00:00.000Z"})
+        const second = bid("900000000000000000002", {salePlayerId: createPlayer()})
+        bid("999999999999999999999", {sellerUserId: createUser()})
+        bid("999999999999999999999", {status: TeamMarketOfferStatus.CANCELLED})
+        listing({diamondAmount: "999999999999999999999"})
+        assert.deepEqual(repository.getHighestBidsForUserPlayers(sellerUserId), [second, first])
+    })
+
+    it("rejects duplicate pending public listings and permits a replacement after cancellation", () => {
+        const first = listing()
+        assert.throws(() => listing(), /UNIQUE constraint failed/)
+        repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
+        assert.ok(listing()._id)
+    })
+
+    it("rejects duplicate pending bids by the same buyer for the same player", () => {
+        const first = bid("100")
+        assert.throws(() => bid("200", {buyerUserId: first.buyerUserId}), /UNIQUE constraint failed/)
+        repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
+        assert.ok(bid("200", {buyerUserId: first.buyerUserId})._id)
+    })
+
+    it("enforces foreign keys", () => {
+        assert.throws(() => listing({salePlayerId: "missing"}), /FOREIGN KEY constraint failed/)
+    })
+
+    it("rolls back a failed market transaction", () => {
+        assert.throws(() => schemaService.transaction(() => {
+            listing()
+            bid("200")
+            throw new Error("Rollback")
+        }), /Rollback/)
+        assert.deepEqual(repository.listPendingSaleListings(), [])
+        assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [])
+    })
+})

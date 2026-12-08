@@ -6,10 +6,10 @@
                     ${actions ? $h`<th class="action"></th>` : $h` `}
                     <th class="image"></th>
                     <th @click=${sortPitchers} data-sort="fullName" class="name">Name</th>
-                    
+
                     <th class="stamina" data-sort="stamina">🪫</th>  
                     ${showAskingPrice ? $h`<th class="numeric-cell">Cost</th>` : $h` `}
-                                      
+
 
                     <th @click=${sortPitchers} class="numeric-cell" data-sort="throws">Throws</th>
                     <th @click=${sortPitchers} class="numeric-cell" data-sort="hits">Bats</th>
@@ -48,7 +48,7 @@
             </thead>
             <tbody>
                 ${displayPitchers?.length > 0 ? $h`
-                
+
                     ${displayPitchers?.map( (p,index) => $h`
                         <tr class="${p.isNextStarter ? $h`next-starter` : $h` `}">
 
@@ -77,17 +77,17 @@
                                 ` : $h`<span />`}
                             </td>
 
-                            
+
 
                             <td class="name">
 
                                 ${p?._id ? $h`
                                     <a href="${universeWebService.startDateLink(`/p/${p._id}`)}">${p.fullName}</a><br />
-                                    ${p.team ? $h`<span class="position">${teamWebService.getTeamName(p.team)}</span> - ` : $h` `} <span class="position">${p.primaryPosition}</span> ${startIndex > 0 ? $h`<span class="position">${teamComponentService.getBullpenRoleDisplyForSpot(startIndex + index)}</span>` : $h` `}
+                                    ${p.team ? $h`<span class="position">${teamWebService.getTeamName(p.team)}</span> - ` : $h` `} <span class="position">${p.primaryPosition}</span> ${startIndex > 0 ? $h`<span class="position">${teamRosterComponentService.getBullpenRoleDisplyForSpot(startIndex + index)}</span>` : $h` `}
                                 ` : $h`
                                     <a href="${universeWebService.startDateLink(`/players/?position=P&rank=0`)}" style="font-weight: normal;">${p.fullName}</a><br />
                                 `}
-                                
+
                             </td>
 
 
@@ -113,7 +113,7 @@
                                 <td class="numeric-cell">${universeWebService.displayDiamonds(p.askingPrice)}</td>
                             ` : $h` `}                            
 
-                            
+
                             <td>${p?.throws}</td>
                             <td>${p?.hits}</td>
                             <td>${badge(p?.overallRating)}</td>
@@ -154,7 +154,7 @@
                         <tr>
                             <td colspan="22">No pitchers on roster.</td>
                         </tr>
-                
+
                 `}
             </tbody>                            
         </table>
@@ -177,7 +177,8 @@
   import { UniverseWebService } from "../../service/universe-web-service.ts"
   import { TeamWebService } from "../../service/team-web-service.ts"
   import StaminaBar from "../common/stamina-bar.f7.html"
-  import { TeamComponentService } from "../../service/team-component-service.ts"
+  import { TeamRosterComponentService } from "../../service/team-roster-component-service.ts";
+
 
 
   export default (props, { $, $on, $f7, $h, $update }) => {
@@ -187,7 +188,7 @@
     let pagingService = ContainerService.getInstance(PagingService)
     let universeWebService = ContainerService.getInstance(UniverseWebService)
     let teamWebService = ContainerService.getInstance(TeamWebService)
-    let teamComponentService = ContainerService.getInstance(TeamComponentService)
+    let teamRosterComponentService = ContainerService.getInstance(TeamRosterComponentService)
 
     const badge = (rating) => {
       if (rating == null) return ""
@@ -227,7 +228,7 @@
 
     }
 
-    
+
     return $render
   }
 </script>

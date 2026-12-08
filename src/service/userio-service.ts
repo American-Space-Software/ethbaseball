@@ -1,6 +1,5 @@
+import { Player } from "../repository/dtos.js"
 import { inject, injectable } from 'inversify'
-import { Player } from '../dto/player.js'
-
 import Table from "cli-table3"
 import colors from "@colors/colors"
 import { GameViewModel, LastPlay } from './data/game-service.js'

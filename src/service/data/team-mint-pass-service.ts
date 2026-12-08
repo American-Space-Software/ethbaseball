@@ -1,9 +1,9 @@
 import { inject, injectable } from "inversify";
 
-import { TeamMintPass } from "../../dto/team-mint-pass.js";
 import { TeamMintPassRepository } from "../../repository/team-mint-pass-repository.js";
 import dayjs from "dayjs";
 import random from 'crypto-random-bigint';
+import { TeamMintPass } from "../../repository/dtos.js";
 
 
 
@@ -12,53 +12,54 @@ class TeamMintPassService {
 
     @inject("TeamMintPassRepository")
     private teamMintPassRepository:TeamMintPassRepository
-    
+
     constructor(
     ) {}
 
-    async delete(dmp:TeamMintPass, options?:any): Promise<void> {
-        return this.teamMintPassRepository.delete(dmp, options)
+    delete(dmp:TeamMintPass): void {
+        return this.teamMintPassRepository.delete(dmp)
     }
 
-    async getByAddressAndTeamId(address:string, teamId:string, options?:any): Promise<TeamMintPass[]> {
-        return this.teamMintPassRepository.getByAddressAndTeamId(address, teamId, options)
+    getByAddressAndTokenId(address:string, tokenId:number): TeamMintPass[] {
+        return this.teamMintPassRepository.getByAddressAndTokenId(address, tokenId)
     }
 
-    async generateTeamMintPass(to:string, tokenId:number, ethCost:string, totalDiamonds:string, options?:any): Promise<TeamMintPass> {
+    generateTeamMintPass(to:string, tokenId:number, ethCost:string, totalDiamonds:string): TeamMintPass {
 
         let expires = dayjs(new Date(new Date().toUTCString())).add(1, 'year').toDate().getTime() / 1000
 
-        let teamMintPass = new TeamMintPass()
-
-        Object.assign(teamMintPass, {
+        let teamMintPass:TeamMintPass = {
             _id: random(256).toString(),
-            to:to,
+            to: to,
             tokenId: tokenId,
             ethCost: ethCost,
-            totalDiamonds:totalDiamonds,
-            expires: expires
-        })
+            totalDiamonds: totalDiamonds,
+            expires: expires,
+            r: null,
+            s: null,
+            v: null,
+            lastUpdated: null,
+            dateCreated: null
+        }
 
-        await this.teamMintPassRepository.put(teamMintPass, options)
-
-        return teamMintPass
+        return this.teamMintPassRepository.put(teamMintPass)
     }
 
 
-    async get(id:number, options?:any): Promise<TeamMintPass> {
-        return this.teamMintPassRepository.get(id, options)
+    get(id:string): TeamMintPass | undefined {
+        return this.teamMintPassRepository.get(id)
     }
 
-    async put(dmp:TeamMintPass, options?:any) : Promise<TeamMintPass> {
-        return this.teamMintPassRepository.put(dmp, options)
+    put(dmp:TeamMintPass): TeamMintPass {
+        return this.teamMintPassRepository.put(dmp)
     }
 
-    async getByTeamId(teamId:string, options?:any): Promise<TeamMintPass[]> {
-        return this.teamMintPassRepository.getByTeamId(teamId, options)
+    getByTokenId(tokenId:number): TeamMintPass[] {
+        return this.teamMintPassRepository.getByTokenId(tokenId)
     }
 
-    async getByAddress(address:string, options?:any): Promise<TeamMintPass[]> {
-        return this.teamMintPassRepository.getByAddress(address, options)
+    getByAddress(address:string): TeamMintPass[] {
+        return this.teamMintPassRepository.getByAddress(address)
     }
 
 

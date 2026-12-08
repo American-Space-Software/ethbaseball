@@ -29,7 +29,6 @@
     import { Position } from 'baseball-sim-engine';
 
 
-    import { TeamComponentService } from "../../service/team-component-service.ts"
     import { LeagueComponentService } from "../../service/league-component-service.ts"
 
     export default (props, { $on, $, $f7, $onMounted, $update }) => {
@@ -43,7 +42,6 @@
         let pagingService = ContainerService.getInstance(PagingService)
         let loginWebService = ContainerService.getInstance(LoginWebService)
         let teamWebService = ContainerService.getInstance(TeamWebService)
-        let teamComponentService = ContainerService.getInstance(TeamComponentService)
         let universeWebService = ContainerService.getInstance(UniverseWebService)
         let leagueComponentService = ContainerService.getInstance(LeagueComponentService)
 
@@ -71,7 +69,7 @@
             $update()
         })
 
-        
+
         return $render
 
     }

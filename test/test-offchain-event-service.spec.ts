@@ -1,301 +1,402 @@
-import assert from "assert"
+import assert from "node:assert/strict"
+
+import { Container } from "inversify"
 
 import { getContainer } from "./inversify.config.js"
 
 import { SchemaService } from "../src/service/data/schema-service.js"
 import { OffchainEventService } from "../src/service/data/offchain-event-service.js"
-import { PlayerService } from "../src/service/data/player-service.js"
-import { TeamService } from "../src/service/data/team-service.js"
-import { LeagueService } from "../src/service/data/league-service.js"
-import { OwnerService } from "../src/service/data/owner-service.js"
+import { ContractType, OffChainEventSource } from "../src/service/enums.js"
 
-import { Player } from "../src/dto/player.js"
-import { Team } from "../src/dto/team.js"
-import { League } from "../src/dto/league.js"
-import { Owner } from "../src/dto/owner.js"
 
-import { ContractType, DEFAULT_MAX_PITCH_COUNT, OffChainEventSource, PersonalityType } from "../src/service/enums.js"
-import { Handedness, PitchType, Position } from "baseball-sim-engine"
+describe("OffchainEventService", () => {
 
-import { v4 as uuidv4 } from "uuid"
+    let container: Container
+    let service: OffchainEventService
+    let schemaService: SchemaService
 
-describe("OffchainEventService", async () => {
+    const fromTeamId = "team-1"
+    const toTeamId = "team-2"
+    const playerId = "player-1"
+    const zeroAddress = "0x0000000000000000000000000000000000000000"
 
-    let service:OffchainEventService
-    let playerService:PlayerService
-    let teamService:TeamService
-    let leagueService:LeagueService
-    let ownerService:OwnerService
-    let schemaService:SchemaService
+    const source = {
+        type: "test"
+    } as OffChainEventSource
 
-    let player:Player
-    let fromTeam:Team
-    let toTeam:Team
-
-    before("", async () => {
-
-        let container = getContainer()
-
-        service = container.get(OffchainEventService)
-        playerService = container.get(PlayerService)
-        teamService = container.get(TeamService)
-        leagueService = container.get(LeagueService)
-        ownerService = container.get(OwnerService)
+    beforeEach(async () => {
+        container = getContainer()
         schemaService = container.get(SchemaService)
 
         await schemaService.load()
 
-        player = await createTestPlayer()
-        fromTeam = await createTestTeam("From Team")
-        toTeam = await createTestTeam("To Team")
+        service = container.get(OffchainEventService)
 
+        schemaService.getDatabase().prepare(`
+            INSERT INTO player (
+                _id, firstName, lastName, primaryPosition,
+                zodiacSign, personalityType, pitchingProfile,
+                hittingProfile, throws, hits, isRetired,
+                age, stamina, overallRating, pitchRatings,
+                hittingRatings, potentialOverallRating,
+                potentialPitchRatings, potentialHittingRatings
+            )
+            VALUES (
+                ?, 'Test', 'Player', 'P',
+                'Taurus', 'ENFJ', '{}',
+                '{}', 'R', 'R', 0,
+                25, 100, 50, '{}',
+                '{}', 60, '{}', '{}'
+            )
+        `).run(playerId)
     })
 
-    it("should create a team mint event", async () => {
+    afterEach(() => {
+        schemaService.close()
+    })
 
-        let source:OffChainEventSource = {
-            type: "test"
-        } as OffChainEventSource
+    it("creates a team mint event", () => {
+        const created = service.createTeamMintEvent(
+            toTeamId,
+            "100",
+            source,
+            "tx-team-mint-xyz"
+        )
 
-        let created = await service.createTeamMintEvent(toTeam._id, "100", source, "tx-team-mint-xyz")
+        const fetched = service.get(created._id)
 
-        let fetched = await service.get(created._id)
-
+        assert.ok(fetched)
         assert.equal(fetched._id, created._id)
         assert.equal(fetched.contractType, ContractType.DIAMONDS)
         assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.fromAddress, "0x0000000000000000000000000000000000000000")
-        assert.equal(fetched.toTeamId, toTeam._id)
+        assert.equal(fetched.fromAddress, zeroAddress)
+        assert.equal(fetched.toTeamId, toTeamId)
         assert.equal(fetched.amount, "100")
         assert.equal(fetched.transactionId, "tx-team-mint-xyz")
-        assert.equal(fetched.source.type, "test")
-
+        assert.deepEqual(fetched.source, source)
     })
 
-    it("should not create a team mint event with a negative amount", async () => {
-
-        let source:OffChainEventSource = {
-            type: "test"
-        } as OffChainEventSource
-
-        await assert.rejects(
-            async () => service.createTeamMintEvent(toTeam._id, "-1", source, "tx-team-mint-negative"),
-            /Mint amount can not be negative./
+    it("returns the persisted mint event including timestamps", () => {
+        const created = service.createTeamMintEvent(
+            toTeamId,
+            "100",
+            source,
+            "tx-team-mint-xyz"
         )
 
+        assert.ok(created.dateCreated)
+        assert.ok(created.lastUpdated)
+        assert.deepEqual(service.get(created._id), created)
     })
 
-    it("should create a team burn event", async () => {
+    it("does not create a team mint event with a negative amount", () => {
+        assert.throws(() => {
+            service.createTeamMintEvent(
+                toTeamId,
+                "-1",
+                source,
+                "tx-team-mint-negative"
+            )
+        }, /Mint amount can not be negative./)
 
-        let created = await service.createTeamBurnEvent(fromTeam._id, "50", "tx-team-burn-xyz")
+        assert.deepEqual(service.listAll(), [])
+    })
 
-        let fetched = await service.get(created._id)
+    it("allows a team mint event with a zero amount", () => {
+        const created = service.createTeamMintEvent(
+            toTeamId,
+            "0",
+            source,
+            "tx-team-mint-zero"
+        )
 
+        assert.equal(created.amount, "0")
+        assert.equal(service.listAll().length, 1)
+    })
+
+    it("creates a team burn event", () => {
+        const created = service.createTeamBurnEvent(
+            fromTeamId,
+            "50",
+            "tx-team-burn-xyz"
+        )
+
+        const fetched = service.get(created._id)
+
+        assert.ok(fetched)
         assert.equal(fetched._id, created._id)
         assert.equal(fetched.contractType, ContractType.DIAMONDS)
         assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.toAddress, "0x0000000000000000000000000000000000000000")
-        assert.equal(fetched.fromTeamId, fromTeam._id)
+        assert.equal(fetched.toAddress, zeroAddress)
+        assert.equal(fetched.fromTeamId, fromTeamId)
         assert.equal(fetched.amount, "50")
         assert.equal(fetched.transactionId, "tx-team-burn-xyz")
-
     })
 
-    it("should not create a team burn event with a zero amount", async () => {
+    it("does not create a team burn event with a zero amount", () => {
+        assert.throws(() => {
+            service.createTeamBurnEvent(
+                fromTeamId,
+                "0",
+                "tx-team-burn-zero"
+            )
+        }, /Burn amount can not be negative./)
 
-        await assert.rejects(
-            async () => service.createTeamBurnEvent(fromTeam._id, "0", "tx-team-burn-zero"),
-            /Burn amount can not be negative./
+        assert.deepEqual(service.listAll(), [])
+    })
+
+    it("does not create a team burn event with a negative amount", () => {
+        assert.throws(() => {
+            service.createTeamBurnEvent(
+                fromTeamId,
+                "-1",
+                "tx-team-burn-negative"
+            )
+        }, /Burn amount can not be negative./)
+
+        assert.deepEqual(service.listAll(), [])
+    })
+
+    it("creates a team burn event with a source", () => {
+        const created = service.createTeamBurnEventWithSource(
+            fromTeamId,
+            "50",
+            "tx-team-burn-xyz",
+            source
         )
 
-    })
+        const fetched = service.get(created._id)
 
-    it("should create a player transfer event", async () => {
-
-        let created = await service.createPlayerTransferEvent(fromTeam._id, toTeam._id, player._id, "tx-player-transfer-xyz")
-
-        let fetched = await service.get(created._id)
-
-        assert.equal(fetched._id, created._id)
-        assert.equal(fetched.contractType, ContractType.PLAYERS)
+        assert.ok(fetched)
+        assert.equal(fetched.contractType, ContractType.DIAMONDS)
         assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.fromTeamId, fromTeam._id)
-        assert.equal(fetched.toTeamId, toTeam._id)
-        assert.equal(fetched.playerId, player._id)
-        assert.equal(fetched.transactionId, "tx-player-transfer-xyz")
-
+        assert.equal(fetched.toAddress, zeroAddress)
+        assert.equal(fetched.fromTeamId, fromTeamId)
+        assert.equal(fetched.amount, "50")
+        assert.equal(fetched.transactionId, "tx-team-burn-xyz")
+        assert.deepEqual(fetched.source, source)
     })
 
-    it("should create a free agent transfer event", async () => {
+    it("does not create a team burn event with a source and zero amount", () => {
+        assert.throws(() => {
+            service.createTeamBurnEventWithSource(
+                fromTeamId,
+                "0",
+                "tx-team-burn-zero",
+                source
+            )
+        }, /Burn amount can not be negative./)
 
-        let created = await service.createFreeAgentTransferEvent(toTeam._id, player._id, "tx-free-agent-xyz")
-
-        let fetched = await service.get(created._id)
-
-        assert.equal(fetched._id, created._id)
-        assert.equal(fetched.contractType, ContractType.PLAYERS)
-        assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.toTeamId, toTeam._id)
-        assert.equal(fetched.playerId, player._id)
-        assert.equal(fetched.transactionId, "tx-free-agent-xyz")
-
+        assert.deepEqual(service.listAll(), [])
     })
 
-    it("should create a player drop transfer event", async () => {
+    it("does not create a team burn event with a source and negative amount", () => {
+        assert.throws(() => {
+            service.createTeamBurnEventWithSource(
+                fromTeamId,
+                "-1",
+                "tx-team-burn-negative",
+                source
+            )
+        }, /Burn amount can not be negative./)
 
-        let created = await service.createPlayerDropTransferEvent(fromTeam._id, player._id, "tx-player-drop-xyz")
-
-        let fetched = await service.get(created._id)
-
-        assert.equal(fetched._id, created._id)
-        assert.equal(fetched.contractType, ContractType.PLAYERS)
-        assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.fromTeamId, fromTeam._id)
-        assert.equal(fetched.playerId, player._id)
-        assert.equal(fetched.transactionId, "tx-player-drop-xyz")
-
+        assert.deepEqual(service.listAll(), [])
     })
 
-    it("should create a player experience event", async () => {
-
-        let source:OffChainEventSource = {
-            type: "test"
-        } as OffChainEventSource
-
-        let created = await service.createPlayerExperienceEvent(toTeam._id, player._id, "25", source, "tx-player-experience-xyz")
-
-        let fetched = await service.get(created._id)
-
-        assert.equal(fetched._id, created._id)
-        assert.equal(fetched.contractType, ContractType.EXPERIENCE)
-        assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.toTeamId, toTeam._id)
-        assert.equal(fetched.playerId, player._id)
-        assert.equal(fetched.amount, "25")
-        assert.equal(fetched.transactionId, "tx-player-experience-xyz")
-        assert.equal(fetched.source.type, "test")
-
-    })
-
-
-    it("should create a player transfer event", async () => {
-
-        let created = await service.createPlayerTransferEvent(
-            fromTeam._id,
-            toTeam._id,
-            player._id,
+    it("creates a player transfer event", () => {
+        const created = service.createPlayerTransferEvent(
+            fromTeamId,
+            toTeamId,
+            playerId,
             "tx-player-transfer-xyz"
         )
 
-        let fetched = await service.get(created._id)
+        const fetched = service.get(created._id)
 
+        assert.ok(fetched)
         assert.equal(fetched._id, created._id)
         assert.equal(fetched.contractType, ContractType.PLAYERS)
         assert.equal(fetched.event, "Transfer")
-        assert.equal(fetched.fromTeamId, fromTeam._id)
-        assert.equal(fetched.toTeamId, toTeam._id)
-        assert.equal(fetched.playerId, player._id)
+        assert.equal(fetched.fromTeamId, fromTeamId)
+        assert.equal(fetched.toTeamId, toTeamId)
+        assert.equal(fetched.playerId, playerId)
         assert.equal(fetched.transactionId, "tx-player-transfer-xyz")
-
     })
 
+    it("creates a free agent transfer event", () => {
+        const created = service.createFreeAgentTransferEvent(
+            toTeamId,
+            playerId,
+            "tx-free-agent-xyz"
+        )
 
-    async function createTestTeam(name:string): Promise<Team> {
+        const fetched = service.get(created._id)
 
-        let owner:Owner = await ownerService.getOrCreate(`owner-${uuidv4()}`)
+        assert.ok(fetched)
+        assert.equal(fetched._id, created._id)
+        assert.equal(fetched.contractType, ContractType.PLAYERS)
+        assert.equal(fetched.event, "Transfer")
+        assert.equal(fetched.fromTeamId, null)
+        assert.equal(fetched.toTeamId, toTeamId)
+        assert.equal(fetched.playerId, playerId)
+        assert.equal(fetched.transactionId, "tx-free-agent-xyz")
+    })
 
-        let league:League = new League()
-        await leagueService.put(league)
+    it("creates a player drop transfer event", () => {
+        const created = service.createPlayerDropTransferEvent(
+            fromTeamId,
+            playerId,
+            "tx-player-drop-xyz"
+        )
 
-        let team:Team = Object.assign(new Team(), {
-            _id: uuidv4(),
-            name: name,
-            ownerId: owner._id,
-            rating: { rating: 1500 },
-            isGhost: false,
-            leagueId: league._id,
-            overallRecord: {
-                wins: 0,
-                losses: 0
-            },
-            finances: {},
-            colors: {},
-            diamondBalance: "0",
-            longTermRating: 1500,
-            seasonRating: 1500,
-            tokenId: Math.floor(Math.random() * 1000000000),
-            developmentStrategy: { budgetPercent: 50 }
-        })
+        const fetched = service.get(created._id)
 
-        await teamService.put(team)
+        assert.ok(fetched)
+        assert.equal(fetched._id, created._id)
+        assert.equal(fetched.contractType, ContractType.PLAYERS)
+        assert.equal(fetched.event, "Transfer")
+        assert.equal(fetched.fromTeamId, fromTeamId)
+        assert.equal(fetched.toTeamId, null)
+        assert.equal(fetched.playerId, playerId)
+        assert.equal(fetched.transactionId, "tx-player-drop-xyz")
+    })
 
-        return team
+    it("creates a player experience event", () => {
+        const created = service.createPlayerExperienceEvent(
+            toTeamId,
+            playerId,
+            "25",
+            source,
+            "tx-player-experience-xyz"
+        )
 
-    }
+        const fetched = service.get(created._id)
 
-    async function createTestPlayer(): Promise<Player> {
+        assert.ok(fetched)
+        assert.equal(fetched._id, created._id)
+        assert.equal(fetched.contractType, ContractType.EXPERIENCE)
+        assert.equal(fetched.event, "Transfer")
+        assert.equal(fetched.toTeamId, toTeamId)
+        assert.equal(fetched.playerId, playerId)
+        assert.equal(fetched.amount, "25")
+        assert.equal(fetched.transactionId, "tx-player-experience-xyz")
+        assert.deepEqual(fetched.source, source)
+    })
 
-        let player:Player = new Player()
+    it("generates separate event ids for events belonging to the same transaction", () => {
+        const first = service.createTeamMintEvent(
+            toTeamId,
+            "100",
+            source,
+            "transaction-1"
+        )
 
-        player._id = uuidv4()
-        player.firstName = "Bob"
-        player.lastName = "Smith"
-        player.zodiacSign = "ZOD"
-        player.age = 18
-        player.stamina = 1
-        player.maxPitchCount = DEFAULT_MAX_PITCH_COUNT
-        player.primaryPosition = Position.CATCHER
-        player.overallRating = 60
-        player.isRetired = false
-        player.personalityType = PersonalityType.ENFJ
+        const second = service.createTeamMintEvent(
+            toTeamId,
+            "200",
+            source,
+            "transaction-1"
+        )
 
-        player.pitchingProfile = {
-            controlDelta: .02,
-            movementDelta: .16,
-            pitches: [PitchType.FF],
-            powerDelta: -.02,
-            vsSameHandDelta: -.02,
-            contactProfile: {
-                groundball: 20,
-                flyBall: 60,
-                lineDrive: 20
-            }
-        }
+        assert.notEqual(first._id, second._id)
+        assert.equal(first.transactionId, second.transactionId)
+        assert.equal(service.listByPage({ limit: 1 }).length, 2)
+    })
 
-        player.hittingProfile = {
-            contactDelta: -0.02,
-            gapPowerDelta: -0.16,
-            homerunPowerDelta: -.02,
-            plateDisciplineDelta: -.02,
-            defenseDelta: 0.05,
-            speedDelta: -.16,
-            vsSameHandDelta: 0.32999999999999974,
-            stealsDelta: .0,
-            armDelta: .0,
-            contactProfile: {
-                groundball: 20,
-                flyBall: 60,
-                lineDrive: 20
-            }
-        }
+    it("preserves large mint amounts without losing precision", () => {
+        const amount = "99999999999999999999999999999999999999"
 
-        player.throws = Handedness.R
-        player.hits = Handedness.L
+        const created = service.createTeamMintEvent(
+            toTeamId,
+            amount,
+            source,
+            "tx-team-mint-large"
+        )
 
-        player.hittingRatings = playerService.calculateHittingRatings(player, player.overallRating)
-        player.pitchRatings = playerService.calculatePitchRatings(player, player.overallRating)
+        assert.equal(created.amount, amount)
+        assert.equal(service.get(created._id)?.amount, amount)
+    })
 
-        player.potentialOverallRating = 75
-        player.potentialHittingRatings = playerService.calculateHittingRatings(player, player.potentialOverallRating)
-        player.potentialPitchRatings = playerService.calculatePitchRatings(player, player.potentialOverallRating)
+    it("normalizes burn amounts using BigInt", () => {
+        const created = service.createTeamBurnEvent(
+            fromTeamId,
+            "00050",
+            "tx-team-burn-xyz"
+        )
 
-        await playerService.put(player)
+        assert.equal(created.amount, "50")
+    })
 
-        return player
+    it("normalizes experience amounts using BigInt", () => {
+        const created = service.createPlayerExperienceEvent(
+            toTeamId,
+            playerId,
+            "00025",
+            source,
+            "tx-player-experience-xyz"
+        )
 
-    }
+        assert.equal(created.amount, "25")
+    })
 
-    after("After", async () => {
+    it("updates the team balance through mint and burn events", () => {
+        service.createTeamMintEvent(
+            toTeamId,
+            "1000",
+            source,
+            "tx-mint"
+        )
+
+        service.createTeamBurnEvent(
+            toTeamId,
+            "250",
+            "tx-burn"
+        )
+
+        assert.equal(
+            service.getBalanceForTeamId(ContractType.DIAMONDS, toTeamId),
+            "750"
+        )
+    })
+
+    it("updates the player experience balance through experience events", () => {
+        service.createPlayerExperienceEvent(
+            toTeamId,
+            playerId,
+            "25",
+            source,
+            "tx-experience-1"
+        )
+
+        service.createPlayerExperienceEvent(
+            toTeamId,
+            playerId,
+            "50",
+            source,
+            "tx-experience-2"
+        )
+
+        assert.equal(
+            service.getBalanceByPlayerIdAndContractType(ContractType.EXPERIENCE, playerId),
+            "75"
+        )
+    })
+
+    it("rolls back events created inside a failed transaction", () => {
+        assert.throws(() => {
+            schemaService.transaction(() => {
+                service.createTeamMintEvent(
+                    toTeamId,
+                    "100",
+                    source,
+                    "tx-team-mint-xyz"
+                )
+
+                throw new Error("Rollback")
+            })
+        }, /Rollback/)
+
+        assert.deepEqual(service.listAll(), [])
     })
 
 })
