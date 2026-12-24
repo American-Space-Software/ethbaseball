@@ -3,10 +3,10 @@ import { getContainer } from "./inversify.config.js"
 
 import {  PlayerService } from "../src/service/data/player-service.js"
 import { SchemaService } from "../src/service/data/schema-service.js"
-import { createPlayer } from "../src/repository/player-repository.js"
-import { Player } from "../src/repository/dtos.js"
+import { ethers } from "ethers"
+import { Player, League, Season } from "../src/repository/dtos.js"
 import assert from "assert"
-import { HittingProfile, PitchingProfile, PersonalityType, DEFAULT_MAX_PITCH_COUNT } from "../src/service/enums.js"
+import { HittingProfile, PitchingProfile, PersonalityType, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT } from "../src/service/enums.js"
 import dayjs from "dayjs"
 import { Position, Handedness, PitchType } from 'baseball-sim-engine';
 
@@ -365,6 +365,9 @@ describe('PlayerService', () => {
 
         assert.equal(player.primaryPosition, Position.SECOND_BASE)
         assert.equal(player.fullName, "Anna Von")
+        assert.equal(player.contract, null)
+        assert.deepEqual(player.completeContracts, [])
+        assert.equal(service.get(player._id), undefined)
         assert.equal(player.throws, "R")
         assert.equal(player.hits, "R")
 
@@ -472,12 +475,164 @@ describe('PlayerService', () => {
 
 
 
+    it("creates a seven-year rookie contract with three pre-arbitration and four arbitration years", () => {
+        const player = createTestPlayer()
+
+        service.createRookieContract(player)
+
+        assert.equal(player.contract?.isRookie, true)
+        assert.equal(player.contract?.years.length, 7)
+        assert.deepEqual(player.contract?.years.map(year => year.isPreArbitration), [true, true, true, false, false, false, false])
+        assert.deepEqual(player.contract?.years.map(year => year.isArbitration), [false, false, false, true, true, true, true])
+        assert.ok(player.contract?.years.every(year => !year.complete && year.salary == undefined))
+    })
+
+    it("starts at five times arbitration and reaches arbitration after thirty days", () => {
+        const base = ethers.parseUnits("10000000", "ether")
+        assert.equal(service.getFreeAgentSalary(70, 70, 0), (base * 5n).toString())
+        assert.equal(service.getFreeAgentSalary(70, 70, 15), (base * 3n / 2n).toString())
+        assert.equal(service.getFreeAgentSalary(70, 70, 30), base.toString())
+        assert.equal(service.getFreeAgentSalary(70, 70, 300), base.toString())
+        assert.equal(service.getFreeAgentSalary(70, 70, -1), (base * 5n).toString())
+    })
+
+    it("decreases the free agent salary every day until the arbitration floor", () => {
+        let previous = BigInt(service.getFreeAgentSalary(70, 70, 0))
+        for (let day = 1; day <= 30; day++) {
+            const current = BigInt(service.getFreeAgentSalary(70, 70, day))
+            assert.ok(current < previous)
+            previous = current
+        }
+        assert.equal(previous.toString(), service.getFreeAgentSalary(70, 70, 31))
+    })
+
+    it("uses arbitration rating adjustments, minimum and maximum as the salary reference", () => {
+        assert.equal(service.getFreeAgentSalary(1, 70, 0), ethers.parseUnits("2500000", "ether").toString())
+        assert.equal(service.getFreeAgentSalary(1, 70, 30), ethers.parseUnits("500000", "ether").toString())
+        assert.equal(service.getFreeAgentSalary(100, 50, 0), ethers.parseUnits((MAX_AAV_CONTRACT * 5).toString(), "ether").toString())
+        assert.equal(service.getFreeAgentSalary(100, 50, 30), ethers.parseUnits(MAX_AAV_CONTRACT.toString(), "ether").toString())
+        assert.equal(service.getFreeAgentSalary(70, 70, 15, 2000000, 500000), ethers.parseUnits("3000000", "ether").toString())
+    })
+
+    it("uses the simulation date and the original release date across season boundaries", () => {
+        const player = createTestPlayer()
+        player.lastTeamChange = "2029-12-20T12:00:00"
+        assert.equal(service.getDaysFreeAgent(player, "2030-01-01T12:00:00", new Date(2030, 0, 4, 12)), 15)
+        assert.equal(service.getDaysFreeAgent(player, "2030-01-01T12:00:00", new Date(2029, 11, 19, 12)), 0)
+        player.lastTeamChange = null
+        assert.equal(service.getDaysFreeAgent(player, "2030-01-01T12:00:00", new Date(2030, 0, 4, 12)), 3)
+    })
+
+    it("calculates rookie salaries by league rank", () => {
+        assert.equal(service.getSalaryModifier(1), 1)
+        assert.equal(service.getSalaryModifier(2), .5)
+        assert.equal(service.getSalaryModifier(3), .25)
+        assert.equal(service.getRookieSalary(1), MIN_AAV_CONTRACT)
+        assert.equal(service.getRookieSalary(2), MIN_AAV_CONTRACT / 2)
+        assert.equal(service.getRookieSalary(10), MIN_AAV_CONTRACT / 512)
+    })
+
+    it("calculates arbitration salaries with rookie salary floor and maximum salary ceiling", () => {
+        assert.equal(service.getArbitrationSalary(70, 70, 10000000, 250000), 10000000)
+        assert.equal(service.getArbitrationSalary(1, 70, 10000000, 250000), 250000)
+        assert.equal(service.getArbitrationSalary(100, 50, 10000000, 250000), MAX_AAV_CONTRACT)
+    })
+
+    it("creates a guaranteed multi-year free agent contract using the market countdown", () => {
+        const player = createTestPlayer()
+        player.overallRating = 70
+
+        service.createFreeAgentContract(player, 70, 15, 3)
+
+        assert.equal(player.contract?.isRookie, false)
+        assert.equal(player.contract?.years.length, 3)
+        for (const year of player.contract!.years) {
+            assert.deepEqual(year, {
+                complete: false,
+                isArbitration: false,
+                isPreArbitration: false,
+                salary: ethers.parseUnits("15000000", "ether").toString()
+            })
+        }
+    })
+
+    it("signs a rookie contract using the league minimum salary and season end date", () => {
+        const player = createTestPlayer()
+        const league = { rank: 2 } as League
+        const season = { endDate: "2027-12-31" } as Season
+        const date = new Date(2027, 0, 15, 12)
+
+        service.createRookieContract(player)
+        service.signContract(league, player, season, date)
+
+        assert.equal(player.contract?.startDate, "2027-01-15")
+        assert.equal(player.contract?.years[0].startDate, "2027-01-15")
+        assert.equal(player.contract?.years[0].endDate, "2027-12-31")
+        assert.equal(player.contract?.years[0].salary, ethers.parseUnits("250000", "ether").toString())
+        assert.equal(player.contract?.years[1].salary, undefined)
+        assert.equal(player.lastTeamChange, date.toISOString())
+    })
+
+    it("signs a free agent without changing the agreed annual salary", () => {
+        const player = createTestPlayer()
+        player.overallRating = 70
+        const league = { rank: 2 } as League
+        const season = { endDate: "2027-12-31" } as Season
+        const date = new Date(2027, 0, 15, 12)
+
+        service.createFreeAgentContract(player, 70, 0, 2)
+        service.signContract(league, player, season, date)
+
+        assert.equal(player.contract?.years[0].salary, ethers.parseUnits("50000000", "ether").toString())
+        assert.equal(player.contract?.years[0].startDate, "2027-01-15")
+        assert.equal(player.contract?.years[0].endDate, "2027-12-31")
+        assert.equal(player.contract?.years[1].startDate, undefined)
+    })
+
+    it("calculates the remaining current-year salary when releasing a rookie", () => {
+        const player = createTestPlayer()
+        service.createRookieContract(player)
+        player.contract!.years[0].salary = ethers.parseUnits("500000", "ether").toString()
+
+        assert.equal(service.getCostToDrop(player, 100, 50), ethers.parseUnits("250000", "ether").toString())
+    })
+
+    it("calculates the unpaid guaranteed salary when releasing a veteran", () => {
+        const player = createTestPlayer()
+        player.overallRating = 70
+        service.createFreeAgentContract(player, 70, 0, 3)
+        player.contract!.years[0].complete = true
+
+        assert.equal(service.getCostToDrop(player, 100, 50), ethers.parseUnits("75000000", "ether").toString())
+    })
+
+    it("calculates contract length by age", () => {
+        const cases = [[18, 7], [30, 7], [31, 6], [32, 6], [33, 5], [34, 5], [35, 4], [36, 3], [37, 2], [38, 2], [39, 1], [44, 1]]
+        for (const [age, years] of cases) {
+            assert.equal(service.getYearsContractAsk(age), years)
+        }
+    })
+
+    it("returns current and completed contract years with decimal salaries", () => {
+        const player = createTestPlayer()
+        assert.deepEqual(service.getAllContractYears(player), [])
+        player.overallRating = 70
+        service.createFreeAgentContract(player, 70, 0, 1)
+        player.contract!.years[0].complete = true
+        player.completeContracts = [player.contract!]
+        service.createFreeAgentContract(player, 70, 15, 2)
+
+        const years = service.getAllContractYears(player)
+        assert.deepEqual(years.map(year => year.salaryDecimal), [50000000, 15000000, 15000000])
+        assert.deepEqual(years.map(year => year.complete), [true, false, false])
+    })
+
     after("After", () => {
         schemaService.close()
     })
 
     function createTestPlayer(): Player {
-        return createPlayer({
+        return {
             _id: "test-player",
             transactionHash: null,
             firstName: "Bob",
@@ -511,6 +666,8 @@ describe('PlayerService', () => {
             hits: Handedness.L,
             isRetired: false,
             careerStats: null,
+            contract: null,
+            completeContracts: [],
             coverImageCid: null,
             age: 27,
             stamina: 1,
@@ -527,8 +684,14 @@ describe('PlayerService', () => {
             lastGamePlayed: null,
             lastTeamChange: null,
             lastUpdated: null,
-            dateCreated: null
-        })
+            dateCreated: null,
+            get fullName() {
+                return `${this.firstName} ${this.lastName}`
+            },
+            get displayName() {
+                return `${this.firstName.substring(0, 1).toUpperCase()}. ${this.lastName}`
+            }
+        }
     }
 
 })

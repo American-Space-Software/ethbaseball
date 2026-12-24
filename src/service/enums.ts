@@ -4,7 +4,9 @@ import { Colors, PitchingRole } from 'baseball-sim-engine';
 import { City, Stadium } from '../repository/dtos.js';
 
 const DIAMONDS_PER_DAY = 1000 
-
+const MAX_AAV_CONTRACT = 40000000
+const AVG_AAV_CONTRACT = 10000000
+const MIN_AAV_CONTRACT = 500000
 
 enum HitterPitcher {
     HITTER = "H",
@@ -24,24 +26,21 @@ interface PlayerStatLines {
     pitching: PitcherStatLine
 }
 
-// interface ContractYear {
-//     startDate?:string
-//     endDate?:string
-//     complete:boolean
-//     isArbitration:boolean
-//     isPreArbitration:boolean
-//     isPlayerOption:boolean
-//     isTeamOption:boolean
-//     salary?:string
-// }
+interface ContractYear {
+    startDate?: string
+    endDate?: string
+    complete: boolean
+    isArbitration: boolean
+    isPreArbitration: boolean
+    salary?: string
+}
 
-// interface PlayerContract {
-//     startDate?:string
-//     endDate?:string
-//     isRookie:boolean
-//     years:ContractYear[]
-// }
-
+interface PlayerContract {
+    startDate?: string
+    endDate?: string
+    isRookie: boolean
+    years: ContractYear[]
+}
 
 
 
@@ -119,8 +118,16 @@ interface TeamInfo {
 
 interface GameTeamFinance {
     totalRevenue?: string
+    gateTickets?: number
+    seasonTickets?: number
+    gateTicketRevenue?: string
+    seasonTicketRevenue?: string
+    localTvRevenue?: string
+    nationalTvRevenue?: string
+    payroll?: string
+    stadiumLease?: string
+    playerDevelopment?: string
 }
-
 
 
 
@@ -16149,57 +16156,72 @@ interface TeamLogo {
 }
 
 interface Revenue {
-    perGame:string
-    total:string
+    seasonTickets: string
+    gate: string
+    localMedia: string
+    nationalMedia: string
+    perGame: string
+    total: string
 }
 
 interface Expenses {
-  total:string
+    payroll: string
+    stadiumLease: string
+    playerDevelopment: string
+    total: string
 }
 
 interface FinanceSeason {
 
-    diamondBalance:string
+    diamondBalance: string
 
-    // currentTicketPrice:string
+    currentTicketPrice: string
 
-    homeGamesPlayed:number
-    // homeGamesRemaining:number
+    homeGamesPlayed: number
+    homeGamesRemaining: number
 
-    awayGamesPlayed:number
-    // awayGamesRemaining:number
+    awayGamesPlayed: number
+    awayGamesRemaining: number
 
-    totalGamesPlayed:number
-    // totalGamesRemaining:number
+    totalGamesPlayed: number
+    totalGamesRemaining: number
 
     expenses: {
-        seasonToDate:Expenses
-        projectedRemaining:Expenses
-        projectedTotal:Expenses
+        seasonToDate: Expenses
+        projectedRemaining: Expenses
+        projectedTotal: Expenses
     }
 
     revenue: {
         seasonToDate: Revenue
-        projectedRemaining:Revenue
+        projectedRemaining: Revenue
         projectedTotal: Revenue
     }
-    
-    // profit: {
-    //     seasonToDate: Profit
-    //     projectedRemaining:Profit
-    //     projectedTotal: Profit
-    // }
 
-    // attendance: {
-    //     seasonTicketsSold:number
-    //     seasonToDate: Attendance
-    //     projectedRemaining:Attendance
-    //     projectedTotal: Attendance
-    // }
+    profit: {
+        seasonToDate: Profit
+        projectedRemaining: Profit
+        projectedTotal: Profit
+    }
+
+    attendance: {
+        seasonTicketsSold: number
+        seasonToDate: Attendance
+        projectedRemaining: Attendance
+        projectedTotal: Attendance
+    }
 
 }
 
+interface Profit {
+    total: string
+}
 
+interface Attendance {
+    gateTickets: number
+    seasonTickets: number
+    totalAttendance: number
+}
 
 interface OverallRecord {
     _id?:string
@@ -16299,7 +16321,6 @@ interface TeamViewModel {
         isQueued:boolean
         minimumPlayerSalary:string
         developmentStrategy:DevelopmentStrategy
-        isQualified:boolean
     }
 
     players?: PlayerRowViewModel[]
@@ -16381,6 +16402,13 @@ enum NotificationStatus {
 
 
 export  {
+    MAX_AAV_CONTRACT,
+    AVG_AAV_CONTRACT, 
+    MIN_AAV_CONTRACT,     
+    ContractYear,
+    PlayerContract,
+    Profit,
+    Attendance,
     NotificationEntityType,
     NotificationEventType,
     NotificationChannel,

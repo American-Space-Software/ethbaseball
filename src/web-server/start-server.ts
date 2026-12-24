@@ -1222,89 +1222,89 @@ let startWebServer = async () => {
 
   })
 
-  app.post('/api/player/activate/:playerId/:teamId', async function (req, res) {
+  // app.post('/api/player/activate/:playerId/:teamId', async function (req, res) {
 
-    try {
+  //   try {
 
-      let playerId = req.params.playerId
-      let teamId = req.params.teamId
+  //     let playerId = req.params.playerId
+  //     let teamId = req.params.teamId
 
-      //@ts-ignore
-      let userId = req.session?.passport?.user
-      if (!userId) {
-        res.status(401)
-        return res.send("Not authorized.")
-      }
+  //     //@ts-ignore
+  //     let userId = req.session?.passport?.user
+  //     if (!userId) {
+  //       res.status(401)
+  //       return res.send("Not authorized.")
+  //     }
 
-      await refreshUniverse()
+  //     await refreshUniverse()
 
-      schemaService.transaction(() => {
-          let user: User = userService.get(userId)
-          let team:Team = teamService.get(teamId)
+  //     schemaService.transaction(() => {
+  //         let user: User = userService.get(userId)
+  //         let team:Team = teamService.get(teamId)
 
-          if (team.userId != user._id) {
-            throw new Error("Not authorized.")
-          }
+  //         if (team.userId != user._id) {
+  //           throw new Error("Not authorized.")
+  //         }
 
-          let player:Player = playerService.get(playerId)
+  //         let player:Player = playerService.get(playerId)
           
-          teamTransactionService.activatePlayer(user, team, player, new Date(universe.currentDate))
+  //         teamTransactionService.activatePlayer(user, team, player, new Date(universe.currentDate))
 
-      })
+  //     })
 
-      //Clear cache 
-      await cacheService.clearPlayersTag()
-      await cacheService.clearTeamsTag()
+  //     //Clear cache 
+  //     await cacheService.clearPlayersTag()
+  //     await cacheService.clearTeamsTag()
 
-      return res.send("success")
+  //     return res.send("success")
 
-    } catch (ex) {
-      console.log(ex)
-      res.status(500)
-      res.send(ex.message);
-    }
+  //   } catch (ex) {
+  //     console.log(ex)
+  //     res.status(500)
+  //     res.send(ex.message);
+  //   }
 
-  })
+  // })
 
-  app.post('/api/player/deactivate/:playerId', async function (req, res) {
+  // app.post('/api/player/deactivate/:playerId', async function (req, res) {
 
-    try {
+  //   try {
 
-      let playerId = req.params.playerId
+  //     let playerId = req.params.playerId
 
-      //@ts-ignore
-      let userId = req.session?.passport?.user
-      if (!userId) {
-        res.status(401)
-        return res.send("Not authorized.")
-      }
+  //     //@ts-ignore
+  //     let userId = req.session?.passport?.user
+  //     if (!userId) {
+  //       res.status(401)
+  //       return res.send("Not authorized.")
+  //     }
 
-      await refreshUniverse()
+  //     await refreshUniverse()
 
-      schemaService.transaction(() => {
-          let user: User = userService.get(userId)
-          let teams:Team[] = teamService.getByUser(user)
-          let team = teams[0]
+  //     schemaService.transaction(() => {
+  //         let user: User = userService.get(userId)
+  //         let teams:Team[] = teamService.getByUser(user)
+  //         let team = teams[0]
 
-          let player:Player = playerService.get(playerId)
+  //         let player:Player = playerService.get(playerId)
           
-          teamTransactionService.deactivatePlayer(user, team, player, new Date(universe.currentDate))
+  //         teamTransactionService.deactivatePlayer(user, team, player, new Date(universe.currentDate))
 
-      })
+  //     })
 
-      //Clear cache 
-      await cacheService.clearPlayersTag()
-      await cacheService.clearTeamsTag()
+  //     //Clear cache 
+  //     await cacheService.clearPlayersTag()
+  //     await cacheService.clearTeamsTag()
 
-      return res.send("success")
+  //     return res.send("success")
 
-    } catch (ex) {
-      console.log(ex)
-      res.status(500)
-      res.send(ex.message);
-    }
+  //   } catch (ex) {
+  //     console.log(ex)
+  //     res.status(500)
+  //     res.send(ex.message);
+  //   }
 
-  })
+  // })
 
   app.post('/api/player/list-for-sale/:playerId', async function (req, res) {
 

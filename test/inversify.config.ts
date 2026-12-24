@@ -31,6 +31,7 @@ import { GameRepository } from "../src/repository/game-repository.js";
 
 import { PlayerService } from "../src/service/data/player-service.js";
 import { OwnerRepository } from "../src/repository/owner-repository.js";
+import { ScheduleService } from "../src/service/schedule-service.js";
 
 import { UniverseService } from "../src/service/universe-service.js";
 import { ConnectService } from "../src/service/connect-service.js";
@@ -361,6 +362,7 @@ function getContainer(command?: GetContainerCommand) {
   container.bind(ChatGPTService).toSelf().inSingletonScope()
   container.bind(TeamMintPassService).toSelf().inSingletonScope()
   container.bind(DiscordService).toSelf().inSingletonScope()
+  container.bind(ScheduleService).toSelf().inSingletonScope()
 
   container.bind(DiamondService).toSelf().inSingletonScope()
   container.bind(GameService).toSelf().inSingletonScope()

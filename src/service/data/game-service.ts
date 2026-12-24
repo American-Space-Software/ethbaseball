@@ -184,6 +184,10 @@ class GameService {
         return games
     }
 
+    getIdsByLeagueAndSeason(league: League, season: Season): string[] {
+        return this.gameRepository.getIdsByLeagueAndSeason(league, season)
+    }
+
     getByTeamAndSeason(team:Team, season:Season) {
 
         let ids = this.gameRepository.getIdsByTeamAndSeason(team, season)

@@ -1,5 +1,5 @@
 import type { Colors, Count, GameSubstitution, HalfInning, Handedness, HittingRatings, PitchEnvironmentTarget, PitchRatings, Position, Score } from "baseball-sim-engine"
-import type { DevelopmentStrategy, FinanceSeason, HittingProfile, Lineup, NotificationChannel, NotificationEntityType, NotificationEventType, NotificationStatus, OffChainEventSource, OverallRecord, PersonalityType, PitchingProfile, PlayerPercentileRatings, PlayerStatLines, Rating, TeamInfo, TeamMarketOfferStatus } from "../service/enums.js"
+import type { ContractYear, DevelopmentStrategy, FinanceSeason, HittingProfile, Lineup, NotificationChannel, NotificationEntityType, NotificationEventType, NotificationStatus, OffChainEventSource, OverallRecord, PersonalityType, PitchingProfile, PlayerContract, PlayerPercentileRatings, PlayerStatLines, Rating, TeamInfo, TeamMarketOfferStatus } from "../service/enums.js"
 
 
 type HitterStatLine = PlayerStatLines["hitting"]
@@ -485,6 +485,8 @@ interface PlayerData {
     hits: Handedness
     isRetired: boolean
     careerStats: PlayerStatLines | null
+    contract: PlayerContract | null
+    completeContracts: PlayerContract[] | null
     coverImageCid: string | null
     age: number
     stamina: number
@@ -535,6 +537,8 @@ interface PlayerRow {
     hits: Handedness
     isRetired: number
     careerStats: string | null
+    contract: string | null
+    completeContracts: string | null
     coverImageCid: string | null
     age: number
     stamina: number
@@ -576,7 +580,9 @@ interface PlayerLeagueSeason {
     age: number
     startDate: string | null
     endDate: string | null
-    overallRating: number
+    contractYear: ContractYear | null
+    askingPrice: number | null
+    overallRating: number    
     pitchRatings: PitchRatings
     hittingRatings: HittingRatings
     potentialOverallRating: number
@@ -606,7 +612,9 @@ interface PlayerLeagueSeasonRow {
     age: number
     startDate: string | null
     endDate: string | null
-    overallRating: number
+    contractYear: string | null
+    askingPrice: number | null
+    overallRating: number    
     pitchRatings: string
     hittingRatings: string
     potentialOverallRating: number
@@ -1058,7 +1066,12 @@ interface UserRow {
 }
 
 
+
+
+
+
 export {
+
     Animation,
     Block,
     City,

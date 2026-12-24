@@ -20,7 +20,6 @@ const SELECT_WITH_ASSOCIATIONS = `
 `
 
 const RATING_ORDER = `CAST(json_extract(tls.longTermRating, '$.rating') AS REAL) DESC, CAST(json_extract(tls.seasonRating, '$.rating') AS REAL) DESC`
-const COMPLETED_GAMES = `SELECT COUNT(*) FROM game_team gt JOIN game g ON g._id = gt.gameId WHERE gt.teamId = tls.teamId AND g.seasonId = tls.seasonId AND g.isComplete = 1`
 
 @injectable()
 class TeamLeagueSeasonRepository {
@@ -116,23 +115,15 @@ class TeamLeagueSeasonRepository {
     }
 
     public listByLeagueAndSeason(league: League, season: Season, options: PaginationOptions = {}): TeamLeagueSeason[] {
-        return this.select(`tls.leagueId = ? AND tls.seasonId = ? AND (${COMPLETED_GAMES}) > 0`, [league._id, season._id], `${RATING_ORDER}`, options)
+        return this.select(`tls.leagueId = ? AND tls.seasonId = ?`, [league._id, season._id], `${RATING_ORDER}`, options)
     }
 
     public listUserTeamsByLeagueAndSeason(league: League, season: Season, options: PaginationOptions = {}): TeamLeagueSeason[] {
-        return this.select(`tls.leagueId = ? AND tls.seasonId = ? AND t.userId IS NOT NULL AND (${COMPLETED_GAMES}) > 0`, [league._id, season._id], `${RATING_ORDER}`, options)
+        return this.select(`tls.leagueId = ? AND tls.seasonId = ? AND t.userId IS NOT NULL`, [league._id, season._id], `${RATING_ORDER}`, options)
     }
 
     public listBySeason(season: Season, options: PaginationOptions = {}): TeamLeagueSeason[] {
         return this.select(`tls.seasonId = ?`, [season._id], `${RATING_ORDER}`, options)
-    }
-
-    public listQualifyingTeamsByLeagueAndSeason(league: League, season: Season, minimumCompletedGames: number, options: PaginationOptions = {}): TeamLeagueSeason[] {
-        return this.select(`tls.leagueId = ? AND tls.seasonId = ? AND tls.hasValidLineup = 1 AND t.userId IS NOT NULL AND (${COMPLETED_GAMES}) >= ?`, [league._id, season._id, minimumCompletedGames], `${RATING_ORDER}`, options)
-    }
-
-    public listNonQualifyingTeamsByLeagueAndSeason(league: League, season: Season, minimumCompletedGames: number, options: PaginationOptions = {}): TeamLeagueSeason[] {
-        return this.select(`tls.leagueId = ? AND tls.seasonId = ? AND (tls.hasValidLineup = 0 OR t.userId IS NULL OR (${COMPLETED_GAMES}) < ?)`, [league._id, season._id, minimumCompletedGames], `CAST(json_extract(tls.overallRecord, '$.wins') AS INTEGER) DESC, ${RATING_ORDER}`, options)
     }
 
     public getByTeamSeasonId(teamSeasonId: TeamSeasonId): TeamLeagueSeason | undefined {

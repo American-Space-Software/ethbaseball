@@ -1,6 +1,7 @@
 import { inject, injectable } from "inversify"
 
-import { PlayerRepository, createPlayer } from "../../repository/player-repository.js"
+import { PlayerRepository } from "../../repository/player-repository.js"
+import { UniverseRepository } from "../../repository/universe-repository.js"
 import { v4 as uuidv4 } from "uuid"
 
 import { faker } from '@faker-js/faker'
@@ -11,7 +12,7 @@ import glicko2 from "glicko2"
 
 import { ImageService } from "./image-service.js"
 import { StatService } from "../stat-service.js"
-import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, STARTING_FREE_AGENT_PRICE, FREE_AGENT_FLOOR_PRICE, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT } from "../enums.js"
+import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, AVG_AAV_CONTRACT, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT } from "../enums.js"
 
 
 import zodiacFn from 'zodiac-signs'
@@ -36,6 +37,9 @@ class PlayerService {
 
     @inject("PlayerRepository")
     private playerRepository: PlayerRepository
+
+    @inject("UniverseRepository")
+    private universeRepository: UniverseRepository
 
     constructor(
         private seedService: SeedService,
@@ -146,7 +150,7 @@ class PlayerService {
         let hittingProfile = this.generateHittingProfile()
         let pitchingProfile = this.generatePitchingProfile(command.type == Position.PITCHER)
 
-        let player: Player = createPlayer({
+        let player: Player = {
             _id: _id,
             transactionHash: null,
             firstName: firstName,
@@ -162,6 +166,8 @@ class PlayerService {
             hits: hits,
             isRetired: false,
             careerStats: null,
+            contract: null,
+            completeContracts: [],
             coverImageCid: null,
             age: DEFAULT_PLAYER_STARTING_AGE,
             stamina: 1,
@@ -178,8 +184,14 @@ class PlayerService {
             lastGamePlayed: null,
             lastTeamChange: null,
             lastUpdated: null,
-            dateCreated: null
-        })
+            dateCreated: null,
+            get fullName() {
+                return `${this.firstName} ${this.lastName}`
+            },
+            get displayName() {
+                return `${this.firstName.substring(0, 1).toUpperCase()}. ${this.lastName}`
+            }
+        }
 
         //Calculate ratings
         this.updateHittingPitchingRatings(player)
@@ -823,7 +835,7 @@ class PlayerService {
     }
 
 
-    getPlayerViewModels(startDate:Date, league:League, positions:Position[], sortColumn:string, sortDirection:string, options?:PaginationOptions) : any[] {
+    getPlayerViewModels(startDate:Date, league:League, positions:Position[], sortColumn:string, sortDirection:string, options?:PaginationOptions, currentDate?:Date) : any[] {
 
         let season:Season = this.seasonService.getByDate(startDate)
 
@@ -846,6 +858,8 @@ class PlayerService {
         }
 
     
+        let quoteDate = currentDate
+
         return plss.map(pls => {
 
             let p:PlayerLeagueSeason = pls
@@ -877,7 +891,11 @@ class PlayerService {
 
                 careerStats: p.player.careerStats,
                 seasonStats: p.stats,
-                stamina: p.player.stamina
+                stamina: p.player.stamina,
+                contractYear: p.contractYear,
+                annualAskingPrice: null,
+                contract: p.player.contract,
+                completeContracts: p.player.completeContracts
             }
 
             if (t) {
@@ -893,13 +911,24 @@ class PlayerService {
                     
                 }
 
-            } else {
+            } else if (!p.teamId && !p.userId) {
 
-                const daysFreeAgent = Math.max( 0, dayjs().startOf('day').diff(  dayjs(pls.startDate).startOf('day'), 'day' ))
+                quoteDate = quoteDate ?? this.getSimulationDate()
+                const askingPrice = this.getAskingPrice(p, quoteDate)
+                vm.askingPrice = askingPrice
+                vm.annualAskingPrice = Number(ethers.formatUnits(askingPrice, "ether"))
 
-                vm.askingPrice =  this.getFreeAgentSalary(p.player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent)
+                // Unsigned contract terms are a quote, not a signed obligation.
+                if (vm.contract && !vm.contract.startDate && !vm.contract.isRookie) {
+                    vm.contract = {
+                        ...vm.contract,
+                        years: vm.contract.years.map(year => ({
+                            ...year,
+                            salary: askingPrice
+                        }))
+                    }
+                }
 
-            
             }
 
 
@@ -910,56 +939,203 @@ class PlayerService {
 
     }
 
-    getAskingPrice(pls:PlayerLeagueSeason) {
+    private getSimulationDate(): Date {
 
-        let plsPlain = pls
+        const currentDate = this.universeRepository.getActive()?.currentDate
+        if (!currentDate) throw new Error("Universe does not have a simulation date.")
+        return new Date(currentDate)
 
-        const daysFreeAgent = Math.max( 0, dayjs().startOf('day').diff(  dayjs(pls.startDate).startOf('day'), 'day' ))
-
-        return this.getFreeAgentSalary(plsPlain.player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent)
     }
 
-    getFreeAgentSalary( playerRating: number, leagueAvgRating: number, daysFreeAgent: number ) {
+    getDaysFreeAgent(player:Player, startDate:string | null, currentDate:Date): number {
 
-        const daysOnMarket = Math.max(
-            0,
-            Math.min(daysFreeAgent, FREE_AGENT_DAYS_TO_FLOOR)
-        )
+        const releaseDate = player.lastTeamChange ?? startDate
+        if (!releaseDate) throw new Error("Missing free agent release date.")
+        const released = dayjs(releaseDate).startOf("day")
+        const current = dayjs(currentDate).startOf("day")
+        if (!released.isValid() || !current.isValid()) throw new Error("Invalid free agent date.")
+        return Math.max(0, current.diff(released, "day"))
 
-        const marketProgress = daysOnMarket / FREE_AGENT_DAYS_TO_FLOOR
+    }
 
-        // Steep early drop, flat late
-        const STEEPNESS = 3
-        const decayMultiplier = Math.pow(1 - marketProgress, STEEPNESS)
+    getAskingPrice(pls:PlayerLeagueSeason, currentDate?:Date): string {
 
-        /**
-         * Rating discount ONLY (never increases price)
-         * League-average or better starts at 250
-         * Worse players start cheaper
-         */
-        const STEP = 12
-        const ratingDelta = playerRating - leagueAvgRating
+        if (pls.teamId || pls.userId) throw new Error("Player is not a free agent.")
+        const player = pls.player ?? this.get(pls.playerId)
+        if (!player) throw new Error("Player not found.")
+        const daysFreeAgent = this.getDaysFreeAgent(player, pls.startDate, currentDate ?? this.getSimulationDate())
+        return this.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent)
 
-        const ratingMultiplier = Math.pow(
-            2,
-            Math.min(0, ratingDelta) / STEP
-        )
+    }
 
-        const startingPrice =
-            STARTING_FREE_AGENT_PRICE * ratingMultiplier
+    getFreeAgentSalary(playerRating:number, leagueAvgRating:number, daysFreeAgent:number, leagueAvgSalary:number = AVG_AAV_CONTRACT, rookieSalary:number = MIN_AAV_CONTRACT): string {
 
-        const price =
-            FREE_AGENT_FLOOR_PRICE +
-            (startingPrice - FREE_AGENT_FLOOR_PRICE) * decayMultiplier
+        if (!Number.isFinite(daysFreeAgent)) throw new Error("Invalid number of days as a free agent.")
 
-        const finalPrice = Math.max(
-            FREE_AGENT_FLOOR_PRICE,
-            Math.round(price)
-        )
+        const arbitrationSalary = this.getArbitrationSalary(playerRating, leagueAvgRating, leagueAvgSalary, rookieSalary)
+        const baseSalary = ethers.parseUnits(arbitrationSalary.toFixed(12), "ether")
+        const daysOnMarket = Math.max(0, Math.min(Math.trunc(daysFreeAgent), FREE_AGENT_DAYS_TO_FLOOR))
+        const duration = BigInt(FREE_AGENT_DAYS_TO_FLOOR)
+        const remaining = duration - BigInt(daysOnMarket)
+        const denominator = duration ** 3n
 
-        return ethers
-            .parseUnits(finalPrice.toString(), 'ether')
-            .toString()
+        // 5x arbitration at release, falling to 1x with the existing cubic decay.
+        return (baseSalary * (denominator + 4n * remaining ** 3n) / denominator).toString()
+
+    }
+
+    getArbitrationSalary(playerRating:number, laOverallRating:number, laSalary:number, rookieSalary:number) {
+
+        let overallRatingChange = PlayerChange.getChange(laOverallRating, playerRating)
+
+        overallRatingChange *= 5
+
+        let salary = laSalary * (1 + overallRatingChange)
+
+        if (salary < rookieSalary) return rookieSalary
+        if (salary > MAX_AAV_CONTRACT) return MAX_AAV_CONTRACT
+
+        return salary
+    }
+
+    createRookieContract(player:Player) {
+        player.contract = {
+
+            isRookie: true,
+
+            years:[ { 
+                complete: false, 
+                isArbitration: false,
+                isPreArbitration: true
+            },
+            { 
+                complete: false, 
+                isArbitration: false,
+                isPreArbitration: true
+            },
+            { 
+                complete: false, 
+                isArbitration: false,
+                isPreArbitration: true
+            },
+            { 
+                complete: false, 
+                isArbitration: true,
+                isPreArbitration: false
+            },
+            { 
+                complete: false, 
+                isArbitration: true,
+                isPreArbitration: false
+            },
+            { 
+                complete: false, 
+                isArbitration: true,
+                isPreArbitration: false
+            },
+            { 
+                complete: false, 
+                isArbitration: true,
+                isPreArbitration: false
+            }      
+        
+            ]
+        }
+    }
+
+    createFreeAgentContract(player:Player, laOverallRating:number, daysFreeAgent:number, years:number) {
+
+        player.contract = {
+            isRookie: false,
+            years:[ ]
+        }
+
+        for (let i=0; i < years; i++) {
+            player.contract.years.push({ 
+                complete: false, 
+                isArbitration: false,
+                isPreArbitration: false
+            })
+        }
+
+        for (let year of player.contract.years) {
+            year.salary = this.getFreeAgentSalary(player.overallRating, laOverallRating, daysFreeAgent)
+        }
+
+    }
+
+    getCostToDrop(player:Player, gamesPerSeason:number, gamesRemaining:number) {
+
+        const contract = player.contract
+        if (!contract) throw new Error("Player does not have a contract.")
+
+        let currentSalary = contract.years.find(y => !y.complete)?.salary
+        if (currentSalary == null) throw new Error("Player does not have a current contract salary.")
+        let salaryPerGame = BigInt(currentSalary) / BigInt(gamesPerSeason)
+
+        if (contract.isRookie) {
+            return (salaryPerGame * BigInt(gamesRemaining)).toString()
+        }
+            
+        //Get total cost of remaining contract
+        let cost = BigInt(0)
+
+        for (let year of contract.years.filter( y => y.complete == false)) {
+            if (year.salary == null) throw new Error("Contract year does not have a salary.")
+            cost += BigInt(year.salary)
+        }
+
+        //Subtract what's been paid this season.
+        cost -= BigInt(gamesPerSeason - gamesRemaining) * salaryPerGame
+
+        return cost.toString()        
+
+    }
+
+    getSalaryModifier(leagueRank:number) {
+
+        let salaryModifier = 1
+
+        Array.from({ length: leagueRank - 1 }, () => {
+            salaryModifier *= .5
+        })    
+
+        return salaryModifier
+    }
+
+    getRookieSalary(leagueRank:number) {
+
+        let salaryModifier = this.getSalaryModifier(leagueRank)
+        return MIN_AAV_CONTRACT * salaryModifier
+    }
+
+    signContract(league:League, player:Player, season:Season, date:Date) {
+
+        if (!player.contract?.years.length) throw new Error("Player does not have a contract to sign.")
+        if (!season.endDate) throw new Error("Season does not have an end date.")
+
+        player.contract.startDate = dayjs(date).format("YYYY-MM-DD")
+        player.contract.years[0].startDate = player.contract.startDate
+        player.contract.years[0].endDate = dayjs(season.endDate).format("YYYY-MM-DD")
+
+        if (player.contract.isRookie) {
+
+            let rookieSalary = this.getRookieSalary(league.rank)
+
+            player.contract.years[0].salary = ethers.parseUnits(rookieSalary.toString(), 'ether').toString()
+        }
+
+        player.lastTeamChange = date.toISOString()
+    }
+
+    getAllContractYears(player:Player) {
+
+        let allYears = (player.completeContracts ?? []).flatMap(c => c.years).concat(player.contract?.years ?? [])
+
+        return allYears.map( y => Object.assign({
+            salaryDecimal: y.salary ? parseInt(ethers.formatUnits(y.salary, 'ether')) : undefined
+        }, y))
+        
     }
 
     getYearsContractAsk(yearsOld: number): number {

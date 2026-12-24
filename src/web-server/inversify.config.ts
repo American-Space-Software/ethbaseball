@@ -133,6 +133,7 @@ import { TeamMarketOfferService } from "../service/data/team-market-offer-servic
 import { NotificationRepository } from "../repository/notification-repository.js";
 
 import { Universe, User, Team, League, Season } from "../repository/dtos.js";
+import { ScheduleService } from "../service/schedule-service.js";
 
 
 let _diamondsAddress:string
@@ -297,6 +298,7 @@ async function getContainer(command?:GetContainerCommand) {
     container.bind(TeamSharedService).toSelf().inSingletonScope()
     container.bind(PlayerSharedService).toSelf().inSingletonScope()
     container.bind(TeamTransactionService).toSelf().inSingletonScope()
+    container.bind(ScheduleService).toSelf().inSingletonScope()
 
 
     container.bind<PlayerRepository>("PlayerRepository").to(PlayerRepository).inSingletonScope()

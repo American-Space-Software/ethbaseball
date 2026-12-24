@@ -27,11 +27,12 @@ import { LeagueService } from "./data/league-service.js";
 import { SeasonService } from "./data/season-service.js";
 
 import { LadderService } from "./ladder-service.js";
+import { ScheduleService } from "./schedule-service.js";
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js";
 import dayjs from "dayjs";
 
 import { FinanceService } from "./finance-service.js";
-import { FinanceSeason, GLICKO_SETTINGS } from "./enums.js";
+import { FinanceSeason, GLICKO_SETTINGS, TEAMS_PER_TIER } from "./enums.js";
 import { Rolls }  from 'baseball-sim-engine';
 import { TeamTransactionService } from "./data/team-transaction-service.js";
 import { UserService } from "./data/user-service.js";
@@ -63,6 +64,7 @@ class UniverseService {
         private teamLeagueSeasonService:TeamLeagueSeasonService,
         private teamTransactionService:TeamTransactionService,
         private ladderService:LadderService,
+        private scheduleService:ScheduleService,
         private financeService:FinanceService,
         private userService:UserService,
         @inject("universe") private _universe:Function,
@@ -516,13 +518,14 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
             let cities = this.cityService.list(1000, 0)
 
+            let games = this.scheduleService.getScheduleLength(numberOfTeams)
             let teams = this.generateTeams( rng, cities, numberOfTeams)
 
             for (let t of teams) {
 
                 let botUser:User = this.userService.getOrCreateBotUser()
 
-                let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason()
+                let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason(games)
                 let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(t.team, league, season, t.city, t.stadium, financeSeason)
 
                 let logo = this.imageService.createCityTeamLogo(t.city, t.team)
@@ -534,9 +537,8 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
             }
 
-            // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
-
-            // await this.ladderService.scheduleGenerator(tlss, league, season)
+            let tlss = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
+            this.scheduleService.scheduleLeague(tlss, league, season)
         })
 
     }
@@ -548,6 +550,8 @@ Join us at [https://playebl.com](https://playebl.com)`,
             let cities = this.cityService.list(1000, 0)
 
             for (let leagueInfo of leagues) {
+
+                let games = this.scheduleService.getScheduleLength(leagueInfo.teams.length)
 
                 let league:League = {
                     _id: uuidv4(),
@@ -584,7 +588,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
                     let stadium = this.stadiumService.put(teamStadium.stadium)
 
-                    let financeSeason = this.financeService.getDefaultFinanceSeason()
+                    let financeSeason = this.financeService.getDefaultFinanceSeason(games)
                     let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(team, league, season, city, stadium, financeSeason)
 
 
@@ -629,9 +633,8 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
                 }
 
-                // let tlss:TeamLeagueSeason[] = await this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
-
-                // await this.ladderService.scheduleGenerator(tlss, league, season)
+                let tlss = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
+                this.scheduleService.scheduleLeague(tlss, league, season)
 
             }
 
@@ -674,44 +677,49 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
             if (!existingLeague) {
       
-              //Generate initial league.
+              let leagueList:LeagueInfo[] | undefined = process.env.LEAGUE_LIST ? JSON.parse(process.env.LEAGUE_LIST) : undefined
+
+              if (leagueList && leagueList.length == 0) {
+                  throw new Error("At least one league is required.")
+              }
+
+              let seasonLength = leagueList
+                  ? Math.max(...leagueList.map(info => this.scheduleService.getScheduleLength(info.teams.length)))
+                  : this.scheduleService.getScheduleLength(TEAMS_PER_TIER)
+
+              let startDate = dayjs.utc(universe.currentDate).startOf("day")
               let season:Season = {
                   _id: uuidv4(),
-                  startDate: dayjs(universe.currentDate).toISOString(),
-                  endDate: dayjs(universe.currentDate).add(161, 'day').toISOString(),
+                  startDate: startDate.toISOString(),
+                  endDate: startDate.add(seasonLength - 1, "day").endOf("day").toISOString(),
                   isComplete: false,
                   isInitialized: false,
                   promotionRelegationLog: null,
                   dateCreated: null,
                   lastUpdated: null
               }
-          
-              season = this.seasonService.put(season)
-      
-      
-              if (process.env.LEAGUE_LIST) {
-      
-                let leagueList = JSON.parse(process.env.LEAGUE_LIST)
-                this.loadPresetLeagues(universe, season, leagueList, config)
-      
-              } else {
-      
-                // this.runLeagueGenerator(season, 1, "The Apex League", 0)
-                this.runLeagueGenerator(universe, season, 1, "The Genesis League", 0)
 
-                // this.runLeagueGenerator(season, 2, "The Second League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 3, "The Third League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 4, "The Fourth League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 5, "The Fifth League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 6, "The Sixth League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 7, "The Seventh League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 8, "The Eighth League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 9, "The Ninth League", TEAMS_PER_TIER)
-                // this.runLeagueGenerator(season, 10, "The Tenth League", TEAMS_PER_TIER)
+              season = this.seasonService.put(season)
+
+              if (leagueList) {
+                  this.loadPresetLeagues(universe, season, leagueList, config)
+              } else {
+                  this.runLeagueGenerator(universe, season, 1, "The Apex League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 2, "The Second League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 3, "The Third League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 4, "The Fourth League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 5, "The Fifth League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 6, "The Sixth League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 7, "The Seventh League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 8, "The Eighth League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 9, "The Ninth League", TEAMS_PER_TIER)
+                  this.runLeagueGenerator(universe, season, 10, "The Tenth League", TEAMS_PER_TIER)
               }
-      
-              //Generate player pool
+
               this.ladderService.generatePlayerPool(season)
+
+              season.isInitialized = true
+              this.seasonService.put(season)
 
 
             }

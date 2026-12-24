@@ -6,7 +6,7 @@ import { TEAM_COLORS } from "../../repository/team-repository.js";
 import { TeamRepository } from "../../repository/team-repository.js";
 
 import {   PlayerService } from "./player-service.js";
-import {  ContractType, DEFAULT_ROSTER_CONSTRAINTS, DevelopmentStrategy, FinanceSeason, GLICKO_SETTINGS, Lineup, OverallRecord, PlayerRowViewModel, Rating, SeasonInfo, TEAMS_PER_TIER, TeamViewModel } from "../enums.js";
+import {  ContractType, DEFAULT_ROSTER_CONSTRAINTS, DevelopmentStrategy, FinanceSeason, GLICKO_SETTINGS, Lineup, OverallRecord, PlayerRowViewModel, Rating, SeasonInfo, TEAMS_PER_TIER, TeamViewModel, PLAYER_LEAGUE_AVERAGE_RATING } from "../enums.js";
 import { GameRepository } from "../../repository/game-repository.js";
 import dayjs from "dayjs";
 import { FinanceService } from "../finance-service.js";
@@ -159,24 +159,14 @@ class TeamService {
 
         let games:Game[] = this.gameService.getRecentByTeam(team, Object.assign({ limit: 5 }) )
 
-        let minimumPlayerSalary = this.playerService.getFreeAgentSalary(1, 50, 365)
+        let minimumPlayerSalary = this.playerService.getFreeAgentSalary(1, PLAYER_LEAGUE_AVERAGE_RATING, 365)
 
         let events = this.offchainEventService.getByTeamId(team._id, Object.assign({ limit: 5, offset: 0 }) )
         let eventsViewModel = this.offchainEventService.getOffChainEventViewModels(events, season)
         
         let plainPLSS = plss
 
-        let minimumGames = this.teamLeagueSeasonService.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
-
-        let inProgressGame = games.find( g => !g.isFinished)
-
-        let gamesPlayed = tls.overallRecord.wins + tls.overallRecord.losses 
-
-        if (inProgressGame?._id != undefined) {
-            gamesPlayed++
-        }
-
-        let isQualified = gamesPlayed >= minimumGames
+        let inProgressGame = games.find(g => g.isStarted && !g.isFinished)
 
         let teamViewModel = {
             
@@ -207,8 +197,7 @@ class TeamService {
                     _id: team.userId,
                     discordId: userOwner?.discordId,
                     discordUsername: userOwner?.discordProfile?.global_name
-                },
-                isQualified: isQualified
+                }
             },
             players: plainPLSS.map(pls => this.translatePLSToPlayerRowViewModel(pls.player, pls, pls.player._id == nextStarter?._id) ),
 
@@ -405,38 +394,22 @@ class TeamService {
 
     getStandingsViewModel(currentDate:Date, seasons: Season[], leagues:League[], league: League, season: Season) {
 
-        let leagueVm 
+        let teams = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
 
-        let qualifiyingTeams: TeamLeagueSeason[] = this.teamLeagueSeasonService.listQualifyingTeamsByLeagueAndSeason(league, season, currentDate)
-        let nonQualifyingTeams:TeamLeagueSeason[] = this.teamLeagueSeasonService.listNonQualifyingTeamsByLeagueAndSeason(league, season, currentDate,  { limit: 25, offset: 0 })
-
-        let teamIds = [].concat(qualifiyingTeams.map( t => t.teamId)).concat(nonQualifyingTeams.map( t => t.teamId))
-
-
-        let allTeams:Team[] = this.getByIds(teamIds)
-
-        let viewModels = qualifiyingTeams.map((tls, index) => {
-            let team = allTeams.find( t => t._id == tls.teamId)
-            return this.getTeamStandingsViewModel(tls, team, index + 1)
+        // The stored standings rank is authoritative once games have been played.
+        teams.sort((a, b) => {
+            let aRank = a.overallRecord.rank > 0 ? a.overallRecord.rank : Number.MAX_SAFE_INTEGER
+            let bRank = b.overallRecord.rank > 0 ? b.overallRecord.rank : Number.MAX_SAFE_INTEGER
+            return aRank - bRank
         })
 
-        let nonQualifyingViewModels = nonQualifyingTeams.map((tls, index) => {
-            let team = allTeams.find( t => t._id == tls.teamId)
-            return this.getTeamStandingsViewModel(tls, team, index + 1)
+        let viewModels = teams.map((tls, index) => {
+            return this.getTeamStandingsViewModel(tls, tls.team, index + 1)
         })
-
-        leagueVm = {
-            league: league,
-            viewModels: viewModels,
-            nonQualifyingViewModels: nonQualifyingViewModels
-        }
-
 
         let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
-        let minimumCompletedGamesForStandings = this.teamLeagueSeasonService.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
 
         return {
-            minimumCompletedGamesForStandings: minimumCompletedGamesForStandings,
             season: season,
             seasonInfo: seasonInfo,
             seasons: seasons.map(s => {
@@ -445,7 +418,10 @@ class TeamService {
                     startDate: dayjs(s.startDate).format("YYYY-MM-DD")
                 }
             }),
-            leagueVm: leagueVm,
+            leagueVm: {
+                league: league,
+                viewModels: viewModels
+            },
             leagues: leagues.map(l => {
                 return {
                     _id: l._id,
@@ -908,36 +884,31 @@ class TeamService {
 
     createForUser(user:User, league:League, season:Season) : {team:Team, tls:TeamLeagueSeason} {
 
-        let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason()
+        let tlss = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
 
-        const colors = TEAM_COLORS[Math.floor(Math.random() * TEAM_COLORS.length)]
-
-        let team = this.teamRepository.create({
-            _id: uuidv4(),
-            name: user.discordProfile.global_name,
-            abbrev: null,
-            mintKey: null,
-            userId: user._id,
-            colors: {
-                color1: colors.color1,
-                color2: colors.color2
-            },
-            seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
-            longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
-            developmentStrategy: { budgetPercent: 50 },
-            lastGamePlayed: null
+        let tls = tlss.find(candidate => {
+            let team = this.get(candidate.teamId)
+            if (!team || team.userId) return false
+            return this.gameRepository.getIdsByTeamAndSeason(team, season).length > 0
         })
 
-        let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(team, league, season, undefined, undefined, financeSeason)
+        if (!tls) {
+            throw new Error("No available scheduled franchise in this league.")
+        }
 
-        let logo = this.imageService.createTeamLogo(team)
-        tls.logoId = logo._id
+        let team = this.get(tls.teamId)
+        team.userId = user._id
+        team = this.put(team)
 
-        tls = this.teamLeagueSeasonService.put(tls)
+        let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
+        for (let pls of roster) {
+            pls.userId = user._id
+            this.playerLeagueSeasonService.put(pls)
+        }
 
         return {
             team: team,
-            tls: tls
+            tls: this.teamLeagueSeasonService.getByTeamSeason(team, season)
         }
 
     }
@@ -978,6 +949,10 @@ class TeamService {
 
         let toTls:TeamLeagueSeason = this.teamLeagueSeasonService.getByTeamSeason(toTeam, season)
 
+        if (!toTls) throw new Error("Destination team does not have a season record.")
+        if (!pls.contractYear?.salary) throw new Error("Player does not have a signed contract year.")
+        if (this.playerLeagueSeasonService.getMostRecentByTeamSeason(toTeam, season).length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) throw new Error("Team roster is full.")
+
         pls.endDate = nowDate.toISOString()
 
         this.playerLeagueSeasonService.put(pls)
@@ -988,7 +963,9 @@ class TeamService {
             seasonId: season._id,
             leagueId: toTls.leagueId,
             teamId: toTls.teamId,
-            userId: null,
+            userId: toTeam.userId,
+            contractYear: pls.contractYear,
+            askingPrice: null,
             seasonIndex: pls.seasonIndex + 1,
             primaryPosition: pls.primaryPosition,
             overallRating: pls.overallRating,
@@ -1020,6 +997,7 @@ class TeamService {
             offChainEventTransactionId
         )
 
+        player.lastTeamChange = nowDate.toISOString()
         this.playerService.put(player)
 
     }

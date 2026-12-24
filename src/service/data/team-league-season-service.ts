@@ -2,22 +2,15 @@ import { inject, injectable } from "inversify";
 
 import { TeamLeagueSeasonRepository } from "../../repository/team-league-season-repository.js";
 import { TeamLeagueSeason, PaginationOptions, Team, League, Season, Stadium, City, User } from "../../repository/dtos.js";
-import { FinanceSeason, SeasonInfo, TeamSeasonId } from "../enums.js";
+import { FinanceSeason, TeamSeasonId } from "../enums.js";
 import { v4 as uuidv4 } from 'uuid';
 import { Position } from 'baseball-sim-engine';
-import { SeasonService } from "./season-service.js";
-
-const MINIMUM_GAMES_TO_QUALIFY = 130
 
 @injectable()
 class TeamLeagueSeasonService {
 
     @inject("TeamLeagueSeasonRepository")
     private teamLeagueSeasonRepository:TeamLeagueSeasonRepository
-
-    constructor(
-        private seasonService:SeasonService
-    ) {}
 
     initNew(team:Team, league:League, season:Season, city:City | undefined, stadium:Stadium | undefined, financeSeason:FinanceSeason) : TeamLeagueSeason {
 
@@ -155,28 +148,6 @@ class TeamLeagueSeasonService {
 
     listUserTeamsByLeagueAndSeason(league: League, season: Season, options?:PaginationOptions): TeamLeagueSeason[] {
         return this.teamLeagueSeasonRepository.listUserTeamsByLeagueAndSeason(league, season, options)
-    }
-
-    listQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?:PaginationOptions): TeamLeagueSeason[] {
-
-        let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
-
-        let minimumGames:number = this.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
-
-        return this.teamLeagueSeasonRepository.listQualifyingTeamsByLeagueAndSeason(league, season, minimumGames, options)
-    }
-
-    public getMinimumCompletedGamesForStandings(dayNumber:number, totalDays:number): number {
-        return Math.floor((dayNumber * MINIMUM_GAMES_TO_QUALIFY) / totalDays)
-    }
-
-    listNonQualifyingTeamsByLeagueAndSeason(league: League, season: Season, currentDate:Date, options?:PaginationOptions): TeamLeagueSeason[] {
-
-        let seasonInfo:SeasonInfo = this.seasonService.getSeasonInfo(season, currentDate)
-
-        let minimumGames:number = this.getMinimumCompletedGamesForStandings(seasonInfo.dayNumber, seasonInfo.totalDays)
-
-        return this.teamLeagueSeasonRepository.listNonQualifyingTeamsByLeagueAndSeason(league, season, minimumGames, options)
     }
 
 }

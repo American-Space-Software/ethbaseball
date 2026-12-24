@@ -61,6 +61,7 @@ describe("GameRepository", () => {
 
         const database = schemaService.getDatabase()
         database.prepare("INSERT INTO season (_id, startDate, endDate) VALUES (?, ?, ?)").run(season._id, season.startDate, season.endDate)
+        database.prepare("INSERT INTO season (_id, startDate, endDate) VALUES (?, ?, ?)").run("season-2", "2026-01-01", "2026-12-31")
         database.prepare("INSERT INTO league (_id) VALUES (?), (?)").run(league._id, "league-2")
         database.prepare("INSERT INTO stadium (_id, name, capacity) VALUES (?, ?, ?)").run("stadium-1", "Stadium", 22000)
         const insertTeam = database.prepare(`
@@ -232,7 +233,7 @@ describe("GameRepository", () => {
 
     it("filters team games by period and season", () => {
         repository.put(createGame("a"))
-        repository.put(createGame("b", { gameDate: "2026-06-01", startDate: "2026-06-01T12:00:00.000Z" }))
+        repository.put(createGame("b", { seasonId: "season-2", gameDate: "2026-06-01", startDate: "2026-06-01T12:00:00.000Z" }))
         associate("a", team._id)
         associate("b", team._id)
         assert.deepEqual(repository.getIdsByTeamAndPeriod(team, date, date), ["a"])
@@ -268,9 +269,9 @@ describe("GameRepository", () => {
     })
 
     it("counts scheduled home and total games played and remaining within the season", () => {
-        repository.put(createGame("a"))
+        repository.put(createGame("a", { isStarted: true, isComplete: true, isFinished: true }))
         repository.put(createGame("b", { gameDate: "2025-06-02", home: { _id: opponent._id } as TeamInfo }))
-        repository.put(createGame("c", { gameDate: "2026-06-01" }))
+        repository.put(createGame("c", { seasonId: "season-2", gameDate: "2026-06-01" }))
         for (const id of ["a", "b", "c"]) associate(id, team._id)
         assert.deepEqual(repository.getGameCountsByTeamSeason(team, season, date), {
             homeGamesPlayed: 1,
@@ -284,6 +285,33 @@ describe("GameRepository", () => {
             totalGamesPlayed: 0,
             totalGamesRemaining: 0
         })
+    })
+
+    it("counts unfinished games on or before the current date as remaining", () => {
+        repository.put(createGame("scheduled"))
+        repository.put(createGame("live", { isStarted: true }))
+        repository.put(createGame("complete", { isStarted: true, isComplete: true }))
+        for (const id of ["scheduled", "live", "complete"]) associate(id, team._id)
+
+        assert.deepEqual(repository.getGameCountsByTeamSeason(team, season, date), {
+            homeGamesPlayed: 0,
+            homeGamesRemaining: 3,
+            totalGamesPlayed: 0,
+            totalGamesRemaining: 3
+        })
+    })
+
+    it("includes games on the final day of the season", () => {
+        repository.put(createGame("final", { gameDate: "2025-12-31", startDate: "2025-12-31T23:00:00.000Z" }))
+        associate("final", team._id)
+        assert.deepEqual(repository.getIdsByTeamAndSeason(team, season), ["final"])
+    })
+
+    it("retrieves a schedule by league and season", () => {
+        repository.put(createGame("a"))
+        repository.put(createGame("b", { leagueId: "league-2" }))
+        repository.put(createGame("c", { seasonId: "season-2" }))
+        assert.deepEqual(repository.getIdsByLeagueAndSeason(league, season), ["a"])
     })
 
     it("enforces foreign keys", () => {

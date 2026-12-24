@@ -6,24 +6,14 @@ import type { Database } from "better-sqlite3"
 import { Position } from "baseball-sim-engine"
 import type { HittingRatings, PitchRatings } from "baseball-sim-engine"
 import type { PlayerPercentileRatings } from "../service/enums.js"
+import { ethers } from "ethers"
 
-
-function createPlayer(data: PlayerData): Player {
-    return {
-        ...data,
-        get fullName() {
-            return `${this.firstName} ${this.lastName}`
-        },
-        get displayName() {
-            return `${this.firstName.substring(0, 1).toUpperCase()}. ${this.lastName}`
-        }
-    }
-}
 
 const INSERT_FIELDS = `
     _id, transactionHash, firstName, lastName, primaryPosition,
     tokenId, zodiacSign, personalityType, ownerId, pitchingProfile,
     hittingProfile, throws, hits, isRetired, careerStats,
+    contract, completeContracts,
     coverImageCid, age, stamina, maxPitchCount, overallRating,
     pitchRatings, hittingRatings, potentialOverallRating, potentialPitchRatings, potentialHittingRatings,
     percentileRatings, totalExperience, lastGamePitched, lastGamePlayed, lastTeamChange,
@@ -34,6 +24,7 @@ const INSERT_VALUES = `
     @_id, @transactionHash, @firstName, @lastName, @primaryPosition,
     @tokenId, @zodiacSign, @personalityType, @ownerId, @pitchingProfile,
     @hittingProfile, @throws, @hits, @isRetired, @careerStats,
+    @contract, @completeContracts,
     @coverImageCid, @age, @stamina, @maxPitchCount, @overallRating,
     @pitchRatings, @hittingRatings, @potentialOverallRating, @potentialPitchRatings, @potentialHittingRatings,
     @percentileRatings, @totalExperience, @lastGamePitched, @lastGamePlayed, @lastTeamChange,
@@ -55,6 +46,8 @@ const UPDATE_FIELDS = `
     hits = excluded.hits,
     isRetired = excluded.isRetired,
     careerStats = excluded.careerStats,
+    contract = excluded.contract,
+    completeContracts = excluded.completeContracts,
     coverImageCid = excluded.coverImageCid,
     age = excluded.age,
     stamina = excluded.stamina,
@@ -140,10 +133,27 @@ class PlayerRepository {
     }
 
     public create(data: CreateWithId<PlayerData>): Player {
+
         const now = new Date().toISOString()
+
         return this.database.transaction(() => {
+
             if (this.get(data._id)) throw new Error("Player already exists.")
-            return this.put(createPlayer({ ...data, dateCreated: now, lastUpdated: now }))
+
+            const player: Player = {
+                ...data,
+                dateCreated: now,
+                lastUpdated: now,
+                get fullName() {
+                    return `${this.firstName} ${this.lastName}`
+                },
+                get displayName() {
+                    return `${this.firstName.substring(0, 1).toUpperCase()}. ${this.lastName}`
+                }
+            }
+
+            return this.put(player)
+
         }).immediate()
     }
 
@@ -161,6 +171,7 @@ class PlayerRepository {
             INSERT INTO player (${INSERT_FIELDS}) VALUES (${INSERT_VALUES})
             ON CONFLICT(_id) DO UPDATE SET ${UPDATE_FIELDS}
         `)
+
         this.database.transaction(() => {
             for (const player of players) {
                 statement.run(this.toRow(player, new Date().toISOString()))
@@ -174,6 +185,7 @@ class PlayerRepository {
             INSERT INTO player (${INSERT_FIELDS}) VALUES (${INSERT_VALUES})
             ON CONFLICT(_id) DO UPDATE SET ${GAME_UPDATE_FIELDS}
         `)
+
         this.database.transaction(() => {
             for (const player of players) {
                 statement.run(this.toRow(player, now))
@@ -279,7 +291,7 @@ class PlayerRepository {
     }
 
     public getFreeAgentIdsByPositionAndSalary(position: Position, salary: bigint, date: Date, limit: number, offset: number): string[] {
-        return this.getFreeAgentIds(position, false, date, { limit: limit, offset: offset })
+        return this.getFreeAgentIds(position, false, date, { limit: limit, offset: offset }, salary)
     }
 
     public getPlayerIdsByGameDate(date: Date): string[] {
@@ -357,7 +369,7 @@ class PlayerRepository {
         `).all() as any[]
 
         const num = (v: any): number | undefined => (v == null ? undefined : Number(v))
-        const nonEmpty = <T extends object>(o: T): T | undefined => Object.values(o as any).some(v => v !== undefined) ? o : undefined
+        const nonEmpty = <T extends object>(o: T): T | undefined => Object.values(o as any).some(v => v != undefined) ? o : undefined
 
         const mapRowToPlayerRatingPercentiles = (row: any): PlayerPercentileRatings => {
 
@@ -367,20 +379,24 @@ class PlayerRepository {
                 gapPower: num(row.r_gapPower_pct),
                 homerunPower: num(row.r_homerunPower_pct),
             })
+
             const hittingVsL = nonEmpty({
                 plateDiscipline: num(row.l_plateDiscipline_pct),
                 contact: num(row.l_contact_pct),
                 gapPower: num(row.l_gapPower_pct),
                 homerunPower: num(row.l_homerunPower_pct),
             })
+
             const pitchVsR = nonEmpty({
                 control: num(row.r_control_pct),
                 movement: num(row.r_movement_pct),
             })
+
             const pitchVsL = nonEmpty({
                 control: num(row.l_control_pct),
                 movement: num(row.l_movement_pct),
             })
+
 
             const hittingRatings: HittingRatings = {
                 defense: num(row.defense_pct),
@@ -391,34 +407,71 @@ class PlayerRepository {
                 ...(hittingVsL ? { vsL: hittingVsL } : {}),
             }
 
+
             const pitchRatings: PitchRatings = {
                 power: num(row.power_pct),
                 ...(pitchVsR ? { vsR: pitchVsR } : {}),
                 ...(pitchVsL ? { vsL: pitchVsL } : {}),
             }
 
+
             return {
                 _id: String(row.player_id),
                 overallRating_pct: row.overallRating_pct ?? null,
-                hittingRatings,
-                pitchRatings,
+                hittingRatings: hittingRatings,
+                pitchRatings: pitchRatings,
             }
         }
 
         return rows.map(mapRowToPlayerRatingPercentiles)
     }
 
-    private getFreeAgentIds(position: Position, excludePosition: boolean, date: Date, options: PaginationOptions): string[] {
+    private getFreeAgentIds(position: Position, excludePosition: boolean, date: Date, options: PaginationOptions, salary?: bigint): string[] {
+
         const theDate = date.toISOString()
+
+        const salaryFilter = salary != undefined
+            ? "AND pls.askingPrice IS NOT NULL AND pls.askingPrice <= ?"
+            : ""
+
+        const parameters: (string | number)[] = [
+            theDate,
+            theDate,
+            position
+        ]
+
+        if (salary != undefined) {
+            parameters.push(Number(ethers.formatUnits(salary, "ether")))
+        }
+
+        parameters.push(options.limit ?? -1, options.offset ?? 0)
+
         return this.getIdRows(`
-            SELECT p._id FROM player p
-            INNER JOIN player_league_season pls ON pls.playerId = p._id
+            SELECT p._id
+            FROM player p
+            INNER JOIN player_league_season pls ON pls._id = (
+                SELECT assignment._id
+                FROM player_league_season assignment
+                WHERE assignment.playerId = p._id
+                AND julianday(assignment.startDate) <= julianday(?)
+                AND (
+                    julianday(assignment.endDate) >= julianday(?)
+                    OR assignment.endDate IS NULL
+                )
+                ORDER BY
+                    assignment.startDate DESC,
+                    assignment.seasonIndex DESC,
+                    assignment._id DESC
+                LIMIT 1
+            )
             WHERE p.primaryPosition ${excludePosition ? "!=" : "="} ?
+            AND p.isRetired = 0
             AND pls.teamId IS NULL
-            AND julianday(pls.startDate) <= julianday(?)
-            AND (julianday(pls.endDate) >= julianday(?) OR pls.endDate IS NULL)
-            ORDER BY p.overallRating DESC LIMIT ? OFFSET ?
-        `, position, theDate, theDate, options.limit ?? -1, options.offset ?? 0)
+            AND pls.userId IS NULL
+            ${salaryFilter}
+            ORDER BY p.overallRating DESC
+            LIMIT ? OFFSET ?
+        `, ...parameters)
     }
 
     private getIdRows(sql: string, ...parameters: (string | number)[]): string[] {
@@ -448,6 +501,8 @@ class PlayerRepository {
             hits: player.hits,
             isRetired: player.isRetired == null ? null : Number(player.isRetired),
             careerStats: player.careerStats == null ? null : JSON.stringify(player.careerStats),
+            contract: player.contract == null ? null : JSON.stringify(player.contract),
+            completeContracts: player.completeContracts == null ? null : JSON.stringify(player.completeContracts),
             coverImageCid: player.coverImageCid ?? null,
             age: player.age,
             stamina: player.stamina,
@@ -469,7 +524,7 @@ class PlayerRepository {
     }
 
     private map(row: PlayerRow): Player {
-        return createPlayer({
+        return {
             _id: row._id,
             transactionHash: row.transactionHash,
             firstName: row.firstName,
@@ -483,8 +538,10 @@ class PlayerRepository {
             hittingProfile: JSON.parse(row.hittingProfile),
             throws: row.throws,
             hits: row.hits,
-            isRetired: row.isRetired === 1,
-            careerStats: row.careerStats === null ? null : JSON.parse(row.careerStats),
+            isRetired: row.isRetired == 1,
+            careerStats: row.careerStats == null ? null : JSON.parse(row.careerStats),
+            contract: row.contract == null ? null : JSON.parse(row.contract),
+            completeContracts: row.completeContracts == null ? null : JSON.parse(row.completeContracts),
             coverImageCid: row.coverImageCid,
             age: row.age,
             stamina: row.stamina,
@@ -495,21 +552,27 @@ class PlayerRepository {
             potentialOverallRating: row.potentialOverallRating,
             potentialPitchRatings: JSON.parse(row.potentialPitchRatings),
             potentialHittingRatings: JSON.parse(row.potentialHittingRatings),
-            percentileRatings: row.percentileRatings === null ? null : JSON.parse(row.percentileRatings),
+            percentileRatings: row.percentileRatings == null ? null : JSON.parse(row.percentileRatings),
             totalExperience: row.totalExperience,
             lastGamePitched: row.lastGamePitched,
             lastGamePlayed: row.lastGamePlayed,
             lastTeamChange: row.lastTeamChange,
             lastUpdated: row.lastUpdated,
             dateCreated: row.dateCreated,
-        })
+            get fullName() {
+                return `${this.firstName} ${this.lastName}`
+            },
+            get displayName() {
+                return `${this.firstName.substring(0, 1).toUpperCase()}. ${this.lastName}`
+            }
+        }
     }
 
     private mapWithTeam(row: PlayerTeamRow): PlayerWithTeam {
         const player = this.map(row)
         let team: (Team & { city?: City | null }) | null = null
 
-        if (row.teamJson !== null) {
+        if (row.teamJson != null) {
             const data = JSON.parse(row.teamJson)
             team = {
                 ...data,
@@ -517,7 +580,7 @@ class PlayerRepository {
                 seasonRating: JSON.parse(data.seasonRating),
                 developmentStrategy: JSON.parse(data.developmentStrategy),
                 colors: JSON.parse(data.colors),
-                city: row.cityJson === null ? null : JSON.parse(row.cityJson)
+                city: row.cityJson == null ? null : JSON.parse(row.cityJson)
             }
         }
 
@@ -531,4 +594,4 @@ class PlayerRepository {
 
 }
 
-export { PlayerRepository, createPlayer }
+export { PlayerRepository }

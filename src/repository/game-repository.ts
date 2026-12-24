@@ -309,15 +309,24 @@ class GameRepository {
         return this.getIds(`
             SELECT g._id
             FROM game g
-            INNER JOIN game_team gt on gt.gameId = g._id
-            WHERE
-            gt.teamId = @teamId AND
-            g.startDate >= @start AND g.startDate <= @end
-            ORDER BY g.startDate ASC
+            INNER JOIN game_team gt ON gt.gameId = g._id
+            WHERE gt.teamId = @teamId AND g.seasonId = @seasonId
+            ORDER BY g.startDate ASC, g._id ASC
         `, {
             teamId: team._id,
-            start: dayjs(season.startDate).format("YYYY-MM-DD") + "T00:00:00.000Z",
-            end: dayjs(season.endDate).format("YYYY-MM-DD") + "T00:00:00.000Z"
+            seasonId: season._id
+        })
+    }
+
+    public getIdsByLeagueAndSeason(league: League, season: Season): string[] {
+        return this.getIds(`
+            SELECT g._id
+            FROM game g
+            WHERE g.leagueId = @leagueId AND g.seasonId = @seasonId
+            ORDER BY g.startDate ASC, g._id ASC
+        `, {
+            leagueId: league._id,
+            seasonId: season._id
         })
     }
 
@@ -506,19 +515,25 @@ class GameRepository {
 
     public getGameCountsByTeamSeason(team: Team, season: Season, date: Date): GameCounts {
         return this.database.prepare(`
+            WITH scheduled AS (
+                SELECT
+                    CASE WHEN g.isFinished = 1 AND g.gameDate <= @currentDate THEN 1 ELSE 0 END AS played,
+                    CASE WHEN json_extract(g.home, '$._id') = @teamId THEN 1 ELSE 0 END AS home
+                FROM game g
+                JOIN game_team gt ON gt.gameId = g._id
+                WHERE gt.teamId = @teamId
+                AND g.seasonId = @seasonId
+                AND g.gameDate IS NOT NULL
+            )
             SELECT
-                COALESCE(SUM(g.gameDate <= @currentDate), 0) AS totalGamesPlayed,
-                COALESCE(SUM(g.gameDate > @currentDate), 0) AS totalGamesRemaining,
-                COALESCE(SUM(g.gameDate <= @currentDate AND json_extract(g.home, '$._id') = @teamId), 0) AS homeGamesPlayed,
-                COALESCE(SUM(g.gameDate > @currentDate AND json_extract(g.home, '$._id') = @teamId), 0) AS homeGamesRemaining
-            FROM game g
-            JOIN game_team gt ON gt.gameId = g._id
-            WHERE gt.teamId = @teamId
-            AND g.gameDate >= @start AND g.gameDate <= @end
+                COALESCE(SUM(played), 0) AS totalGamesPlayed,
+                COALESCE(SUM(1 - played), 0) AS totalGamesRemaining,
+                COALESCE(SUM(played * home), 0) AS homeGamesPlayed,
+                COALESCE(SUM((1 - played) * home), 0) AS homeGamesRemaining
+            FROM scheduled
         `).get({
             teamId: team._id,
-            start: dayjs(season.startDate).format("YYYY-MM-DD"),
-            end: dayjs(season.endDate).format("YYYY-MM-DD"),
+            seasonId: season._id,
             currentDate: dayjs(date).format("YYYY-MM-DD")
         }) as GameCounts
     }

@@ -140,6 +140,7 @@ import { NotificationRepository } from "../repository/notification-repository.js
 import { TeamMarketOfferRepository } from "../repository/team-market-offer-repository.js"
 import { TeamTransactionService } from "../service/data/team-transaction-service.js"
 import { TeamMarketOfferService } from "../service/data/team-market-offer-service.js"
+import { ScheduleService } from "../service/schedule-service.js"
 
 
 const client = new Client({ intents: [
@@ -305,6 +306,7 @@ async function getContainer() {
     container.bind(TeamLeagueSeasonService).toSelf().inSingletonScope()
     container.bind(PlayerLeagueSeasonService).toSelf().inSingletonScope()
     container.bind(NotificationService).toSelf().inSingletonScope()
+    container.bind(ScheduleService).toSelf().inSingletonScope()
 
     container.bind(ChatGPTService).toSelf().inSingletonScope()
     container.bind(OffchainEventService).toSelf().inSingletonScope()

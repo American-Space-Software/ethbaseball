@@ -118,7 +118,7 @@
   },
   "dependencies": {
 
-    "baseball-sim-engine": "file:../baseball-sim-engine",
+    "baseball-sim-engine": "2.2.1",
 
 
     "socket.io-client": "4.8.1",

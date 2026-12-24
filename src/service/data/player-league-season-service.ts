@@ -3,6 +3,7 @@ import { inject, injectable } from "inversify";
 import { PlayerLeagueSeasonRepository } from "../../repository/player-league-season-repository.js";
 import { PlayerLeagueSeason, PaginationOptions, League, Season, Player, Team, User, Create } from "../../repository/dtos.js";
 import { Position } from 'baseball-sim-engine';
+import { ethers } from "ethers";
 
 @injectable()
 class PlayerLeagueSeasonService {
@@ -117,6 +118,18 @@ class PlayerLeagueSeasonService {
 
     createPlayerLeagueSeason(player: Player, season: Season, seasonIndex: number): PlayerLeagueSeason {
 
+        let askingPrice: number | null = null
+
+        if (player.contract && !player.contract.startDate) {
+
+            let salary = player.contract.years[0]?.salary
+
+            if (salary != null) {
+                askingPrice = Number(ethers.formatUnits(salary, "ether"))
+            }
+
+        }
+
         //Create player season
         let pls: Create<PlayerLeagueSeason> = {
             leagueId: null,
@@ -129,6 +142,8 @@ class PlayerLeagueSeasonService {
             primaryPosition: player.primaryPosition,
             startDate: season.startDate,
             endDate: season.endDate,
+            contractYear: null,
+            askingPrice: askingPrice,
             overallRating: player.overallRating,
             pitchRatings: player.pitchRatings,
             hittingRatings: player.hittingRatings,
