@@ -2,7 +2,6 @@ import { inject, injectable } from "inversify"
 
 import svgToMiniDataURI from 'mini-svg-data-uri'
 
-import Hash from 'ipfs-only-hash'
 import { ethers } from "ethers"
 
 import { ImageRepository } from "../../repository/image-repository.js"
@@ -200,25 +199,6 @@ class ImageService {
 
   }
 
-  async createImageFromContent(data, thumbnail60Data, thumbnail100Data, thumbnail1024Data): Promise<Image> {
-
-    const cid = await Hash.of(data)
-
-    let logo: Image = {
-      _id: cid,
-      svg: null,
-      dataFull: data,
-      data60x60: thumbnail60Data ?? null,
-      data100x100: thumbnail100Data ?? null,
-      data1024x1024: thumbnail1024Data ?? null,
-      cid: cid,
-      dateCreated: null,
-      lastUpdated: null
-    }
-
-    return this.putIfAbsent(logo)
-
-  }
 
 
   getRatingClass(rating, averageRating) {

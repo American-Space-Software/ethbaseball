@@ -3,6 +3,6 @@ import "reflect-metadata"
 
 console.log(`Loading environment: ${process.env.ENV_NAME}`)
 
-import { createCar } from "./start.js"
+// import { createCar } from "./start.js"
 
-await createCar()
+// await createCar()

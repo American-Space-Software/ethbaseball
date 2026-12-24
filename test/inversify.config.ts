@@ -35,7 +35,6 @@ import { ScheduleService } from "../src/service/schedule-service.js";
 
 import { UniverseService } from "../src/service/universe-service.js";
 import { ConnectService } from "../src/service/connect-service.js";
-import { IPFSService } from "../src/service/ipfs-service.js";
 import { ProcessedTransactionService } from "../src/service/data/processed-transaction-service.js";
 import { UniverseIndexerService } from "../src/service/universe-indexer-service.js"
 
@@ -104,7 +103,6 @@ import { UserService } from "../src/service/data/user-service.js";
 import { TeamService } from "../src/service/data/team-service.js";
 import { StadiumService } from "../src/service/data/stadium-service.js";
 
-import { createHelia } from 'helia'
 
 import { FsBlockstore } from 'blockstore-fs'
 import { FsDatastore } from 'datastore-fs'
@@ -240,28 +238,6 @@ function getContainer(command?: GetContainerCommand) {
     }
   })
 
-  container.bind("helia").toConstantValue(async () => {
-
-    const blockstore = new FsBlockstore('./data/ipfs/blockstore')
-    const datastore = new FsDatastore('./data/ipfs/datastore')
-
-    await datastore.open()
-    await blockstore.open()
-
-    const helia = await createHelia({
-      blockstore: blockstore,
-      datastore: datastore
-    })
-
-    //Don't do networking in browser
-    await helia.libp2p.stop()
-
-    console.log("IPFS initialized")
-
-    return helia
-
-  })
-
   container.bind("dayjs").toConstantValue(dayjs)
 
 
@@ -374,7 +350,6 @@ function getContainer(command?: GetContainerCommand) {
   container.bind(UniverseService).toSelf().inSingletonScope()
   container.bind(ConnectService).toSelf().inSingletonScope()
   container.bind(ASCIIService).toSelf().inSingletonScope()
-  container.bind(IPFSService).toSelf().inSingletonScope()
   container.bind(SchemaService).toSelf().inSingletonScope()
   container.bind(BlockService).toSelf().inSingletonScope()
   container.bind(ContractStateService).toSelf().inSingletonScope()

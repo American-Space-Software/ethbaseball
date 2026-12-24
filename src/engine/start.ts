@@ -6,7 +6,6 @@ import { ProcessConfig } from "../process-config.js"
 import { DeployService } from "../service/deploy-service.js"
 import { DiamondService } from "../service/diamond-service.js"
 import { UniverseService } from "../service/universe-service.js"
-import { IPFSService } from "../service/ipfs-service.js"
 import dayjs from "dayjs"
 import { ERCIndexResult, UniverseIndexerService } from "../service/universe-indexer-service.js"
 import { MintPassIndexerService } from "../service/mint-pass-indexer-service.js"
@@ -275,32 +274,8 @@ let startEngine = async () => {
 }
 
 
-let createCar = async () => {
-
-  let config = await ProcessConfig.getConfig()
-
-  let container = await getContainer()
-
-  
-  let universeService: UniverseService = container.get(UniverseService)
-  let schemaService: SchemaService = container.get(SchemaService)
-  let ipfsService:IPFSService = container.get(IPFSService)
-
-  await schemaService.load()
-  await ipfsService.init()
-
-
-  let universe:Universe = await universeService.get(config.universe)
-
-  let cid = await universeService.syncMetadata(universe, config)
-
-  console.log(cid)
-
-}
-
-
 export {
-    startEngine, createCar
+    startEngine
 }
 
 

@@ -3,14 +3,12 @@ import { Universe, Image, City, Team, Stadium, League, Season, TeamLeagueSeason,
 import { SchemaService } from "./data/schema-service.js";
 
 import { UniverseRepository } from "../repository/universe-repository.js";
-import { IPFSService } from "./ipfs-service.js";
 import { ImageService } from "./data/image-service.js";
 
 import { v4 as uuidv4 } from 'uuid';
 
 import fs from "fs"
 
-import { CID } from "@ipld/car/writer";
 import { faker } from '@faker-js/faker'
 import pluralize from "pluralize"
 
@@ -53,7 +51,6 @@ class UniverseService {
 
 
     constructor(
-        private ipfsService:IPFSService,
         private imageService:ImageService,
         private teamService:TeamService,
         private cityService:CityService,
@@ -81,9 +78,7 @@ class UniverseService {
         return this._config()
     }
 
-    getIPFSDirectory(universe:Universe) {
-        return `/export/universe`
-    }
+
     
 
     get(id:string) : Universe | undefined {
@@ -107,107 +102,8 @@ class UniverseService {
     }
 
 
-    async exportSVGIfChanged(path:string, cid:string, content:string) {
-
-        //Write to IPFS
-        let stat
-
-        try {
-            stat = await this.ipfsService.heliaStat(path)
-        } catch(ex) {}
-
-        if (!stat?.cid || stat.cid?.toString() != cid) {
-            await this.ipfsService.heliaMFSWrite(new TextEncoder().encode(content), path)
-        }
-
-    }
-
-    async exportBufferIfChanged(path:string, cid:string, content:Uint8Array) {
-
-        //Write to IPFS
-        let stat
-
-        try {
-            stat = await this.ipfsService.heliaStat(path)
-        } catch(ex) {}
-
-        if (!stat?.cid || stat.cid?.toString() != cid) {
-            await this.ipfsService.heliaMFSWrite(content, path)
-        }
-
-    }
-
-    // async exportTeamIPFS(ipfsDirectory:string, team:Team, metadata:NFTMetadata) {
-
-    //     //Write to IPFS
-    //     let metadataContent = JSON.stringify(metadata)
-    //     let metadataCid = await Hash.of(metadataContent)
-
-    //     await this.exportSVGIfChanged(`${ipfsDirectory}/metadata/${team.tokenId}.json`, metadataCid, metadataContent)
-
-    //     // if (image.svg) {
-    //     //     await this.exportSVGIfChanged(`${ipfsDirectory}/images/${image.cid}.svg`, image.cid, image.svg)
-    //     // } else {
-    //     //     await this.exportBufferIfChanged(`${ipfsDirectory}/images/${image.cid}.png`, image.cid, image.data1024x1024)
-    //     // }
-
-    // }
 
 
-    async exportImageIPFS(ipfsDirectory:string, image:Image) : Promise<string> {
-
-        let imagePath
-
-        if (image.svg) {
-            imagePath = `${image.cid}.svg`
-            await this.exportSVGIfChanged(`${ipfsDirectory}/images/${imagePath}`, image.cid, image.svg)
-        } else {
-            imagePath = `${image.cid}.png`
-            await this.exportBufferIfChanged(`${ipfsDirectory}/images/${imagePath}`, image.cid, image.data1024x1024)
-        }
-
-        return imagePath
-
-    }
-
-
-    // async exportGeneratingPlayerIPFS(ipfsDirectory:string, animation:Animation, image:Image, metadata:NFTMetadata) {
-
-    //     //Write to IPFS
-    //     let metadataContent = JSON.stringify(metadata)
-    //     let metadataCid = await Hash.of(metadataContent)
-
-    //     await this.exportIfChanged(`${ipfsDirectory}/metadata/generating.json`, metadataCid, metadataContent)
-    //     await this.exportIfChanged(`${ipfsDirectory}/animations/${animation.cid}.html`, animation.cid, animation.content)
-    //     await this.exportIfChanged(`${ipfsDirectory}/images/${image.cid}.html`, image.cid, image.svg)
-    // }
-    
-    async exportToIPFS(ipfsDirectory:string, logoPath:string, bannerPath:string) : Promise<string> {
-
-
-        //Save act metadata
-        let contractMetadataPath = `${ipfsDirectory}/contractMetadata.json`
-        let contractMetadata:ContractMetadata = await this.exportContractMetadata(logoPath, bannerPath)
-
-        await this.ipfsService.heliaAdd(  new TextEncoder().encode(JSON.stringify(contractMetadata)), contractMetadataPath  )
-
-        let stat = await this.ipfsService.heliaStat(ipfsDirectory)
-
-        //@ts-ignore
-        return stat.cid.toString()
-
-    }
-
-    async getUniverseCid(universe:Universe) : Promise<CID> {
-
-        let ipfsDirectory = this.getIPFSDirectory(universe)
-
-        let stat = await this.ipfsService.heliaStat(ipfsDirectory)
-
-        //@ts-ignore
-        return stat.cid
-
-    }
 
     async exportContractMetadata(logoPath:string, bannerPath:string) : Promise<ContractMetadata> {
 
@@ -243,131 +139,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
         }
     }
 
-    async clearIPFSDirectory(directory) {
 
-        //Clear IPFS animations folder
-        try {
-            let stat = await this.ipfsService.heliaStat(directory)
-            await this.ipfsService.heliaRm(directory, { force: true })
-        } catch(ex) {}
-
-    }
-
-    async syncMetadata(universe:Universe, config) : Promise<CID> {
-
-        let season:Season = this.seasonService.getMostRecent()
-
-        let tlss:TeamLeagueSeason[] = this.teamLeagueSeasonService.listBySeason(season)
-        
-        let ipfsDirectory = this.getIPFSDirectory(universe)
-
-        //Clear IPFS images folder
-        await this.clearIPFSDirectory(`${ipfsDirectory}/images`)
-        await this.clearIPFSDirectory(`${ipfsDirectory}/metadata`)
-        await this.clearIPFSDirectory(`${ipfsDirectory}/animation`)
-
-
-
-        try {
-            let stat = await this.ipfsService.heliaStat(ipfsDirectory)
-            await this.ipfsService.heliaRm(ipfsDirectory)
-        } catch(ex) {}
-
-        await this.ipfsService.heliaMkDir(`${ipfsDirectory}`, { force: true })
-        await this.ipfsService.heliaMkDir(`${ipfsDirectory}/animations`, { force: true })
-        await this.ipfsService.heliaMkDir(`${ipfsDirectory}/images`, { force: true })
-        await this.ipfsService.heliaMkDir(`${ipfsDirectory}/metadata`, { force: true })
-
-
-
-        let pathMap = {}
-
-        //Write the logo to IPFS
-        let logoBuffer = fs.readFileSync(`src/web/html/images/logo.png`)
-        let logo:Image = await this.imageService.createImageFromContent(logoBuffer, undefined, undefined, undefined)
-
-        await this.exportBufferIfChanged(`${ipfsDirectory}/images/${logo.cid}.png`, logo.cid, logo.dataFull)
-
-        pathMap["logo"] = `${logo.cid}.png`
-
-
-        //Write the OpenSea banner to IPFS
-        let openSeaBuffer = fs.readFileSync(`src/web/html/images/opensea_banner.png`)
-        let openSeaBanner:Image = await this.imageService.createImageFromContent(openSeaBuffer, undefined, undefined, undefined)
-
-        await this.exportBufferIfChanged(`${ipfsDirectory}/images/${openSeaBanner.cid}.png`, openSeaBanner.cid, openSeaBanner.dataFull)
-
-        pathMap["banner"] = `${openSeaBanner.cid}.png`
-
-
-        // //First go through all of the NFTs and write the image to the image folder
-        // for (let tls of tlss) {
-
-        //     let tlsPlain:TeamLeagueSeason = tls.get({ plain: true })
-
-        //     console.time(`Exporting image for ${tlsPlain.city.name} ${tlsPlain.team.name}`)
-
-        //     let image = await this.imageService.get(tls.logoId)
-
-        //     //Export to IPFS
-        //     pathMap[tls.teamId] = await this.exportImageIPFS(ipfsDirectory, image)
-
-        //     console.timeEnd(`Exporting image for ${tlsPlain.city.name} ${tlsPlain.team.name}`)
-
-        // }
-
-        //Get the cid of the image directory
-        let ipfsImagesStat = await this.ipfsService.heliaStat(`${ipfsDirectory}/images`)
-        let imagesCid = ipfsImagesStat.cid.toString()
-
-        //Now go through the teams and generate metadata
-        // for (let tls of tlss) {
-
-        //     let tlsPlain:TeamLeagueSeason = tls.get({ plain: true })
-
-        //     console.time(`Generating metadata for ${tlsPlain.city.name} ${tlsPlain.team.name}`)
-
-        //     // let metadata = await this.teamService.createNFTMetadata(tlsPlain.city, tlsPlain.team, `${imagesCid}/${pathMap[tls.teamId]}` )
-
-        //     //Export to IPFS
-        //     // await this.exportTeamIPFS(ipfsDirectory, tlsPlain.team, metadata)
-
-        //     console.timeEnd(`Generating metadata for ${tlsPlain.city.name} ${tlsPlain.team.name}`)
-
-        // }
-
-
-        await this.exportToIPFS(ipfsDirectory, `${imagesCid}/${pathMap["logo"]}`, `${imagesCid}/${pathMap["banner"]}`)
-
-        let cid = await this.getUniverseCid(universe)
-
-        await this.generateCAR(cid, config)
-
-        return cid
-
-
-    }
-
-    async generateCAR(cid, config) {
-
-        //Generate CAR
-        const { writer, out } = await this.ipfsService.createCAR(cid)
-        
-        const carBlobPromise = this.ipfsService.carWriterOutToBlob(out)
-
-        await this.ipfsService.exportCAR(cid, writer)
-
-        fs.writeFileSync(`${config.publicPath}/export.car`, new Uint8Array(await (await carBlobPromise).arrayBuffer()))
-
-
-        //Clear/create directories
-        this.clearDirectory(`${config.publicPath}/animations`)
-        this.clearDirectory(`${config.publicPath}/images`)
-        this.clearDirectory(`${config.publicPath}/metadata`)
-
-        //Now unpack it.
-        await this.ipfsService.writeCAR(`${config.publicPath}/export.car`, config.publicPath)
-    }
 
     generateTeam(name:string, city:City, color1:string, color2:string, tokenId:number) {
 
@@ -780,114 +552,4 @@ interface LeagueInfo {
 export {
     UniverseService, TeamWithLocation
 }
-
-
-
-
-
-
-    // private async _publishAnimations(ipfsDirectory:string, animationCids:string[]) {
-
-    //     await this.ipfsService.heliaMkDir(`${ipfsDirectory}/animations`)
-
-    //     for (let animationCid of animationCids) {
-
-    //         let animation = await this.animationService.get(animationCid)
-
-    //         let ipfsFilename = `${ipfsDirectory}/animations/${animation.cid}.html`
-
-    //         const result = await this.ipfsService.heliaAdd(new TextEncoder().encode(animation.content), ipfsFilename)
-
-    //         if (result.toString() !== animation.cid.toString()) {
-    //             throw new Error(`Incorrect cid when saving animation. Expected: ${animation.cid}, Result: ${result.toString()}`)
-    //         }
-
-    //     }
-
-    // }
-
-    // private async _publishImages(ipfsDirectory:string, imageCids:string[]){
-
-    //     await this.ipfsService.heliaMkDir(`${ipfsDirectory}/images`)
-
-    //     for (let imageCid of imageCids) {
-            
-    //         let image = await this.imageService.get(imageCid)
-
-    //         let ipfsFilename = `${ipfsDirectory}/images/${image.cid}.jpg` 
-
-    //         //Add to IPFS
-    //         const result = await this.ipfsService.heliaAdd(await this.imageService.getImageContent(image), ipfsFilename)
-
-    //         //Validate cid
-    //         if (result.toString() != image.cid) {    
-    //             throw new Error(`Incorrect cid when saving image. Expected: ${image.cid}, Result: ${result.toString()}`)
-    //         }
-
-    //     }
-
-    // }
-
-    // private async _publishNFTMetadata(ipfsDirectory:string, universe:Universe, players:Player[])  {
-
-    //     await this.ipfsService.heliaMkDir(`${ipfsDirectory}/metadata`)
-
-    //     let metadataNFTMap = {}
-
-    //     for (let thePlayer of players) {
-
-    //         // let item = this.exportService.prepareItem(theItem)
-
-    //         // let ipfsFilename = `${ipfsDirectory}/metadata/${item.tokenId}.json`
-
-
-    //         // let coverImage:Image = await this.imageService.get(item.coverImageId)
-    //         // let nftMetadata = await this.itemService.exportNFTMetadata(channel, item, coverImage)
-            
-    //         // let content = new TextEncoder().encode(JSON.stringify(nftMetadata))
-    //         // let contentCid = await Hash.of(content)
-
-    //         // metadataNFTMap[contentCid] = nftMetadata
-
-    //         // const result = await this.ipfsService.heliaAdd(content, ipfsFilename)
-
-
-
-    //     }
-
-    // }
-
-
-
-    // const getSeasonHomeGameCount = (team:Team) => {
-    //     return Object.values(schedule).flat().filter(g => g.homeId == team._id).length
-    // }
-
-    // const getSeasonHomeAwayCount = (team1:Team, team2:Team) => {
-
-    //     return {
-    //         team1HomeCount: Object.values(schedule).flat().filter(g => g.homeId == team1._id && g.awayId == team2._id).length,
-    //         team2HomeCount: Object.values(schedule).flat().filter(g => g.homeId == team2._id && g.awayId == team1._id).length,
-
-    //     }
-
-    // }
-
-    // countGamesBetweenTeams(schedule:Schedule) {
-
-    //     return Object.values(schedule).flat().reduce((acc, game) => {
-    //         // Initialize objects for the home and away teams if not already present
-    //         if (!acc[game.homeId]) acc[game.homeId] = {}
-    //         if (!acc[game.awayId]) acc[game.awayId] = {}
-        
-    //         // Increment game count for the home team's opponent
-    //         acc[game.homeId][game.awayId] = (acc[game.homeId][game.awayId] || 0) + 1
-        
-    //         // Increment game count for the away team's opponent
-    //         acc[game.awayId][game.homeId] = (acc[game.awayId][game.homeId] || 0) + 1
-        
-    //         return acc
-    //     }, {} as Record<string, Record<string, number>>)
-
-    // }
 

@@ -5,10 +5,6 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { Eta } from "eta"
 
-import { createHelia } from 'helia'
-import { FsBlockstore } from 'blockstore-fs'
-import { FsDatastore } from 'datastore-fs'
-
 import passport from 'passport';
 import { Scope, Strategy } from 'passport-discord-auth';
 import refresh from 'passport-oauth2-refresh';
@@ -54,7 +50,6 @@ const c = JSON.parse(fs.readFileSync(contractsPath, 'utf8'))
 
 import { DiamondService } from "../service/diamond-service.js"
 
-import { IPFSService } from "../service/ipfs-service.js"
 import { BlockService } from "../service/data/block-service.js"
 import { ContractStateService } from "../service/data/contract-state-service.js"
 import { ProcessedTransactionService } from "../service/data/processed-transaction-service.js"
@@ -198,28 +193,6 @@ async function getContainer(command?:GetContainerCommand) {
 
     container.bind('discord').toConstantValue({})
 
-    container.bind("helia").toConstantValue(async () => {
-
-        const blockstore = new FsBlockstore('./data/ipfs/blockstore')
-        const datastore = new FsDatastore('./data/ipfs/datastore')
-
-        await datastore.open()
-        await blockstore.open()
-
-        const helia = await createHelia({
-            blockstore: blockstore,
-            datastore: datastore
-        })
-
-        await helia.libp2p.stop()
-
-        console.log("IPFS initialized")
-
-        return helia
-
-    })
-
-
     function contracts() {
         // const c = require('../../contracts.json')
         return c
@@ -265,7 +238,6 @@ async function getContainer(command?:GetContainerCommand) {
     container.bind(DeployService).toSelf().inSingletonScope()
     container.bind(DiamondService).toSelf().inSingletonScope()
     container.bind(GameService).toSelf().inSingletonScope()
-    container.bind(IPFSService).toSelf().inSingletonScope()
     container.bind(BlockService).toSelf().inSingletonScope()
     container.bind(ContractStateService).toSelf().inSingletonScope()
     container.bind(ProcessedTransactionService).toSelf().inSingletonScope()

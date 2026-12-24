@@ -12,10 +12,10 @@
 
     "test:contracts": "export NODE_ENV=development && npx hardhat test test/hardhat/test-diamonds.spec.js",
 
-    "build": "node --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.prod.ts",
-    "build:web": "node --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.web.ts ",
-    "build:engine": "node --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.discord.ts",
-    "build:dev": "node --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.dev.ts",
+    "build": "node --max-old-space-size=4096 --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.prod.ts",
+    "build:web": "node --max-old-space-size=4096 --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.web.ts",
+    "build:engine": "node --max-old-space-size=4096 --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.discord.ts",
+    "build:dev": "node --max-old-space-size=4096 --loader ts-node/esm node_modules/webpack/bin/webpack.js --config=webpack.dev.ts",
 
     "web": "node --env-file=.env.web.production dist/web-server.js",
     "web:dev": "node --env-file=.env.web.development --enable-source-maps dist/web-server.js --generate true",
@@ -84,7 +84,6 @@
     "compression": "1.8.0",
     "file-loader": "6.2.0",
     "framework7-loader": "3.0.2",
-    "hardhat": "3.1.7",
     "he": "1.2.0",
     "html-inline-css-webpack-plugin": "1.11.2",
     "html-inline-script-webpack-plugin": "3.2.1",
@@ -119,8 +118,6 @@
   "dependencies": {
 
     "baseball-sim-engine": "2.2.1",
-
-
     "socket.io-client": "4.8.1",
     "socket.io": "4.8.1",
     "express": "5.1.0",
@@ -133,10 +130,7 @@
     "@huggingface/inference": "2.8.1",
     "invert-color": "2.0.0",
     "@faker-js/faker": "9.2.0",
-    "@helia/car": "4.2.0",
-    "@helia/mfs": "5.1.0",
-    "@helia/unixfs": "5.1.0",
-    "@ipld/car": "5.4.2",
+
     "@svgdotjs/svg.js": "3.1.2",
     "@types/validator": "13.7.14",
     "@xmldom/xmldom": "0.8.6",
@@ -163,7 +157,6 @@
     "framework7": "9.0.2",
     "framework7-icons": "5.0.5",
     "glicko2": "1.1.0",
-    "helia": "5.5.1",
     "highlight.js": "11.8.0",
     "hotkeys-js": "3.10.2",
     "html-truncate": "1.2.2",
@@ -204,7 +197,7 @@
     "workbox-expiration": "7.4.0",
     "zodiac-signs": "1.5.0",
 
-    "better-sqlite3": "13.0.3"
+    "better-sqlite3": "13.2.0"
 
   }
 }

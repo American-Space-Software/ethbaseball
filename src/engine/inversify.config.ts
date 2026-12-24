@@ -4,9 +4,6 @@ import "reflect-metadata"
 
 import { Eta } from "eta"
 
-import { createHelia } from 'helia'
-import { FsBlockstore } from 'blockstore-fs'
-import { FsDatastore } from 'datastore-fs'
 
 
 import { JsonRpcProvider, Network, Wallet, ethers } from "ethers"
@@ -61,7 +58,6 @@ const c = JSON.parse(fs.readFileSync(contractsPath, 'utf8'))
 import { DiamondService } from "../service/diamond-service.js"
 
 
-import { IPFSService } from "../service/ipfs-service.js"
 import { BlockService } from "../service/data/block-service.js"
 import { ContractStateService } from "../service/data/contract-state-service.js"
 import { ProcessedTransactionService } from "../service/data/processed-transaction-service.js"
@@ -203,26 +199,6 @@ async function getContainer() {
     container.bind("chatGPTAPI").toConstantValue(chatGPTAPI)
     container.bind("openai").toConstantValue(openai)
 
-    container.bind("helia").toConstantValue( async () => {
-
-        const blockstore = new FsBlockstore('./data/ipfs/blockstore')
-        const datastore = new FsDatastore('./data/ipfs/datastore')
-
-        await datastore.open()
-        await blockstore.open()
-
-        const helia = await createHelia({
-            blockstore: blockstore,
-            datastore: datastore
-        })
-
-        // await helia.libp2p.stop()
-
-        console.log("IPFS initialized")
-
-        return helia
-
-    })
 
     let eta
 
@@ -286,7 +262,6 @@ async function getContainer() {
     container.bind(TeamMarketOfferService).toSelf().inSingletonScope()
 
     container.bind("WalletService").to(NodeWalletServiceImpl).inSingletonScope()
-    container.bind(IPFSService).toSelf().inSingletonScope()
     container.bind(BlockService).toSelf().inSingletonScope()
     container.bind(ContractStateService).toSelf().inSingletonScope()
     container.bind(ProcessedTransactionService).toSelf().inSingletonScope()
