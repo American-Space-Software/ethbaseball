@@ -1,4 +1,4 @@
-import type { CreateWithId, Game, GameCounts, GameRow, League, PaginationOptions, Season, Team } from "./dtos.js"
+import type { CreateWithId, Game, GameCounts, League, PaginationOptions, Season, Team } from "./dtos.js"
 import { inject, injectable } from "inversify"
 import dayjs from "dayjs"
 
@@ -13,36 +13,28 @@ class GameRepository {
     public get(_id: string): Game | undefined {
         const row = this.database.prepare(`
             SELECT * FROM game WHERE _id = ?
-        `).get(_id) as GameRow | undefined
+        `).get(_id) as ReturnType<GameRepository["toPutBindings"]> | undefined
 
         return row ? this.map(row) : undefined
     }
 
     public create(data: CreateWithId<Game>): Game {
-        const now = new Date().toISOString()
+        const now = new Date(new Date().toUTCString()).toISOString()
         return this.database.transaction(() => {
             if (this.get(data._id)) throw new Error("Game already exists.")
             return this.put({ ...data, dateCreated: now, lastUpdated: now })
         }).immediate()
     }
 
-    public put(game: Game): Game {
-        const now = new Date().toISOString()
-
-        const row = this.database.prepare(`
+    private preparePut(returning: boolean) {
+        return this.database.prepare(`
             INSERT INTO game (
                 "_id",
+                "seed",
                 "away",
                 "home",
-                "count",
                 "score",
-                "halfInnings",
-                "playIndex",
-                "pitchEnvironmentTarget",
-                "summary",
-                "currentInning",
                 "isStarted",
-                "isTopInning",
                 "isComplete",
                 "isFinished",
                 "seasonId",
@@ -55,24 +47,17 @@ class GameRepository {
                 "currentSimDate",
                 "startDate",
                 "gameDate",
-                "substitutions",
                 "useDH",
                 "lastUpdated",
                 "dateCreated"
             )
             VALUES (
                 @_id,
+                @seed,
                 @away,
                 @home,
-                @count,
                 @score,
-                @halfInnings,
-                @playIndex,
-                @pitchEnvironmentTarget,
-                @summary,
-                @currentInning,
                 @isStarted,
-                @isTopInning,
                 @isComplete,
                 @isFinished,
                 @seasonId,
@@ -85,23 +70,16 @@ class GameRepository {
                 @currentSimDate,
                 @startDate,
                 @gameDate,
-                @substitutions,
                 @useDH,
                 @lastUpdated,
                 @dateCreated
             )
             ON CONFLICT(_id) DO UPDATE SET
+                "seed" = excluded."seed",
                 "away" = excluded."away",
                 "home" = excluded."home",
-                "count" = excluded."count",
                 "score" = excluded."score",
-                "halfInnings" = excluded."halfInnings",
-                "playIndex" = excluded."playIndex",
-                "pitchEnvironmentTarget" = excluded."pitchEnvironmentTarget",
-                "summary" = excluded."summary",
-                "currentInning" = excluded."currentInning",
                 "isStarted" = excluded."isStarted",
-                "isTopInning" = excluded."isTopInning",
                 "isComplete" = excluded."isComplete",
                 "isFinished" = excluded."isFinished",
                 "seasonId" = excluded."seasonId",
@@ -114,23 +92,20 @@ class GameRepository {
                 "currentSimDate" = excluded."currentSimDate",
                 "startDate" = excluded."startDate",
                 "gameDate" = excluded."gameDate",
-                "substitutions" = excluded."substitutions",
                 "useDH" = excluded."useDH",
                 "lastUpdated" = excluded."lastUpdated"
-            RETURNING *
-        `).get({
+            ${returning ? "RETURNING *" : ""}
+        `)
+    }
+
+    private toPutBindings(game: Game, now: string) {
+        return {
             _id: game._id,
+            seed: game.seed ?? null,
             away: game.away == null ? null : JSON.stringify(game.away),
             home: game.home == null ? null : JSON.stringify(game.home),
-            count: game.count == null ? null : JSON.stringify(game.count),
             score: game.score == null ? null : JSON.stringify(game.score),
-            halfInnings: game.halfInnings == null ? null : JSON.stringify(game.halfInnings),
-            playIndex: game.playIndex,
-            pitchEnvironmentTarget: game.pitchEnvironmentTarget == null ? null : JSON.stringify(game.pitchEnvironmentTarget),
-            summary: game.summary == null ? null : JSON.stringify(game.summary),
-            currentInning: game.currentInning ?? null,
             isStarted: game.isStarted == null ? null : Number(game.isStarted),
-            isTopInning: game.isTopInning == null ? null : Number(game.isTopInning),
             isComplete: game.isComplete == null ? null : Number(game.isComplete),
             isFinished: game.isFinished == null ? null : Number(game.isFinished),
             seasonId: game.seasonId,
@@ -140,31 +115,32 @@ class GameRepository {
             losingPitcherId: game.losingPitcherId ?? null,
             winningTeamId: game.winningTeamId ?? null,
             losingTeamId: game.losingTeamId ?? null,
-            currentSimDate: game.currentSimDate ?? null,
-            startDate: game.startDate ?? null,
-            gameDate: game.gameDate == null ? null : dayjs(game.gameDate).format("YYYY-MM-DD"),
-            substitutions: game.substitutions == null ? null : JSON.stringify(game.substitutions),
+            currentSimDate: game.currentSimDate == null ? null : new Date(game.currentSimDate).toISOString(),
+            startDate: game.startDate == null ? null : new Date(game.startDate).toISOString(),
+            gameDate: game.gameDate == null ? null : new Date(game.gameDate).toISOString().slice(0, 10),
             useDH: game.useDH === undefined ? 0 : game.useDH === null ? null : Number(game.useDH),
             lastUpdated: now,
-            dateCreated: game.dateCreated ?? now
-        }) as GameRow
+            dateCreated: game.dateCreated == null ? now : new Date(game.dateCreated).toISOString()
+        }
+    }
 
+    public put(game: Game): Game {
+        const now = new Date(new Date().toUTCString()).toISOString()
+        const row = this.preparePut(true).get(this.toPutBindings(game, now)) as ReturnType<GameRepository["toPutBindings"]>
         return this.map(row)
     }
 
-    public getIdsNoSummary(options: PaginationOptions = {}): string[] {
-        return this.getIds(`
-            SELECT g._id
-            FROM game g
-            WHERE
-            g.summary is null
-            ORDER BY g.lastUpdated DESC
-            LIMIT @limit OFFSET @offset
-        `, {
-            limit: options.limit ?? 25,
-            offset: options.offset ?? 0
-        })
+    public putAll(records: Game[]): void {
+        if (!records.length) return
+        const now = new Date(new Date().toUTCString()).toISOString()
+        const statement = this.preparePut(false)
+        this.database.transaction(() => {
+            for (const record of records) {
+                statement.run(this.toPutBindings(record, now))
+            }
+        })()
     }
+
 
     public getIdsUpdatedSince(lastUpdated: Date): string[] {
         return this.getIds(`
@@ -230,7 +206,7 @@ class GameRepository {
             WHERE g.isComplete = 0 AND g.startDate < @now
             ORDER BY g.startDate ASC
         `, {
-            now: new Date().toISOString()
+            now: new Date(new Date().toUTCString()).toISOString()
         })
     }
 
@@ -447,7 +423,7 @@ class GameRepository {
         const rows = this.database.prepare(`
             SELECT * FROM game
             WHERE _id IN (SELECT value FROM json_each(?))
-        `).all(JSON.stringify(ids)) as GameRow[]
+        `).all(JSON.stringify(ids)) as ReturnType<GameRepository["toPutBindings"]>[]
 
         return rows.map(row => this.map(row))
     }
@@ -488,8 +464,8 @@ class GameRepository {
 
     public updateGameRatings(games: Game[]): void {
         const statement = this.database.prepare(`
-            INSERT INTO game (_id, home, away, playIndex, seasonId, leagueId, stadiumId, dateCreated, lastUpdated)
-            VALUES (@_id, @home, @away, @playIndex, @seasonId, @leagueId, @stadiumId, @dateCreated, @lastUpdated)
+            INSERT INTO game (_id, home, away, seasonId, leagueId, stadiumId, dateCreated, lastUpdated)
+            VALUES (@_id, @home, @away, @seasonId, @leagueId, @stadiumId, @dateCreated, @lastUpdated)
             ON CONFLICT(_id) DO UPDATE SET
                 home = excluded.home,
                 away = excluded.away
@@ -497,12 +473,11 @@ class GameRepository {
 
         this.database.transaction(() => {
             for (const game of games) {
-                const now = new Date().toISOString()
+                const now = new Date(new Date().toUTCString()).toISOString()
                 statement.run({
                     _id: game._id,
                     home: game.home == null ? null : JSON.stringify(game.home),
                     away: game.away == null ? null : JSON.stringify(game.away),
-                    playIndex: game.playIndex,
                     seasonId: game.seasonId,
                     leagueId: game.leagueId,
                     stadiumId: game.stadiumId ?? null,
@@ -544,21 +519,15 @@ class GameRepository {
         return rows.map(row => row._id)
     }
 
-    private map(row: GameRow): Game {
+    private map(row: ReturnType<GameRepository["toPutBindings"]>): Game {
         return {
             ...row,
             away: row.away == null ? null : JSON.parse(row.away),
             home: row.home == null ? null : JSON.parse(row.home),
-            count: row.count == null ? null : JSON.parse(row.count),
             score: row.score == null ? null : JSON.parse(row.score),
-            halfInnings: row.halfInnings == null ? null : JSON.parse(row.halfInnings),
-            pitchEnvironmentTarget: row.pitchEnvironmentTarget == null ? null : JSON.parse(row.pitchEnvironmentTarget),
-            summary: row.summary == null ? null : JSON.parse(String(row.summary)),
             isStarted: row.isStarted == null ? null : row.isStarted !== 0,
-            isTopInning: row.isTopInning == null ? null : row.isTopInning !== 0,
             isComplete: row.isComplete == null ? null : row.isComplete !== 0,
             isFinished: row.isFinished == null ? null : row.isFinished !== 0,
-            substitutions: row.substitutions == null ? null : JSON.parse(row.substitutions),
             useDH: row.useDH == null ? null : row.useDH !== 0
         }
     }

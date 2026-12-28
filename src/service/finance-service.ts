@@ -5,6 +5,8 @@ import { LineupService } from "./lineup-service.js";
 import { PlayerChange } from "baseball-sim-engine";
 import { ethers } from "ethers";
 
+const MAX_DEVELOPMENT_BUDGET_PERCENT = 25
+
 const MIN_TICKET_PRICE = 1
 const AVG_TICKET_PRICE = 10
 const MAX_TICKET_PRICE = 75
@@ -73,11 +75,17 @@ class FinanceService {
         }
     }
 
-    public calculateDevelopmentExpense(revenue:bigint, budgetPercent:number): bigint {
+    public getEffectiveDevelopmentBudgetPercent(budgetPercent:number): number {
         if (!Number.isInteger(budgetPercent) || budgetPercent < 0 || budgetPercent > 100) {
             throw new Error("Invalid player development budget percentage.")
         }
-        return revenue * BigInt(budgetPercent) / 100n
+
+        // Previously saved teams may still have a budget greater than the current maximum.
+        return Math.min(budgetPercent, MAX_DEVELOPMENT_BUDGET_PERCENT)
+    }
+
+    public calculateDevelopmentExpense(revenue:bigint, budgetPercent:number): bigint {
+        return revenue * BigInt(this.getEffectiveDevelopmentBudgetPercent(budgetPercent)) / 100n
     }
 
     public calculateGameProfit(finance:GameTeamFinance): bigint {
@@ -397,6 +405,33 @@ class FinanceService {
 
 
 
+    public getProjectedEndOfSeasonBalance(finance:FinanceSeason, availableFunds:bigint): bigint {
+
+        return availableFunds + BigInt(finance.profit.projectedRemaining.total)
+
+    }
+
+    public canAffordTransaction(finance:FinanceSeason, availableFunds:bigint, immediateCost:bigint, annualPayrollChange:bigint): boolean {
+
+        // Immediate costs must be covered by available funds.
+        // A negative immediate cost represents money received by the team.
+        if (availableFunds - immediateCost < 0n) {
+            return false
+        }
+
+        const gamesRemaining = finance.totalGamesRemaining
+        const gamesPerSeason = finance.totalGamesPlayed + gamesRemaining
+
+        const remainingPayrollChange = gamesRemaining > 0
+            ? (annualPayrollChange / BigInt(gamesPerSeason)) * BigInt(gamesRemaining)
+            : 0n
+
+        const projectedBalance = this.getProjectedEndOfSeasonBalance(finance, availableFunds)
+
+        return projectedBalance - immediateCost - remainingPayrollChange >= 0n
+
+    }
+
     getDefaultFinanceSeason(games:number): FinanceSeason {
 
         if (!Number.isInteger(games) || games < 2 || games % 2 != 0) {
@@ -503,4 +538,4 @@ class FinanceService {
 
 }
 
-export { FinanceService }
+export { FinanceService, MAX_DEVELOPMENT_BUDGET_PERCENT }

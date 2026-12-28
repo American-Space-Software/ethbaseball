@@ -22,7 +22,6 @@ import { OwnerRepository } from "../repository/owner-repository.js";
 import { SeedService } from "../service/data/seed-service.js";
 
 import { GameTeamRepository } from "../repository/game-team-repository.js"
-import { GamePlayerRepository } from "../repository/game-player-repository.js"
 
 import { GameRepository } from "../repository/game-repository.js";
 import { StatService } from "../service/stat-service.js";
@@ -115,8 +114,7 @@ import { ChatGPTAPI } from 'chatgpt'
 import { OpenAI } from 'openai'
 import { OffchainEventRepository } from "../repository/offchain-event-repository.js"
 import { OffchainEventService } from "../service/data/offchain-event-service.js"
-import { GameHitResultRepository } from "../repository/game-hit-result-repository.js"
-import { GamePitchResultRepository } from "../repository/game-pitch-result-repository.js"
+
 import { AirdropService } from "../service/airdrop-service.js"
 
 import { Alchemy } from 'alchemy-sdk'
@@ -137,6 +135,7 @@ import { TeamMarketOfferRepository } from "../repository/team-market-offer-repos
 import { TeamTransactionService } from "../service/data/team-transaction-service.js"
 import { TeamMarketOfferService } from "../service/data/team-market-offer-service.js"
 import { ScheduleService } from "../service/schedule-service.js"
+import { AITeamService } from "../service/ai-team-service.js"
 
 
 const client = new Client({ intents: [
@@ -268,6 +267,7 @@ async function getContainer() {
     container.bind(UniverseIndexerService).toSelf().inSingletonScope()
     container.bind(StadiumService).toSelf().inSingletonScope()
     container.bind(HuggingFaceService).toSelf().inSingletonScope()
+    container.bind(AITeamService).toSelf().inSingletonScope()
 
     container.bind(TransactionService).toSelf().inSingletonScope()
     container.bind(LeagueService).toSelf().inSingletonScope()
@@ -313,7 +313,6 @@ async function getContainer() {
     container.bind<CityRepository>("CityRepository").to(CityRepository).inSingletonScope()
     container.bind<LadderChallengeRepository>("LadderChallengeRepository").to(LadderChallengeRepository).inSingletonScope()
     container.bind<GameTeamRepository>("GameTeamRepository").to(GameTeamRepository).inSingletonScope()
-    container.bind<GamePlayerRepository>("GamePlayerRepository").to(GamePlayerRepository).inSingletonScope()
     container.bind<TeamMarketOfferRepository>("TeamMarketOfferRepository").to(TeamMarketOfferRepository).inSingletonScope()
 
     container.bind<SignatureTokenRepository>("SignatureTokenRepository").to(SignatureTokenRepository).inSingletonScope()
@@ -326,8 +325,7 @@ async function getContainer() {
 
     container.bind<OffchainEventRepository>("OffchainEventRepository").to(OffchainEventRepository).inSingletonScope()
 
-    container.bind<GameHitResultRepository>("GameHitResultRepository").to(GameHitResultRepository).inSingletonScope()
-    container.bind<GamePitchResultRepository>("GamePitchResultRepository").to(GamePitchResultRepository).inSingletonScope()
+
     container.bind<TeamQueueRepository>("TeamQueueRepository").to(TeamQueueRepository).inSingletonScope()
 
 

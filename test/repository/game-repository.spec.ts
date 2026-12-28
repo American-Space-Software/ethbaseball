@@ -5,8 +5,8 @@ import { Container } from "inversify"
 import { getContainer } from "../inversify.config.js"
 import { SchemaService } from "../../src/service/data/schema-service.js"
 import { GameRepository } from "../../src/repository/game-repository.js"
-import type { Game, Team, League, Season } from "../../src/repository/dtos.js"
-import type { TeamInfo } from "../../src/service/enums.js"
+import type { Game, GameTeamInfo, Team, League, Season } from "../../src/repository/dtos.js"
+import { HomeAway, Position, PitchingRoleType } from "baseball-sim-engine"
 import dayjs from "dayjs"
 
 
@@ -22,24 +22,36 @@ describe("GameRepository", () => {
     const season = { _id: "season-1", startDate: "2025-01-01", endDate: "2025-12-31" } as Season
     const date = new Date(2025, 5, 1, 12)
 
+    function createGameTeam(id: string, homeAway: HomeAway): GameTeamInfo {
+        return {
+            _id: id,
+            name: id,
+            abbrev: id,
+            homeAway: homeAway
+        }
+    }
+
     function createGame(_id: string, changes: Partial<Game> = {}): Game {
         return {
             _id: _id,
+            seed: null,
             seasonId: season._id,
             leagueId: league._id,
             stadiumId: "stadium-1",
-            playIndex: 0,
-            away: { _id: opponent._id, players: [] } as TeamInfo,
-            home: { _id: team._id, players: [] } as TeamInfo,
-            count: { balls: 0, strikes: 0, outs: 0 },
+            away: createGameTeam(opponent._id, HomeAway.AWAY),
+            home: createGameTeam(team._id, HomeAway.HOME),
             score: { away: 0, home: 0 },
-            halfInnings: [],
-            substitutions: [],
-            currentInning: 1,
             isStarted: false,
-            isTopInning: true,
             isComplete: false,
             isFinished: false,
+            winningPitcherId: null,
+            losingPitcherId: null,
+            winningTeamId: null,
+            losingTeamId: null,
+            currentSimDate: null,
+            useDH: false,
+            dateCreated: null,
+            lastUpdated: null,
             gameDate: "2025-06-01",
             startDate: "2025-06-01T12:00:00.000Z",
             ...changes
@@ -81,18 +93,14 @@ describe("GameRepository", () => {
     })
 
     it("creates and retrieves a game with JSON and boolean fields", () => {
-        const game = createGame("game-1", { summary: { result: "test" }, useDH: true })
+        const game = createGame("game-1", { seed: 123456, useDH: true })
         const saved = repository.put(game)
 
         assert.equal(saved._id, game._id)
         assert.deepEqual(saved.home, game.home)
         assert.deepEqual(saved.away, game.away)
-        assert.deepEqual(saved.count, game.count)
         assert.deepEqual(saved.score, game.score)
-        assert.deepEqual(saved.halfInnings, [])
-        assert.deepEqual(saved.substitutions, [])
-        assert.deepEqual(saved.summary, game.summary)
-        assert.equal(saved.isTopInning, true)
+        assert.equal(saved.seed, 123456)
         assert.equal(saved.isStarted, false)
         assert.equal(saved.useDH, true)
         assert.ok(saved.dateCreated)
@@ -100,11 +108,48 @@ describe("GameRepository", () => {
         assert.deepEqual(repository.get(game._id), saved)
     })
 
+    it("persists starting lineup and pitching assignments without full player objects", () => {
+        const game = createGame("game-1", {
+            seed: 123456,
+            isStarted: true
+        })
+
+        for (const teamInfo of [game.home, game.away]) {
+            const starterId = teamInfo._id + "-starter"
+            teamInfo.startingLineup = {
+                order: [
+                    { _id: teamInfo._id + "-catcher", position: Position.CATCHER },
+                    { _id: starterId, position: Position.PITCHER }
+                ],
+                valid: true
+            }
+            teamInfo.currentPitcherId = starterId
+            teamInfo.availablePitchers = [
+                { playerId: teamInfo._id + "-closer", role: PitchingRoleType.CLOSER, priority: 1 }
+            ]
+        }
+
+        repository.put(game)
+        const saved = repository.get(game._id)
+        assert.ok(saved)
+        assert.equal(saved.seed, game.seed)
+        assert.deepEqual(saved.home, game.home)
+        assert.deepEqual(saved.away, game.away)
+
+        const row = schemaService.getDatabase().prepare("SELECT home, away FROM game WHERE _id = ?").get(game._id) as { home: string, away: string }
+
+        for (const teamInfo of [JSON.parse(row.home), JSON.parse(row.away)]) {
+            assert.equal(Object.prototype.hasOwnProperty.call(teamInfo, "players"), false)
+            assert.equal(Object.prototype.hasOwnProperty.call(teamInfo, "lineupIds"), false)
+            assert.equal(teamInfo.startingLineup.order[1]._id, teamInfo.currentPitcherId)
+            assert.equal(teamInfo.availablePitchers[0].role, PitchingRoleType.CLOSER)
+        }
+    })
+
     it("supports nullable columns and defaults useDH to false", () => {
-        const saved = repository.put({ _id: "game-1", seasonId: season._id, leagueId: league._id, playIndex: 0 })
+        const saved = repository.put(createGame("game-1", { home: null, away: null, isComplete: null, startDate: null, useDH: undefined }))
         assert.equal(saved.home, null)
         assert.equal(saved.away, null)
-        assert.equal(saved.summary, null)
         assert.equal(saved.isComplete, null)
         assert.equal(saved.startDate, null)
         assert.equal(saved.useDH, false)
@@ -113,9 +158,9 @@ describe("GameRepository", () => {
 
     it("updates game state without changing creation date", () => {
         const game = repository.put(createGame("game-1", { dateCreated: "2025-01-01T00:00:00.000Z" }))
-        const updated = repository.put({ ...game, score: { away: 2, home: 1 }, isStarted: true, playIndex: 7, dateCreated: "2026-01-01T00:00:00.000Z" })
+        const updated = repository.put({ ...game, score: { away: 2, home: 1 }, isStarted: true, seed: 789, dateCreated: "2026-01-01T00:00:00.000Z" })
         assert.equal(updated.dateCreated, game.dateCreated)
-        assert.equal(updated.playIndex, 7)
+        assert.equal(updated.seed, 789)
         assert.equal(updated.isStarted, true)
         assert.deepEqual(updated.score, { away: 2, home: 1 })
         assert.deepEqual(repository.get(game._id), updated)
@@ -134,14 +179,6 @@ describe("GameRepository", () => {
         assert.deepEqual(repository.getByIds([]), [])
     })
 
-    it("filters and paginates games without summaries", () => {
-        repository.put(createGame("a"))
-        repository.put(createGame("b"))
-        repository.put(createGame("c", { summary: {} }))
-        schemaService.getDatabase().prepare("UPDATE game SET lastUpdated = ? WHERE _id = ?").run("2020-01-01T00:00:00.000Z", "a")
-        assert.deepEqual(repository.getIdsNoSummary(), ["b", "a"])
-        assert.deepEqual(repository.getIdsNoSummary({ limit: 1, offset: 1 }), ["a"])
-    })
 
     it("filters creation and update timestamps strictly after the supplied time", () => {
         repository.put(createGame("a", { dateCreated: "2025-01-01T00:00:00.000Z" }))
@@ -255,9 +292,9 @@ describe("GameRepository", () => {
     })
 
     it("updates only home and away when updating existing game ratings", () => {
-        const saved = repository.put(createGame("a", { playIndex: 5 }))
-        const home = { ...saved.home, name: "Updated" } as TeamInfo
-        repository.updateGameRatings([{ ...saved, home: home, playIndex: 99 }])
+        const saved = repository.put(createGame("a", { seed: 5 }))
+        const home: GameTeamInfo = { ...saved.home, name: "Updated" }
+        repository.updateGameRatings([{ ...saved, home: home, seed: 99 }])
         assert.deepEqual(repository.get("a"), { ...saved, home: home })
     })
 
@@ -270,7 +307,7 @@ describe("GameRepository", () => {
 
     it("counts scheduled home and total games played and remaining within the season", () => {
         repository.put(createGame("a", { isStarted: true, isComplete: true, isFinished: true }))
-        repository.put(createGame("b", { gameDate: "2025-06-02", home: { _id: opponent._id } as TeamInfo }))
+        repository.put(createGame("b", { gameDate: "2025-06-02", home: createGameTeam(opponent._id, HomeAway.HOME) }))
         repository.put(createGame("c", { seasonId: "season-2", gameDate: "2026-06-01" }))
         for (const id of ["a", "b", "c"]) associate(id, team._id)
         assert.deepEqual(repository.getGameCountsByTeamSeason(team, season, date), {
@@ -323,12 +360,36 @@ describe("GameRepository", () => {
         assert.throws(() => {
             schemaService.transaction(() => {
                 repository.put(createGame("b"))
-                repository.put({ ...original, playIndex: 7 })
+                repository.put({ ...original, seed: 7 })
                 throw new Error("Rollback")
             })
         }, /Rollback/)
         assert.equal(repository.get("b"), undefined)
         assert.deepEqual(repository.get("a"), original)
+    })
+
+    it("bulk saves new and existing games", () => {
+        const original = repository.put(createGame("a"))
+        const next = createGame("b", { useDH: true })
+        repository.putAll([{ ...original, score: { away: 3, home: 2 }, isComplete: true }, next])
+        assert.deepEqual(repository.get("a")?.score, { away: 3, home: 2 })
+        assert.equal(repository.get("a")?.isComplete, true)
+        assert.equal(repository.get("a")?.dateCreated, original.dateCreated)
+        assert.deepEqual(repository.get("b")?.home, next.home)
+        assert.equal(repository.get("b")?.useDH, true)
+        repository.putAll([])
+        assert.equal(repository.getByIds(["a", "b"]).length, 2)
+    })
+
+    it("rolls back an entire game batch on failure", () => {
+        const original = repository.put(createGame("a"))
+        assert.throws(() => repository.putAll([
+            { ...original, seed: 9 },
+            createGame("b"),
+            createGame("c", { leagueId: "missing" })
+        ]), /FOREIGN KEY/)
+        assert.deepEqual(repository.get("a"), original)
+        assert.equal(repository.get("b"), undefined)
     })
 
 })

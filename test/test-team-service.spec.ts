@@ -58,8 +58,17 @@ describe("TeamService", () => {
         let originalPls = createTestPlayerLeagueSeason(player, fromTeam, league, season)
         createTestTeamLeagueSeason(fromTeam, league, season)
         createTestTeamLeagueSeason(toTeam, league, season)
+        originalPls.stats.hitting.hits = 5
+        originalPls.seasonStats.hitting.hits = 12
+        originalPls.stats.pitching.so = 3
+        originalPls.seasonStats.pitching.so = 8
+        player.overallRating += 1
+        playerLeagueSeasonService.updateRatingHistory(originalPls, player, 2)
+        playerService.put(player)
+        playerLeagueSeasonService.put(originalPls)
         let originalContract = playerService.get(player._id).contract
-        teamService.transferPlayerToTeam(player, fromTeam, toTeam, season, "tx-transfer-player-to-team-xyz")
+        let transferDate = new Date(new Date(season.startDate).getTime() + 2 * 86400000)
+        teamService.transferPlayerToTeam(player, fromTeam, toTeam, season, "tx-transfer-player-to-team-xyz", transferDate)
         let endedPls = playerLeagueSeasonService.getById(originalPls._id)
         let currentPls = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         assert.ok(endedPls)
@@ -72,6 +81,18 @@ describe("TeamService", () => {
         assert.equal(currentPls.playerId, player._id)
         assert.equal(currentPls.seasonIndex, originalPls.seasonIndex + 1)
         assert.deepEqual(currentPls.contractYear, originalPls.contractYear)
+        assert.deepEqual(endedPls.ratingHistory, originalPls.ratingHistory)
+        assert.deepEqual(currentPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 3))
+        assert.equal(currentPls.overallRating, player.overallRating)
+        assert.equal(playerLeagueSeasonService.getRatingsForSeasonDay(endedPls, 1).overallRating, player.overallRating - 1)
+        assert.equal(playerLeagueSeasonService.getRatingsForSeasonDay(currentPls, 3).overallRating, player.overallRating)
+        assert.deepEqual(endedPls.stats, originalPls.stats)
+        assert.deepEqual(endedPls.seasonStats, originalPls.seasonStats)
+        assert.deepEqual(currentPls.seasonStats, originalPls.seasonStats)
+        assert.equal(currentPls.stats.hitting.hits, 0)
+        assert.equal(currentPls.stats.pitching.so, 0)
+        let vm = teamService.translatePLSToPlayerRowViewModel(player, currentPls, false)
+        assert.deepEqual(vm.seasonStats, originalPls.seasonStats)
         assert.equal(currentPls.askingPrice, null)
         assert.deepEqual(playerService.get(player._id).contract, originalContract)
     })
@@ -128,18 +149,12 @@ describe("TeamService", () => {
         // This test isolates acquisition from the already-tested schedule generator.
         // Persist a scheduled game association so the franchise is eligible.
         let game = gameRepository.put({
+            seed: null,
             _id: uuidv4(),
             away: null,
             home: null,
-            count: null,
             score: null,
-            halfInnings: null,
-            playIndex: 0,
-            pitchEnvironmentTarget: null,
-            summary: null,
-            currentInning: null,
             isStarted: false,
-            isTopInning: null,
             isComplete: false,
             isFinished: false,
             seasonId: season._id,
@@ -152,7 +167,6 @@ describe("TeamService", () => {
             currentSimDate: null,
             startDate: season.startDate,
             gameDate: season.startDate.slice(0, 10),
-            substitutions: null,
             useDH: false,
             lastUpdated: null,
             dateCreated: null
@@ -229,6 +243,192 @@ describe("TeamService", () => {
         assert.deepEqual(standings.leagueVm.viewModels.map(vm => vm.rank), [1, 2])
     })
 
+    it("should list all required roster spots for an empty roster", () => {
+
+        let required = teamService.listRequiredRosterSpots([])
+
+        assert.equal(required.length, 13 + DEFAULT_ROSTER_CONSTRAINTS.minPitchers)
+        assert.equal(required.filter(p => p == Position.PITCHER).length, DEFAULT_ROSTER_CONSTRAINTS.minPitchers)
+        assert.equal(required.filter(p => p == Position.CATCHER).length, 1)
+
+        let infield = [Position.FIRST_BASE, Position.SECOND_BASE, Position.SHORTSTOP, Position.THIRD_BASE]
+        let outfield = [Position.LEFT_FIELD, Position.RIGHT_FIELD, Position.CENTER_FIELD]
+
+        assert.equal(required.filter(p => infield.includes(p)).length, 7)
+        assert.equal(required.filter(p => outfield.includes(p)).length, 5)
+
+        for (let position of [...infield, ...outfield]) {
+            assert.ok(required.includes(position))
+        }
+
+    })
+
+    it("should not require any additional positions on a complete roster", () => {
+
+        let roster = createCompleteRoster()
+
+        assert.deepEqual(teamService.listRequiredRosterSpots(roster), [])
+
+    })
+
+    it("should require a missing starting position even with enough infielders", () => {
+
+        let roster = createCompleteRoster().filter(pls => pls.primaryPosition != Position.THIRD_BASE)
+        roster.push(createRosterPlayer(Position.FIRST_BASE))
+
+        assert.deepEqual(teamService.listRequiredRosterSpots(roster), [Position.THIRD_BASE])
+
+    })
+
+    it("should require missing pitchers without changing the roster", () => {
+
+        let roster = createCompleteRoster()
+        roster.pop()
+        roster.pop()
+        let original = [...roster]
+
+        assert.deepEqual(teamService.listRequiredRosterSpots(roster), [Position.PITCHER, Position.PITCHER])
+        assert.deepEqual(roster, original)
+
+    })
+
+    it("should identify missing bench players even when all starting positions are filled", () => {
+
+        let roster = createCompleteRoster()
+        roster.splice(roster.findIndex(pls => pls.primaryPosition == Position.FIRST_BASE), 1)
+        roster.splice(roster.findIndex(pls => pls.primaryPosition == Position.LEFT_FIELD), 1)
+
+        let required = teamService.listRequiredRosterSpots(roster)
+        let infield = [Position.FIRST_BASE, Position.SECOND_BASE, Position.SHORTSTOP, Position.THIRD_BASE]
+        let outfield = [Position.LEFT_FIELD, Position.RIGHT_FIELD, Position.CENTER_FIELD]
+
+        assert.equal(required.length, 2)
+        assert.equal(required.filter(p => infield.includes(p)).length, 1)
+        assert.equal(required.filter(p => outfield.includes(p)).length, 1)
+
+    })
+
+    it("should return the weakest player at the requested position without sorting the roster", () => {
+
+        let strongest = createRosterPlayer(Position.CATCHER, 80)
+        let weakest = createRosterPlayer(Position.CATCHER, 50)
+        let otherPosition = createRosterPlayer(Position.FIRST_BASE, 40)
+        let roster = [strongest, otherPosition, weakest]
+
+        assert.equal(teamService.getWeakestPlayer(roster, Position.CATCHER), weakest)
+        assert.deepEqual(roster, [strongest, otherPosition, weakest])
+
+    })
+
+    it("should return undefined when no player occupies the requested position", () => {
+
+        let roster = [createRosterPlayer(Position.CATCHER)]
+
+        assert.equal(teamService.getWeakestPlayer(roster, Position.PITCHER), undefined)
+        assert.equal(teamService.getWeakestPlayer([], Position.CATCHER), undefined)
+
+    })
+
+    it("should return the first player when positional ratings are tied", () => {
+
+        let first = createRosterPlayer(Position.PITCHER, 60)
+        let second = createRosterPlayer(Position.PITCHER, 60)
+
+        assert.equal(teamService.getWeakestPlayer([first, second], Position.PITCHER), first)
+
+    })
+
+    it("should not remove a required starting player or minimum pitcher", () => {
+
+        let roster = createCompleteRoster()
+        let catcher = roster.find(pls => pls.primaryPosition == Position.CATCHER)!
+        let pitcher = roster.find(pls => pls.primaryPosition == Position.PITCHER)!
+
+        assert.equal(teamService.canRemovePlayer(roster, catcher), false)
+        assert.equal(teamService.canRemovePlayer(roster, pitcher), false)
+
+    })
+
+    it("should not remove a bench player required to meet the roster minimum", () => {
+
+        let roster = createCompleteRoster()
+        let infielder = roster.find(pls => pls.primaryPosition == Position.FIRST_BASE)!
+        let outfielder = roster.find(pls => pls.primaryPosition == Position.LEFT_FIELD)!
+
+        assert.equal(teamService.canRemovePlayer(roster, infielder), false)
+        assert.equal(teamService.canRemovePlayer(roster, outfielder), false)
+
+    })
+
+    it("should allow removal of a surplus player when the remaining roster meets all requirements", () => {
+
+        let roster = createCompleteRoster()
+        let outgoing = roster.find(pls => pls.primaryPosition == Position.CATCHER)!
+        let replacement = createRosterPlayer(Position.CATCHER, 90)
+        roster.push(replacement)
+
+        assert.equal(teamService.canRemovePlayer(roster, outgoing), true)
+        assert.equal(roster.includes(outgoing), true)
+        assert.equal(roster.includes(replacement), true)
+
+    })
+
+    it("should not allow removal of a player who is not on the roster", () => {
+
+        let roster = createCompleteRoster()
+        let unrelatedPlayer = createRosterPlayer(Position.CATCHER)
+
+        assert.equal(teamService.canRemovePlayer(roster, unrelatedPlayer), false)
+
+    })
+
+    it("should not allow removal if the remaining roster still has an unfilled required position", () => {
+
+        let roster = createCompleteRoster().filter(pls => pls.primaryPosition != Position.CATCHER)
+        let extra = createRosterPlayer(Position.PITCHER)
+        roster.push(extra)
+
+        assert.equal(teamService.canRemovePlayer(roster, extra), false)
+
+    })
+
+    function createRosterPlayer(position:Position, overallRating:number = 60): PlayerLeagueSeason {
+
+        return {
+            _id: uuidv4(),
+            playerId: uuidv4(),
+            primaryPosition: position,
+            overallRating: overallRating
+        } as PlayerLeagueSeason
+
+    }
+
+    function createCompleteRoster(): PlayerLeagueSeason[] {
+
+        let positions = [
+            Position.CATCHER,
+            Position.FIRST_BASE,
+            Position.FIRST_BASE,
+            Position.SECOND_BASE,
+            Position.SECOND_BASE,
+            Position.SHORTSTOP,
+            Position.SHORTSTOP,
+            Position.THIRD_BASE,
+            Position.LEFT_FIELD,
+            Position.LEFT_FIELD,
+            Position.RIGHT_FIELD,
+            Position.RIGHT_FIELD,
+            Position.CENTER_FIELD
+        ]
+
+        for (let i = 0; i < DEFAULT_ROSTER_CONSTRAINTS.minPitchers; i++) {
+            positions.push(Position.PITCHER)
+        }
+
+        return positions.map(position => createRosterPlayer(position))
+
+    }
+
     function createTestLeague(rank:number = 1): League {
 
         return leagueService.put({
@@ -265,7 +465,7 @@ describe("TeamService", () => {
             userId: null,
             longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
             seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
-            developmentStrategy: { budgetPercent: 50 },
+            developmentStrategy: { budgetPercent: 25 },
             colors: { color1: "#000000", color2: "#ffffff" },
             lastGamePlayed: null,
             lastUpdated: null,
@@ -369,6 +569,7 @@ describe("TeamService", () => {
             askingPrice: null,
             primaryPosition: player.primaryPosition,
             overallRating: player.overallRating,
+            ratingHistory: playerLeagueSeasonService.createRatingHistory(player, 1),
             pitchRatings: player.pitchRatings,
             hittingRatings: player.hittingRatings,
             potentialOverallRating: player.potentialOverallRating,
@@ -378,6 +579,12 @@ describe("TeamService", () => {
             age: player.age,
             startDate: new Date(season.startDate).toISOString(),
             endDate: null,
+            seasonStats: {
+                //@ts-ignore
+                hitting: statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: statService.mergePitchResultsToStatLine({}, {})
+            },
             stats: {
                 //@ts-ignore
                 hitting: statService.mergeHitResultsToStatLine({}, {}),

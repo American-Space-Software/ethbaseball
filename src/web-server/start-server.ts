@@ -1159,12 +1159,20 @@ let startWebServer = async () => {
       await refreshUniverse()
 
       schemaService.transaction(() => {
-          let user: User = userService.get(userId)
+          let user:User = userService.get(userId)
+          if (!user) throw new Error("Not authorized.")
 
-          //Make sure this user owns this player
+          let season:Season = seasonService.getMostRecent()
           let player:Player = playerService.get(playerId)
-          
-          teamTransactionService.dropPlayer(user, player, new Date(universe.currentDate))
+          if (!player) throw new Error("Player not found.")
+
+          let pls = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+          if (!pls?.teamId) throw new Error("Player is not owned.")
+
+          let team:Team = teamService.get(pls.teamId)
+          if (!team || team.userId != user._id) throw new Error("Not authorized.")
+
+          teamTransactionService.dropPlayer(team, player, season, new Date(universe.currentDate))
 
       })
 
@@ -1197,14 +1205,19 @@ let startWebServer = async () => {
       await refreshUniverse()
 
       schemaService.transaction(() => {
-          let user: User = userService.get(userId)
+          let user:User = userService.get(userId)
+          if (!user) throw new Error("Not authorized.")
+
           let teams:Team[] = teamService.getByUser(user)
           let team = teams[0]
+          if (!team || team.userId != user._id) throw new Error("Not authorized.")
 
+          let season:Season = seasonService.getMostRecent()
           let player:Player = playerService.get(playerId)
-          
+          if (!player) throw new Error("Player not found.")
+
           let offChainEventTransactionId = uuidv4()
-          teamTransactionService.signFreeAgent(user, player, team, new Date(universe.currentDate), offChainEventTransactionId)
+          teamTransactionService.signFreeAgent(team, player, season, new Date(universe.currentDate), offChainEventTransactionId)
 
       })
 
@@ -1471,11 +1484,15 @@ let startWebServer = async () => {
       }
 
 
+      await refreshUniverse()
+
       schemaService.transaction(() => {
           let user: User = userService.get(userId)
+          if (!user) throw new Error("Not authorized.")
           let highestbid:TeamMarketOffer = teamMarketOfferService.get(bidId)
+          if (!highestbid) throw new Error("Team market offer not found.")
           let player:Player = playerService.get(highestbid.salePlayerId)
-          let date:Date = new Date(new Date().toUTCString())
+          let date:Date = new Date(universe.currentDate)
 
           teamTransactionService.acceptHighestPlayerBuyOffer(user, player, highestbid, date)
 
@@ -1993,14 +2010,13 @@ let startWebServer = async () => {
 
       let budgetPercent = parseIntWithException(req.body.budgetPercent)
 
-      if (budgetPercent < 0 || budgetPercent > 100) {
-        throw new Error("Invalid budget amount.")
+      let season = seasonService.getMostRecent()
+
+      if (!season) {
+        throw new Error("No active season.")
       }
 
-
-      team.developmentStrategy.budgetPercent = budgetPercent
-
-      await teamService.put(team)
+      teamTransactionService.updateDevelopmentBudget(team, season, budgetPercent)
 
       return res.json("success")
 
@@ -2478,13 +2494,13 @@ let startWebServer = async () => {
         if (gameIds.startedGameIds?.includes(game._id)) {
 
           let homeTeam:Team = await teamService.get(game.home._id)
-          let homeUser:User = await userService.get(homeTeam.userId)
-
-
           let awayTeam:Team = await teamService.get(game.away._id)
-          let awayUser:User = await userService.get(awayTeam.userId)
 
-          socketService.queueGameStarted([homeUser._id, awayUser._id], game)
+          let userIds = [...new Set([homeTeam?.userId, awayTeam?.userId].filter((id): id is string => !!id))]
+
+          if (userIds.length > 0) {
+            socketService.queueGameStarted(userIds, game)
+          }
 
         }
 

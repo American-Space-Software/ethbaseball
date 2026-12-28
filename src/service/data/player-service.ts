@@ -482,9 +482,6 @@ class PlayerService {
         hittingRatings.contactProfile = player.hittingProfile.contactProfile
 
 
-        //Adjust for age
-        overallRating *= this.playerSharedService.getAgeModifier(player.age)
-
         //Slash ratings if this is a pitcher
         if (player.primaryPosition == Position.PITCHER) {
             overallRating *= .25
@@ -492,14 +489,14 @@ class PlayerService {
 
         //Adjust based on player's profile
         const ratings = [
-            overallRating + (100 * player.hittingProfile.speedDelta),
-            overallRating + (100 * player.hittingProfile.stealsDelta),
-            overallRating + (100 * player.hittingProfile.defenseDelta),
-            overallRating + (100 * player.hittingProfile.armDelta),
-            overallRating + (100 * player.hittingProfile.contactDelta),
-            overallRating + (100 * player.hittingProfile.gapPowerDelta),
-            overallRating + (100 * player.hittingProfile.homerunPowerDelta),
-            overallRating + (100 * player.hittingProfile.plateDisciplineDelta)
+            overallRating + (overallRating * player.hittingProfile.speedDelta),
+            overallRating + (overallRating * player.hittingProfile.stealsDelta),
+            overallRating + (overallRating * player.hittingProfile.defenseDelta),
+            overallRating + (overallRating * player.hittingProfile.armDelta),
+            overallRating + (overallRating * player.hittingProfile.contactDelta),
+            overallRating + (overallRating * player.hittingProfile.gapPowerDelta),
+            overallRating + (overallRating * player.hittingProfile.homerunPowerDelta),
+            overallRating + (overallRating * player.hittingProfile.plateDisciplineDelta)
         ]
 
 
@@ -545,9 +542,6 @@ class PlayerService {
         //Contact profile gets copied over
         pitchRatings.contactProfile = player.pitchingProfile.contactProfile
 
-        //Adjust for age
-        overallRating *= this.playerSharedService.getAgeModifier(player.age)
-
         //Slash ratings if this is a pitcher
         if (player.primaryPosition != Position.PITCHER) {
             overallRating *= .25
@@ -555,9 +549,9 @@ class PlayerService {
 
         //Adjust based on player's profile
         let ratings = [
-            overallRating + (100 * player.pitchingProfile.powerDelta),
-            overallRating + (100 * player.pitchingProfile.controlDelta),
-            overallRating + (100 * player.pitchingProfile.movementDelta)
+            overallRating + (overallRating * player.pitchingProfile.powerDelta),
+            overallRating + (overallRating * player.pitchingProfile.controlDelta),
+            overallRating + (overallRating * player.pitchingProfile.movementDelta)
         ]
 
         pitchRatings.power = ratings[0]
@@ -642,32 +636,14 @@ class PlayerService {
 
         for (let key of Object.keys(ratings)) {
 
-            if (!Array.isArray(ratings[key])) {
+            if (key == "contactProfile" || Array.isArray(ratings[key])) continue
 
-                if (Object.keys(ratings[key]).length > 0) {
-
-                    for (let k of Object.keys(ratings[key])) {
-                        ratings[key][k] = Math.round(ratings[key][k])
-                        if (ratings[key][k] == 0) ratings[key][k] = 1
-                    }
-
-                } else {
-                    // ratings[key] *=  modifier
-                    ratings[key] = Math.round(ratings[key])
-                    if (ratings[key] == 0) ratings[key] = 1
-                }
-
+            if (typeof ratings[key] == "number") {
+                ratings[key] = Math.max(1, Math.round(ratings[key]))
             } else {
-
-                // //If it's an array (pitches) loop through updating rating
-                // for (let pitchRating of ratings[key]) {
-                //     pitchRating.rating = Math.round(pitchRating.rating)
-
-                //     if (pitchRating.rating == 0) pitchRating.rating = 1
-
-
-                // }
-
+                for (let k of Object.keys(ratings[key])) {
+                    ratings[key][k] = Math.max(1, Math.round(ratings[key][k]))
+                }
             }
 
         }
@@ -890,7 +866,7 @@ class PlayerService {
                 potentialHittingRatings: p.potentialHittingRatings,
 
                 careerStats: p.player.careerStats,
-                seasonStats: p.stats,
+                seasonStats: p.seasonStats,
                 stamina: p.player.stamina,
                 contractYear: p.contractYear,
                 annualAskingPrice: null,
@@ -939,7 +915,7 @@ class PlayerService {
 
     }
 
-    private getSimulationDate(): Date {
+    public getSimulationDate(): Date {
 
         const currentDate = this.universeRepository.getActive()?.currentDate
         if (!currentDate) throw new Error("Universe does not have a simulation date.")
@@ -968,12 +944,11 @@ class PlayerService {
 
     }
 
-    getFreeAgentSalary(playerRating:number, leagueAvgRating:number, daysFreeAgent:number, leagueAvgSalary:number = AVG_AAV_CONTRACT, rookieSalary:number = MIN_AAV_CONTRACT): string {
+    getFreeAgentSalary(playerRating:number, leagueAvgRating:number, daysFreeAgent:number, leagueAvgSalary:bigint = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether"), rookieSalary:bigint = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")): string {
 
         if (!Number.isFinite(daysFreeAgent)) throw new Error("Invalid number of days as a free agent.")
 
-        const arbitrationSalary = this.getArbitrationSalary(playerRating, leagueAvgRating, leagueAvgSalary, rookieSalary)
-        const baseSalary = ethers.parseUnits(arbitrationSalary.toFixed(12), "ether")
+        const baseSalary = this.getArbitrationSalary(playerRating, leagueAvgRating, leagueAvgSalary, rookieSalary)
         const daysOnMarket = Math.max(0, Math.min(Math.trunc(daysFreeAgent), FREE_AGENT_DAYS_TO_FLOOR))
         const duration = BigInt(FREE_AGENT_DAYS_TO_FLOOR)
         const remaining = duration - BigInt(daysOnMarket)
@@ -984,18 +959,95 @@ class PlayerService {
 
     }
 
-    getArbitrationSalary(playerRating:number, laOverallRating:number, laSalary:number, rookieSalary:number) {
+    getArbitrationSalary(playerRating:number, laOverallRating:number, laSalary:bigint, rookieSalary:bigint): bigint {
 
-        let overallRatingChange = PlayerChange.getChange(laOverallRating, playerRating)
+        const maximumSalary = ethers.parseUnits(MAX_AAV_CONTRACT.toString(), "ether")
 
-        overallRatingChange *= 5
+        if (laSalary < 0n || rookieSalary < 0n || rookieSalary > maximumSalary) {
+            throw new Error("Invalid arbitration salary inputs.")
+        }
 
-        let salary = laSalary * (1 + overallRatingChange)
+        const overallRatingChange = PlayerChange.getChange(laOverallRating, playerRating)
+
+        if (!Number.isFinite(overallRatingChange)) {
+            throw new Error("Invalid arbitration rating adjustment.")
+        }
+
+        // Ratings are numbers; convert the adjustment once to 18-decimal fixed point.
+        const scale = 10n ** 18n
+        const adjustment = ethers.parseUnits(overallRatingChange.toFixed(18), "ether")
+        const salary = laSalary * (scale + adjustment * 5n) / scale
 
         if (salary < rookieSalary) return rookieSalary
-        if (salary > MAX_AAV_CONTRACT) return MAX_AAV_CONTRACT
+        if (salary > maximumSalary) return maximumSalary
 
         return salary
+
+    }
+
+    public calculateContractSurplus(pls:PlayerLeagueSeason, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint): bigint {
+
+        if (pls.contractYear?.salary == null) {
+            throw new Error("Player does not have a current contract salary.")
+        }
+
+        const fairSalary = this.getArbitrationSalary(pls.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary)
+
+        return fairSalary - BigInt(pls.contractYear.salary)
+
+    }
+
+    public calculateRemainingContractSurplus(player:Player, gamesPerSeason:number, gamesRemaining:number, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint): bigint {
+
+        if (!Number.isInteger(gamesPerSeason) || gamesPerSeason <= 0 || !Number.isInteger(gamesRemaining) || gamesRemaining < 0 || gamesRemaining > gamesPerSeason) {
+            throw new Error("Invalid scheduled game counts.")
+        }
+
+        const contract = player.contract
+
+        if (!contract?.startDate) {
+            throw new Error("Player does not have a signed contract.")
+        }
+
+        const remainingYears = contract.years.filter(year => !year.complete)
+
+        if (remainingYears.length == 0) {
+            return 0n
+        }
+
+        if (remainingYears[0].salary == null) {
+            throw new Error("Player does not have a current contract salary.")
+        }
+
+        const fairSalary = this.getArbitrationSalary(player.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary)
+
+        const currentSalary = BigInt(remainingYears[0].salary)
+        const games = BigInt(gamesPerSeason)
+
+        let surplus = (fairSalary - currentSalary) * BigInt(gamesRemaining) / games
+
+        // Estimate future years using the current rating and league salary scale.
+        for (let year of remainingYears.slice(1)) {
+
+            let salary:bigint
+
+            if (year.isPreArbitration) {
+                salary = rookieSalary
+            } else if (year.isArbitration) {
+                salary = fairSalary
+            } else {
+                if (year.salary == null) {
+                    throw new Error("Contract year does not have a salary.")
+                }
+                salary = BigInt(year.salary)
+            }
+
+            surplus += fairSalary - salary
+
+        }
+
+        return surplus
+
     }
 
     createRookieContract(player:Player) {
@@ -1103,10 +1155,14 @@ class PlayerService {
         return salaryModifier
     }
 
-    getRookieSalary(leagueRank:number) {
+    getRookieSalary(leagueRank:number): bigint {
 
-        let salaryModifier = this.getSalaryModifier(leagueRank)
-        return MIN_AAV_CONTRACT * salaryModifier
+        if (!Number.isSafeInteger(leagueRank) || leagueRank < 1) {
+            throw new Error("Invalid league rank.")
+        }
+
+        const minimumSalary = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")
+        return minimumSalary / (2n ** BigInt(leagueRank - 1))
     }
 
     signContract(league:League, player:Player, season:Season, date:Date) {
@@ -1122,7 +1178,7 @@ class PlayerService {
 
             let rookieSalary = this.getRookieSalary(league.rank)
 
-            player.contract.years[0].salary = ethers.parseUnits(rookieSalary.toString(), 'ether').toString()
+            player.contract.years[0].salary = rookieSalary.toString()
         }
 
         player.lastTeamChange = date.toISOString()

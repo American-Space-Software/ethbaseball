@@ -61,6 +61,74 @@ class OffchainEventRepository {
         return this.map(row)
     }
 
+    public createAll(records: CreateWithId<OffchainEvent>[]): void {
+
+        if (!records.length) return
+
+        const now = new Date().toISOString()
+
+        const statement = this.database.prepare(`
+            INSERT INTO "offchain_event" (
+                "_id",
+                "transactionId",
+                "playerId",
+                "amount",
+                "contractType",
+                "fromAddress",
+                "toAddress",
+                "fromTeamId",
+                "toTeamId",
+                "event",
+                "source",
+                "processedEventId",
+                "lastUpdated",
+                "dateCreated"
+            ) VALUES (
+                @_id,
+                @transactionId,
+                @playerId,
+                @amount,
+                @contractType,
+                @fromAddress,
+                @toAddress,
+                @fromTeamId,
+                @toTeamId,
+                @event,
+                @source,
+                @processedEventId,
+                @lastUpdated,
+                @dateCreated
+            )
+        `)
+
+        this.database.transaction(() => {
+
+            for (const record of records) {
+
+                statement.run({
+                    _id: record._id,
+                    transactionId: record.transactionId ?? null,
+                    playerId: record.playerId ?? null,
+                    amount: record.amount ?? null,
+                    contractType: record.contractType ?? null,
+                    fromAddress: record.fromAddress ?? null,
+                    toAddress: record.toAddress ?? null,
+                    fromTeamId: record.fromTeamId ?? null,
+                    toTeamId: record.toTeamId ?? null,
+                    event: record.event ?? null,
+                    source: record.source == null ? null : JSON.stringify(record.source),
+                    processedEventId: record.processedEventId ?? null,
+                    lastUpdated: now,
+                    dateCreated: now
+                })
+
+            }
+
+        })()
+
+    }
+
+
     public getByOwner(contractType: string, owner: Owner, options: PaginationOptions = {}): OffchainEvent[] {
         const rows = this.database.prepare(`SELECT * FROM "offchain_event" WHERE contractType = ? AND (fromAddress = ? OR toAddress = ?) ORDER BY dateCreated DESC LIMIT ? OFFSET ?`).all(contractType, owner._id, owner._id, options.limit ?? -1, options.offset ?? 0) as OffchainEventRow[]
         return rows.map(row => this.map(row))
@@ -132,6 +200,22 @@ class OffchainEventRepository {
             balance += row.toTeamId === teamId ? amount : -amount
         }
         return balance.toString()
+    }
+
+    public getBalancesByTeamIdsAndContractType(contractType:string, teamIds:string[]): Map<string, bigint> {
+        const balances = new Map<string, bigint>(teamIds.map(id => [id, 0n]))
+        if (!teamIds.length) return balances
+        const ids = JSON.stringify(teamIds)
+        const rows = this.database.prepare(`
+            SELECT fromTeamId, toTeamId, amount FROM offchain_event
+            WHERE contractType = ? AND (fromTeamId IN (SELECT value FROM json_each(?)) OR toTeamId IN (SELECT value FROM json_each(?)))
+        `).iterate(contractType, ids, ids) as Iterable<{ fromTeamId: string | null, toTeamId: string | null, amount: string | null }>
+        for (const row of rows) {
+            const amount = BigInt(row.amount ?? "0")
+            if (row.toTeamId != null && balances.has(row.toTeamId)) balances.set(row.toTeamId, balances.get(row.toTeamId)! + amount)
+            if (row.fromTeamId != null && row.fromTeamId != row.toTeamId && balances.has(row.fromTeamId)) balances.set(row.fromTeamId, balances.get(row.fromTeamId)! - amount)
+        }
+        return balances
     }
 
     public getBalanceByPlayerIdAndContractType(contractType: string, playerId: string): string {

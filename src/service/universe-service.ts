@@ -29,7 +29,7 @@ import { ScheduleService } from "./schedule-service.js";
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js";
 import dayjs from "dayjs";
 
-import { FinanceService } from "./finance-service.js";
+import { FinanceService, MAX_DEVELOPMENT_BUDGET_PERCENT } from "./finance-service.js";
 import { FinanceSeason, GLICKO_SETTINGS, TEAMS_PER_TIER } from "./enums.js";
 import { Rolls }  from 'baseball-sim-engine';
 import { TeamTransactionService } from "./data/team-transaction-service.js";
@@ -79,7 +79,6 @@ class UniverseService {
     }
 
 
-    
 
     get(id:string) : Universe | undefined {
         return this.universeRepository.get(id)
@@ -104,6 +103,7 @@ class UniverseService {
 
 
 
+ 
 
     async exportContractMetadata(logoPath:string, bannerPath:string) : Promise<ContractMetadata> {
 
@@ -140,7 +140,6 @@ Join us at [https://playebl.com](https://playebl.com)`,
     }
 
 
-
     generateTeam(name:string, city:City, color1:string, color2:string, tokenId:number) {
 
         let team:Team = {
@@ -151,7 +150,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
             userId: null,
             longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
             seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
-            developmentStrategy: { budgetPercent: 50 },
+            developmentStrategy: { budgetPercent: MAX_DEVELOPMENT_BUDGET_PERCENT },
             colors: { color1: "", color2: "" },
             lastGamePlayed: null,
             dateCreated: null,
@@ -203,7 +202,7 @@ Join us at [https://playebl.com](https://playebl.com)`,
                     userId: null,
                     longTermRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
                     seasonRating: { rating: 1500, ratingDeviation: GLICKO_SETTINGS.rd, volatility: GLICKO_SETTINGS.vol },
-                    developmentStrategy: { budgetPercent: 50 },
+                    developmentStrategy: { budgetPercent: MAX_DEVELOPMENT_BUDGET_PERCENT },
                     colors: { color1: "", color2: "" },
                     lastGamePlayed: null,
                     dateCreated: null,
@@ -552,4 +551,7 @@ interface LeagueInfo {
 export {
     UniverseService, TeamWithLocation
 }
+
+
+
 

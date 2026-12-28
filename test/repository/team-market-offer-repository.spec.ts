@@ -2,8 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { getContainer } from "../inversify.config.js"
 import { SchemaService } from "../../src/service/data/schema-service.js"
-import { TeamMarketOfferRepository } from "../../src/repository/team-market-offer-repository.js"
-import type { TeamMarketOffer } from "../../src/repository/dtos.js"
+import { TeamMarketOfferRepository, TeamMarketOffer } from "../../src/repository/team-market-offer-repository.js"
 import { TeamMarketOfferStatus } from "../../src/service/enums.js"
 
 describe("TeamMarketOfferRepository", () => {
@@ -161,6 +160,25 @@ describe("TeamMarketOfferRepository", () => {
         assert.throws(() => bid("200", {buyerUserId: first.buyerUserId}), /UNIQUE constraint failed/)
         repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
         assert.ok(bid("200", {buyerUserId: first.buyerUserId})._id)
+    })
+
+    it("persists pending bids from AI teams and finds them by player and team", () => {
+        const buyerTeamId = createTeam()
+        const first = bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId })
+        const second = bid("100", { buyerUserId: null, sellerUserId: null })
+        bid("500", { buyerUserId: null, sellerUserId: null, sellerPaymentTeamId: createTeam(), salePlayerId: createPlayer() })
+        assert.equal(repository.get(first._id)?.sellerUserId, null)
+        assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [first, second])
+        assert.deepEqual(repository.listPendingByBuyerTeamId(buyerTeamId, salePlayerId), [first])
+        assert.deepEqual(repository.listPendingBySellerTeamId(sellerPaymentTeamId), [first, second])
+    })
+
+    it("rejects duplicate pending bids by an AI team for one player", () => {
+        const buyerTeamId = createTeam()
+        const first = bid("100", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId })
+        assert.throws(() => bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId }), /UNIQUE constraint failed/)
+        repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
+        assert.ok(bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId })._id)
     })
 
     it("enforces foreign keys", () => {

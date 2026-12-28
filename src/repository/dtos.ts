@@ -1,5 +1,5 @@
-import type { Colors, Count, GameSubstitution, HalfInning, Handedness, HittingRatings, PitchEnvironmentTarget, PitchRatings, Position, Score } from "baseball-sim-engine"
-import type { ContractYear, DevelopmentStrategy, FinanceSeason, HittingProfile, Lineup, NotificationChannel, NotificationEntityType, NotificationEventType, NotificationStatus, OffChainEventSource, OverallRecord, PersonalityType, PitchingProfile, PlayerContract, PlayerPercentileRatings, PlayerStatLines, Rating, TeamInfo, TeamMarketOfferStatus } from "../service/enums.js"
+import type { Colors, Handedness, HittingRatings, Lineup as SimLineup, PitchEnvironmentTarget, PitchRatings, Position, Score } from "baseball-sim-engine"
+import type { ContractYear, DevelopmentStrategy, FinanceSeason, HittingProfile, Lineup, NotificationChannel, NotificationEntityType, NotificationEventType, NotificationStatus, OffChainEventSource, OverallRecord, PersonalityType, PitchingProfile, PlayerContract, PlayerPercentileRatings, PlayerStatLines, PlayerTradeStrategy, Rating, TeamInfo, TeamMarketOfferStatus } from "../service/enums.js"
 
 
 type HitterStatLine = PlayerStatLines["hitting"]
@@ -165,16 +165,6 @@ interface GameHitResult {
 }
 
 
-interface GameHitResultRow extends Omit<GameHitResult, "careerStats"> {
-    wpa: number | null
-    overallRatingBefore: number | null
-    overallRatingAfter: number | null
-    careerStats: string | null
-    startDate: string | null
-    lastUpdated: string | null
-    dateCreated: string | null
-}
-
 
 interface GamePitchResult {
     gameId: string
@@ -239,38 +229,22 @@ interface GamePitchResult {
 }
 
 
-interface GamePitchResultRow extends Omit<GamePitchResult, "careerStats"> {
-    wpa: number | null
-    overallRatingBefore: number | null
-    overallRatingAfter: number | null
-    careerStats: string | null
-    startDate: string | null
-    lastUpdated: string | null
-    dateCreated: string | null
+
+
+
+
+interface GameTeamInfo extends Omit<TeamInfo, "players" | "lineupIds" | "currentHitterIndex" | "runner1BId" | "runner2BId" | "runner3BId"> {
+    _id: string
+    startingLineup?: SimLineup
 }
-
-
-interface GamePlayer {
-    gameId: string
-    playerId: string
-    createdAt: string
-    updatedAt: string
-}
-
 
 interface Game {
     _id: string
-    away: TeamInfo | null
-    home: TeamInfo | null
-    count: Count | null
+    seed: number | null
+    away: GameTeamInfo | null
+    home: GameTeamInfo | null
     score: Score | null
-    halfInnings: HalfInning[] | null
-    playIndex: number
-    pitchEnvironmentTarget: PitchEnvironmentTarget | null
-    summary: any | null
-    currentInning: number | null
     isStarted: boolean | null
-    isTopInning: boolean | null
     isComplete: boolean | null
     isFinished: boolean | null
     seasonId: string
@@ -283,43 +257,11 @@ interface Game {
     currentSimDate: string | null
     startDate: string | null
     gameDate: string | null
-    substitutions: GameSubstitution[] | null
     useDH: boolean | null
     lastUpdated: string | null
     dateCreated: string | null
 }
 
-
-interface GameRow {
-    _id: string
-    away: string | null
-    home: string | null
-    count: string | null
-    score: string | null
-    halfInnings: string | null
-    playIndex: number
-    pitchEnvironmentTarget: string | null
-    summary: string | number | null
-    currentInning: number | null
-    isStarted: number | null
-    isTopInning: number | null
-    isComplete: number | null
-    isFinished: number | null
-    seasonId: string
-    leagueId: string
-    stadiumId: string | null
-    winningPitcherId: string | null
-    losingPitcherId: string | null
-    winningTeamId: string | null
-    losingTeamId: string | null
-    currentSimDate: string | null
-    startDate: string | null
-    gameDate: string | null
-    substitutions: string | null
-    useDH: number | null
-    lastUpdated: string | null
-    dateCreated: string | null
-}
 
 
 interface GameCounts {
@@ -568,7 +510,23 @@ interface PlayerTeamRow extends PlayerRow {
 }
 
 
+interface PlayerRatings {
+    overallRating: number
+    hittingRatings: HittingRatings
+    pitchRatings: PitchRatings
+    stamina: number
+    maxPitchCount: number
+}
+
+type RatingHistoryEntry<T> = [number, T | null]
+type RatingHistory<T> = T extends readonly unknown[] ? RatingHistoryEntry<T>[] : T extends object ? {
+    [K in keyof T]?: RatingHistory<NonNullable<T[K]>>
+} & { $present?: RatingHistoryEntry<boolean>[] } : RatingHistoryEntry<T>[]
+
+type PlayerRatingHistory = RatingHistory<PlayerRatings>
+
 interface PlayerLeagueSeason {
+    ratingHistory: PlayerRatingHistory
     _id: string
     playerId: string
     leagueId: string | null
@@ -582,6 +540,7 @@ interface PlayerLeagueSeason {
     endDate: string | null
     contractYear: ContractYear | null
     askingPrice: number | null
+    tradeStrategy?: PlayerTradeStrategy | null
     overallRating: number    
     pitchRatings: PitchRatings
     hittingRatings: HittingRatings
@@ -589,6 +548,7 @@ interface PlayerLeagueSeason {
     potentialPitchRatings: PitchRatings
     potentialHittingRatings: HittingRatings
     percentileRatings: PlayerPercentileRatings | null
+    seasonStats: PlayerStatLines
     stats: PlayerStatLines
     lastUpdated: string | null
     dateCreated: string | null
@@ -601,6 +561,7 @@ interface PlayerLeagueSeason {
 
 
 interface PlayerLeagueSeasonRow {
+    ratingHistory: string
     _id: string
     playerId: string
     leagueId: string | null
@@ -614,6 +575,7 @@ interface PlayerLeagueSeasonRow {
     endDate: string | null
     contractYear: string | null
     askingPrice: number | null
+    tradeStrategy: string | null
     overallRating: number    
     pitchRatings: string
     hittingRatings: string
@@ -621,6 +583,7 @@ interface PlayerLeagueSeasonRow {
     potentialPitchRatings: string
     potentialHittingRatings: string
     percentileRatings: string | null
+    seasonStats: string
     stats: string
     lastUpdated: string | null
     dateCreated: string | null
@@ -853,7 +816,7 @@ interface TeamLeagueSeasonRow {
 interface TeamMarketOffer {
     _id: string
     buyerUserId: string | null
-    sellerUserId: string
+    sellerUserId: string | null
     buyerPaymentTeamId: string | null
     sellerPaymentTeamId: string
     salePlayerId: string
@@ -1066,12 +1029,22 @@ interface UserRow {
 }
 
 
-
+interface DailySimulationContext {
+    games: Map<string, Game>
+    teams: Map<string, Team>
+    players: Map<string, Player>
+    teamLeagueSeasons: Map<string, TeamLeagueSeason>
+    playerLeagueSeasons: Map<string, PlayerLeagueSeason>
+    hitResults: GameHitResult[]
+    pitchResults: GamePitchResult[]
+    offchainEvents: CreateWithId<OffchainEvent>[]
+    notifications: Create<Notification>[]
+}
 
 
 
 export {
-
+    DailySimulationContext,
     Animation,
     Block,
     City,
@@ -1084,12 +1057,9 @@ export {
     GameAverages,
     GameCounts,
     GameHitResult,
-    GameHitResultRow,
     GamePitchResult,
-    GamePitchResultRow,
-    GamePlayer,
-    GameRow,
     GameTeam,
+    GameTeamInfo,
     HitterStatLine,
     Image,
     LadderChallenge,
@@ -1105,6 +1075,8 @@ export {
     PitcherStatLine,
     Player,
     PlayerData,
+    PlayerRatings,
+    PlayerRatingHistory,
     PlayerLeagueSeason,
     PlayerLeagueSeasonRow,
     PlayerRow,

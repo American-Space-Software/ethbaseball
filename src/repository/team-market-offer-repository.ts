@@ -1,8 +1,8 @@
-import type { Create, PaginationOptions, TeamMarketOffer } from "./dtos.js"
-import { randomUUID } from "node:crypto"
 import { inject, injectable } from "inversify"
+import { v4 as uuidv4 } from "uuid"
 import type { Database } from "better-sqlite3"
 import { TeamMarketOfferStatus } from "../service/enums.js"
+import type { TeamMarketOffer, PaginationOptions } from "./dtos.js"
 
 const FIELDS = `_id, buyerUserId, sellerUserId, buyerPaymentTeamId, sellerPaymentTeamId,
     salePlayerId, diamondAmount, status, expires, escrowTransactionId,
@@ -19,17 +19,8 @@ class TeamMarketOfferRepository {
         return this.database.prepare(`SELECT ${FIELDS} FROM team_market_offer WHERE _id = ?`).get(id) as TeamMarketOffer | undefined
     }
 
-    public create(data: Create<TeamMarketOffer>): TeamMarketOffer {
-        const _id = randomUUID()
-        const now = new Date().toISOString()
-        return this.database.transaction(() => {
-            if (this.get(_id)) throw new Error("TeamMarketOffer already exists.")
-            return this.put({ ...data, _id: _id, dateCreated: now, lastUpdated: now })
-        }).immediate()
-    }
-
-    public put(tmo: TeamMarketOffer): TeamMarketOffer {
-        const now = new Date().toISOString()
+    public put(tmo:Partial<TeamMarketOffer> & { sellerUserId:string | null, sellerPaymentTeamId:string, salePlayerId:string, diamondAmount:string, status:TeamMarketOfferStatus }): TeamMarketOffer {
+        const now = new Date(new Date().toUTCString()).toISOString()
         return this.database.prepare(`
             INSERT INTO team_market_offer (${FIELDS})
             VALUES (@_id, @buyerUserId, @sellerUserId, @buyerPaymentTeamId, @sellerPaymentTeamId,
@@ -49,9 +40,9 @@ class TeamMarketOfferRepository {
                 lastUpdated = excluded.lastUpdated
             RETURNING ${FIELDS}
         `).get({
-            _id: tmo._id,
+            _id: tmo._id ?? uuidv4(),
             buyerUserId: tmo.buyerUserId ?? null,
-            sellerUserId: tmo.sellerUserId,
+            sellerUserId: tmo.sellerUserId ?? null,
             buyerPaymentTeamId: tmo.buyerPaymentTeamId ?? null,
             sellerPaymentTeamId: tmo.sellerPaymentTeamId,
             salePlayerId: tmo.salePlayerId,
@@ -84,7 +75,7 @@ class TeamMarketOfferRepository {
     public listPendingByPlayerId(playerId: string): TeamMarketOffer[] {
         const offers = this.database.prepare(`
             SELECT ${FIELDS} FROM team_market_offer
-            WHERE salePlayerId = ? AND status = ? AND buyerUserId IS NOT NULL
+            WHERE salePlayerId = ? AND status = ? AND buyerPaymentTeamId IS NOT NULL
         `).all(playerId, TeamMarketOfferStatus.PENDING) as TeamMarketOffer[]
         return offers.sort((a, b) => this.compareAmounts(a, b))
     }
@@ -99,6 +90,22 @@ class TeamMarketOfferRepository {
             WHERE buyerUserId = ? AND status = ?
             ORDER BY dateCreated DESC
         `).all(buyerUserId, TeamMarketOfferStatus.PENDING) as TeamMarketOffer[]
+    }
+
+    public listPendingByBuyerTeamId(buyerPaymentTeamId: string, playerId?: string): TeamMarketOffer[] {
+        return this.database.prepare(`
+            SELECT ${FIELDS} FROM team_market_offer
+            WHERE buyerPaymentTeamId = ? AND status = ? AND (? IS NULL OR salePlayerId = ?)
+            ORDER BY dateCreated DESC
+        `).all(buyerPaymentTeamId, TeamMarketOfferStatus.PENDING, playerId ?? null, playerId ?? null) as TeamMarketOffer[]
+    }
+
+    public listPendingBySellerTeamId(sellerPaymentTeamId: string): TeamMarketOffer[] {
+        const offers = this.database.prepare(`
+            SELECT ${FIELDS} FROM team_market_offer
+            WHERE sellerPaymentTeamId = ? AND status = ? AND buyerPaymentTeamId IS NOT NULL
+        `).all(sellerPaymentTeamId, TeamMarketOfferStatus.PENDING) as TeamMarketOffer[]
+        return offers.sort((a, b) => this.compareAmounts(a, b))
     }
 
     public listPendingByBuyerUserIdAndPlayerId(buyerUserId: string, playerId: string): TeamMarketOffer[] {
@@ -121,7 +128,7 @@ class TeamMarketOfferRepository {
     public getHighestBidsForUserPlayers(userId: string): TeamMarketOffer[] {
         const offers = this.database.prepare(`
             SELECT ${FIELDS} FROM team_market_offer
-            WHERE sellerUserId = ? AND status = ? AND buyerUserId IS NOT NULL
+            WHERE sellerUserId = ? AND status = ? AND buyerPaymentTeamId IS NOT NULL
             ORDER BY dateCreated ASC, _id DESC
         `).all(userId, TeamMarketOfferStatus.PENDING) as TeamMarketOffer[]
 
@@ -136,6 +143,21 @@ class TeamMarketOfferRepository {
         return Array.from(highestByPlayer.values())
     }
 
+    public listExpiredPendingOffers(date:Date): TeamMarketOffer[] {
+        return this.database.prepare(`
+            SELECT ${FIELDS} FROM team_market_offer
+            WHERE status = ? AND buyerPaymentTeamId IS NOT NULL AND expires IS NOT NULL AND expires <= ?
+            ORDER BY expires ASC, _id ASC
+        `).all(TeamMarketOfferStatus.PENDING, date.toISOString()) as TeamMarketOffer[]
+    }
+
+    public deleteSettledCancelledOffers(): void {
+        this.database.prepare(`
+            DELETE FROM team_market_offer
+            WHERE status = ? AND settlementTransactionId IS NOT NULL
+        `).run(TeamMarketOfferStatus.CANCELLED)
+    }
+
     private compareAmounts(a: TeamMarketOffer, b: TeamMarketOffer): number {
         const first = BigInt(a.diamondAmount)
         const second = BigInt(b.diamondAmount)
@@ -144,3 +166,4 @@ class TeamMarketOfferRepository {
 }
 
 export { TeamMarketOfferRepository }
+export type { TeamMarketOffer, PaginationOptions }

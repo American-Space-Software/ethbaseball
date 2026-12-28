@@ -8,18 +8,41 @@ import type { Team, League, Season, User } from "../../src/repository/dtos.js"
 describe("TeamRepository", () => {
     let repository: TeamRepository
     let schemaService: SchemaService
-    const season: Season = { _id: "season-1", startDate: "2025-01-01T00:00:00.000Z", endDate: "2025-12-31T00:00:00.000Z" }
-    const league: League = { _id: "league-1" }
+    const season: Season = {
+        _id: "season-1",
+        startDate: "2025-01-01T00:00:00.000Z",
+        endDate: "2025-12-31T00:00:00.000Z",
+        isComplete: false,
+        isInitialized: true,
+        promotionRelegationLog: null,
+        lastUpdated: null,
+        dateCreated: null
+    }
+
+    const league: League = {
+        _id: "league-1",
+        rank: null,
+        name: null,
+        baseDiamondReward: null,
+        pitchEnvironmentTarget: null,
+        lastUpdated: null,
+        dateCreated: null
+    }
 
     function createTeam(id: string, rating = 1500, userId: string | null = null): Team {
         return {
             _id: id,
             name: id,
+            abbrev: null,
+            mintKey: null,
             userId: userId,
             longTermRating: { rating: rating, ratingDeviation: 350, volatility: 0.06 },
             seasonRating: { rating: rating, ratingDeviation: 350, volatility: 0.06 },
-            developmentStrategy: { budgetPercent: 50 },
-            colors: { color1: "#123456", color2: "#abcdef" }
+            developmentStrategy: { budgetPercent: 25 },
+            colors: { color1: "#123456", color2: "#abcdef" },
+            lastGamePlayed: null,
+            lastUpdated: null,
+            dateCreated: null
         }
     }
 
@@ -141,7 +164,43 @@ describe("TeamRepository", () => {
         assert.deepEqual(repository.listByLeagueAndSeason(league, season).map(t => t._id), ["b", "a"])
         assert.deepEqual(repository.listBySeason(season).map(t => t._id).sort(), ["a", "b"])
         assert.equal(repository.countByLeague(league), 1)
-        assert.equal(repository.countByLeague({ _id: "league-2" }), 1)
+        assert.equal(repository.countByLeague({ ...league, _id: "league-2" }), 1)
+    })
+
+    it("lists only unowned teams assigned to the requested season without duplicates", () => {
+        schemaService.getDatabase().prepare('INSERT INTO "user" (_id) VALUES (?)').run("unowned-query-user")
+
+        const a = repository.put(createTeam("a"))
+        const b = repository.put(createTeam("b"))
+        const human = repository.put(createTeam("human", 1500, "unowned-query-user"))
+        const otherSeason = repository.put(createTeam("other-season"))
+        repository.put(createTeam("unassigned"))
+
+        assign(a)
+        assign(a, "league-2")
+        assign(b, "league-2")
+        assign(human)
+        assign(otherSeason, "league-1", "season-2")
+
+        assert.deepEqual(repository.listUnownedTeamsBySeason(season).map(team => team._id).sort(), ["a", "b"])
+        assert.deepEqual(repository.listUnownedTeamsBySeason({ ...season, _id: "season-2" }).map(team => team._id), ["other-season"])
+    })
+
+    it("excludes a team after a user takes ownership", () => {
+        schemaService.getDatabase().prepare('INSERT INTO "user" (_id) VALUES (?)').run("unowned-query-user")
+
+        const team = repository.put(createTeam("a"))
+        assign(team)
+
+        assert.equal(repository.listUnownedTeamsBySeason(season).length, 1)
+
+        repository.put({ ...team, userId: "unowned-query-user" })
+
+        assert.deepEqual(repository.listUnownedTeamsBySeason(season), [])
+    })
+
+    it("returns an empty list when the season has no unowned teams", () => {
+        assert.deepEqual(repository.listUnownedTeamsBySeason(season), [])
     })
 
     it("returns decoded ratings for all or selected teams", () => {
@@ -202,4 +261,29 @@ describe("TeamRepository", () => {
         assert.deepEqual(repository.get("a"), original)
         assert.equal(repository.get("b"), undefined)
     })
+    it("bulk saves new and existing teams", () => {
+        const original = repository.put(createTeam("a"))
+        const next = createTeam("b", 1700)
+        repository.putAll([{ ...original, name: "Updated" }, next])
+        assert.equal(repository.get("a")?.name, "Updated")
+        assert.equal(repository.get("a")?.dateCreated, original.dateCreated)
+        assert.deepEqual(repository.get("b")?.seasonRating, next.seasonRating)
+        assert.deepEqual(repository.get("b")?.colors, next.colors)
+        repository.putAll([])
+        assert.equal(repository.count(), 2)
+    })
+
+    it("rolls back an entire team batch on failure", () => {
+        const original = repository.put(createTeam("a"))
+        assert.throws(() => repository.putAll([
+            { ...original, name: "Updated" },
+            createTeam("b"),
+            { ...createTeam("c"), colors: null } as unknown as Team,
+            { ...createTeam("d"), _id: null } as unknown as Team
+        ]), /NOT NULL/)
+        assert.deepEqual(repository.get("a"), original)
+        assert.equal(repository.get("b"), undefined)
+        assert.equal(repository.get("c"), undefined)
+    })
+
 })

@@ -40,9 +40,8 @@ class TeamLeagueSeasonRepository {
         }).immediate()
     }
 
-    public put(tls: TeamLeagueSeason): TeamLeagueSeason {
-        const now = new Date().toISOString()
-        const row = this.database.prepare(`
+    private preparePut(returning: boolean) {
+        return this.database.prepare(`
             INSERT INTO team_league_season (
                 _id, teamId, leagueId, seasonId, stadiumId, cityId, logoId, longTermRating, seasonRating, financeSeason, overallRecord, hasValidLineup, lineups, fanInterestShortTerm, fanInterestLongTerm, lastUpdated, dateCreated
             ) VALUES (
@@ -64,8 +63,12 @@ class TeamLeagueSeasonRepository {
                 fanInterestShortTerm = excluded.fanInterestShortTerm,
                 fanInterestLongTerm = excluded.fanInterestLongTerm,
                 lastUpdated = excluded.lastUpdated
-            RETURNING *
-        `).get({
+            ${returning ? "RETURNING *" : ""}
+        `)
+    }
+
+    private toPutBindings(tls: TeamLeagueSeason, now: string) {
+        return {
             _id: tls._id,
             teamId: tls.teamId,
             leagueId: tls.leagueId,
@@ -83,11 +86,27 @@ class TeamLeagueSeasonRepository {
             fanInterestLongTerm: tls.fanInterestLongTerm ?? null,
             lastUpdated: now,
             dateCreated: tls.dateCreated ?? now,
-        }) as TeamLeagueSeasonRow
+        }
+    }
+
+    public put(tls: TeamLeagueSeason): TeamLeagueSeason {
+        const now = new Date().toISOString()
+        const row = this.preparePut(true).get(this.toPutBindings(tls, now)) as TeamLeagueSeasonRow
         return {
             ...tls,
             ...this.map(row)
         }
+    }
+
+    public putAll(records: TeamLeagueSeason[]): void {
+        if (!records.length) return
+        const now = new Date().toISOString()
+        const statement = this.preparePut(false)
+        this.database.transaction(() => {
+            for (const record of records) {
+                statement.run(this.toPutBindings(record, now))
+            }
+        })()
     }
 
     public getByIds(ids: string[], options: PaginationOptions = {}): TeamLeagueSeason[] {

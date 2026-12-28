@@ -95,6 +95,7 @@ data/
 !/src/service/data/
 
 test/public
+test/results/**
 public/*
 
 cache

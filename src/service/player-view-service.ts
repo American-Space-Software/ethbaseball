@@ -1,30 +1,17 @@
 import { Player, Team, PlayerLeagueSeason, TeamLeagueSeason, Season, User, TeamMarketOffer } from "../repository/dtos.js"
-import { inject, injectable } from "inversify"
+import { injectable } from "inversify"
 import { PlayerService } from "./data/player-service.js"
 
-import { ContractType, } from "./enums.js"
 import { TeamService } from "./data/team-service.js"
 import { PlayerLeagueSeasonService } from "./data/player-league-season-service.js"
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js"
 import { SeasonService } from "./data/season-service.js"
-import { GameService } from "./data/game-service.js"
-import { OffchainEventService } from "./data/offchain-event-service.js"
-import { GameHitResultRepository } from "../repository/game-hit-result-repository.js"
-import { GamePitchResultRepository } from "../repository/game-pitch-result-repository.js"
 import { TeamQueueService } from "./data/team-queue-service.js"
-import { LeagueService } from "./data/league-service.js"
-import { Handedness, HitterStatLine, HittingRatings, PitcherStatLine, PitchRatings, Position }  from 'baseball-sim-engine';
-import { UserService } from "./data/user-service.js"
+import { Handedness, HitterStatLine, HittingRatings, PitcherStatLine, PitchRatings, Position } from 'baseball-sim-engine';
 import { TeamMarketOfferService } from "./data/team-market-offer-service.js"
+
 @injectable()
 class PlayerViewService {
-
-    @inject("GameHitResultRepository")
-    private gameHitResultRepository: GameHitResultRepository
-
-    @inject("GamePitchResultRepository")
-    private gamePitchResultRepository: GamePitchResultRepository
-
 
     constructor(
         private teamQueueService:TeamQueueService,
@@ -34,13 +21,13 @@ class PlayerViewService {
         private teamLeagueSeasonService:TeamLeagueSeasonService,
         private playerLeagueSeasonService:PlayerLeagueSeasonService,
         private teamMarketOfferService:TeamMarketOfferService
-        
+
     ) { }
 
     async getPlayerViewModel(user:User, _id: string, season:Season): Promise<PlayerViewModel> {
 
         let player: Player = await this.playerService.get(_id)
-        
+
         let plsList:PlayerLeagueSeason[] = await this.playerLeagueSeasonService.getByPlayer(player)
 
         let salesOffer:TeamMarketOffer
@@ -55,10 +42,6 @@ class PlayerViewService {
             currentPls = thisSeasonPls[thisSeasonPls.length - 1]
         }
 
-        let hitterGameLog = await this.gameHitResultRepository.getByPlayer(player, { limit: 10 } )
-        let pitcherGameLog = await this.gamePitchResultRepository.getStartsByPlayer(player._id, { limit: 10 } )
-
-        
         let resultTeamVm:any
 
         if (currentPls.userId) {
@@ -75,7 +58,7 @@ class PlayerViewService {
             if (currentPls?.teamId) {
 
                 let team:Team = await this.teamService.get(currentPls.teamId)
-                
+
                 let season:Season = await this.seasonService.get(currentPls.seasonId)
                 let tls:TeamLeagueSeason = await this.teamLeagueSeasonService.getByTeamSeason(team, season )
 
@@ -106,7 +89,7 @@ class PlayerViewService {
             _id: player._id,
             isRetired: player.isRetired,
             askingPrice: !currentPls.userId ? this.playerService.getAskingPrice(currentPls ) : undefined,
-            totalExperience: player.totalExperience,            
+            totalExperience: player.totalExperience,
             hits: player.hits,
             age: player.age,
             throws: player.throws,
@@ -135,8 +118,8 @@ class PlayerViewService {
 
                 let plain = p
 
-                return Object.assign({ 
-                    team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev }, 
+                return Object.assign({
+                    team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev },
                     season: { _id: plain.season._id, startDate: plain.season.startDate},
                     age: plain.age,
                 }, p.stats.hitting)
@@ -146,16 +129,16 @@ class PlayerViewService {
 
                 let plain = p
 
-                return Object.assign({ 
-                    team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev }, 
+                return Object.assign({
+                    team: { _id: plain.team._id, name: plain.team.name, abbrev: plain.team.abbrev },
                     season: { _id: plain.season._id, startDate: plain.season.startDate},
                     age: plain.age,
                 }, p.stats.pitching)
 
             }),
 
-            hitterGameLog: hitterGameLog,
-            pitcherGameLog: pitcherGameLog
+            hitterGameLog: [],
+            pitcherGameLog: []
         }
 
         return result
@@ -163,7 +146,7 @@ class PlayerViewService {
     }
 
     private translateSalesOfferToVM(tmo:TeamMarketOffer) : TeamMarketOfferViewModel {
-        return { 
+        return {
             _id: tmo._id,
             diamondAmount: tmo.diamondAmount,
             buyerUserId: tmo.buyerUserId,
@@ -172,7 +155,6 @@ class PlayerViewService {
             sellerTeamId: tmo.sellerPaymentTeamId
         }
     }
-    
 
 }
 

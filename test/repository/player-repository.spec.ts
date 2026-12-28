@@ -128,8 +128,8 @@ describe("PlayerRepository", () => {
                 _id, playerId, seasonId, leagueId, teamId, userId, seasonIndex,
                 primaryPosition, age, startDate, endDate, askingPrice,
                 overallRating, pitchRatings, hittingRatings, potentialOverallRating,
-                potentialPitchRatings, potentialHittingRatings, stats
-            ) VALUES (?, ?, 'season-1', 'league-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')
+                potentialPitchRatings, potentialHittingRatings, ratingHistory, seasonStats, stats
+            ) VALUES (?, ?, 'season-1', 'league-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{}', '{}')
         `).run(
             `${player._id}-${index}`,
             player._id,
@@ -997,21 +997,47 @@ describe("PlayerRepository", () => {
         assert.deepEqual(repository.getUpdatedLastGameSince(new Date(first.lastGamePlayed)).map(p => p._id), ["p2", "p1"])
     })
 
-    it("retrieves unique players for a game date", () => {
-        repository.putAll([fixture("p1"), fixture("p2")])
+    it("retrieves unique historical roster members for a game date", () => {
+
+        const first = fixture("p1")
+        const second = fixture("p2")
+        const third = fixture("p3")
+        const fourth = fixture("p4")
+
+        repository.putAll([first, second, third, fourth])
 
         schemaService.getDatabase().exec(`
-            INSERT INTO game (_id, playIndex, seasonId, leagueId, gameDate) VALUES
-                ('g1', 0, 'season-1', 'league-1', '2025-06-01'),
-                ('g2', 0, 'season-1', 'league-1', '2025-06-01'),
-                ('g3', 0, 'season-1', 'league-1', '2025-06-02');
-            INSERT INTO game_player (gameId, playerId, createdAt, updatedAt) VALUES
-                ('g1', 'p1', '2025-06-01', '2025-06-01'),
-                ('g2', 'p1', '2025-06-01', '2025-06-01'),
-                ('g3', 'p2', '2025-06-02', '2025-06-02');
+            INSERT INTO team (_id, name, longTermRating, seasonRating, developmentStrategy, colors)
+                VALUES ('team-2', 'Robins', '{}', '{}', '{}', '{}');
+        `)
+
+        assign(first, "team-1", "2025-06-01T00:00:00.000Z", "2025-06-01T15:00:00.000Z", 0)
+        assign(first, null, "2025-06-01T15:00:00.000Z", null, 1)
+        assign(second, "team-1", "2025-06-01T15:00:00.000Z", null, 0)
+        assign(third, "team-1", "2025-06-02T00:00:00.000Z", null, 0)
+        assign(fourth, "team-2", "2025-06-01T00:00:00.000Z", null, 0)
+
+        schemaService.getDatabase().exec(`
+            INSERT INTO game (_id, seasonId, leagueId, gameDate, startDate, isStarted) VALUES
+                ('g1', 'season-1', 'league-1', '2025-06-01', '2025-06-01T12:00:00.000Z', 1),
+                ('g2', 'season-1', 'league-1', '2025-06-01', '2025-06-01T13:00:00.000Z', 1),
+                ('g3', 'season-1', 'league-1', '2025-06-01', '2025-06-01T15:00:00.000Z', 0),
+                ('g4', 'season-1', 'league-1', '2025-06-02', '2025-06-02T12:00:00.000Z', 1);
+            INSERT INTO game_team (gameId, teamId, createdAt, updatedAt) VALUES
+                ('g1', 'team-1', '2025-06-01', '2025-06-01'),
+                ('g2', 'team-1', '2025-06-01', '2025-06-01'),
+                ('g3', 'team-1', '2025-06-01', '2025-06-01'),
+                ('g4', 'team-1', '2025-06-02', '2025-06-02');
         `)
 
         assert.deepEqual(repository.getPlayerIdsByGameDate(new Date(2025, 5, 1, 12)), ["p1"])
+        assert.deepEqual(repository.getPlayerIdsByGameDate(new Date(2025, 5, 2, 12)), ["p2", "p3"])
+        assert.deepEqual(repository.getPlayerIdsByGameDate(new Date(2025, 5, 3, 12)), [])
+
+        schemaService.getDatabase().exec("UPDATE game SET isStarted = 1 WHERE _id = 'g3'")
+
+        assert.deepEqual(repository.getPlayerIdsByGameDate(new Date(2025, 5, 1, 12)), ["p1", "p2"])
+
     })
 
     it("calculates cumulative distribution percentiles", () => {

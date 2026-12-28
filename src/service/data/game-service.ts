@@ -1,6 +1,6 @@
 import { inject, injectable } from "inversify"
 
-import {  BaseRunners, TeamInfo,  OverallRecord, STANDARD_INNINGS, } from "../enums.js"
+import {  BaseRunners,  OverallRecord, STANDARD_INNINGS, } from "../enums.js"
 
 import { GameRepository } from "../../repository/game-repository.js"
 import { SeedService } from "./seed-service.js"
@@ -8,15 +8,19 @@ import { SeedService } from "./seed-service.js"
 
 import { GameTeamRepository } from "../../repository/game-team-repository.js"
 
-import { GamePlayerRepository } from "../../repository/game-player-repository.js"
 import { GameSharedService } from "../shared/game-shared-service.js"
-import type { LastPlay, UpcomingMatchup, GamePlayer, Play, Score } from 'baseball-sim-engine';
+import type { Game as SimGame, PitchEnvironmentTarget, LastPlay, UpcomingMatchup, GamePlayer, Play, Score, StartGameCommand, Player as SimPlayer } from 'baseball-sim-engine';
+import pitchEnvironmentTargetJson from "../../pitch_environment_target.json" with { type: "json" }
 import { AtBatInfo, HomeAway, PitchingRoleType } from 'baseball-sim-engine';
 
 import { v4 as uuidv4 } from 'uuid';
 import { SimSharedService } from "../shared/sim-shared-service.js"
-import { Team, League, Season, TeamLeagueSeason, GamePitchResult, GameHitResult, Game, GameTeam, GamePlayer as GP, CreateWithId } from "../../repository/dtos.js"
+import { Team, League, Season, TeamLeagueSeason, GamePitchResult, GameHitResult, Game, GameTeam, GameTeamInfo, PlayerLeagueSeason, CreateWithId } from "../../repository/dtos.js"
 
+
+import { PlayerLeagueSeasonService } from "./player-league-season-service.js"
+import { SeasonService } from "./season-service.js"
+import { PlayerService } from "./player-service.js"
 
 @injectable()
 class GameService {
@@ -27,14 +31,14 @@ class GameService {
     @inject("GameTeamRepository")
     private gameTeamRepository:GameTeamRepository
 
-    @inject("GamePlayerRepository")
-    private gamePlayerRepository: GamePlayerRepository
-
 
     constructor(
         private seedService:SeedService,
         private gameSharedService:GameSharedService,
-        private simSharedService:SimSharedService
+        private simSharedService:SimSharedService,
+        private playerLeagueSeasonService:PlayerLeagueSeasonService,
+        private seasonService:SeasonService,
+        private playerService:PlayerService
     ) { }
 
     get(_id:string) {
@@ -47,6 +51,10 @@ class GameService {
 
     put(game:Game) {
         return this.gameRepository.put(game)
+    }
+
+    putAll(games: Game[]): void {
+        this.gameRepository.putAll(games)
     }
 
     getReadyForIncrementIds() {
@@ -203,20 +211,6 @@ class GameService {
         return games
     }
 
-    getNoSummary(options: { limit?: number, offset?: number } = {}) {
-
-        let ids = this.gameRepository.getIdsNoSummary(options)
-        if (ids.length == 0) return []
-
-        let games:Game[] = this.gameRepository.getByIds(ids)
-        
-        //Sort so it matches ids order
-        games.sort(function(a,b) {
-            return ids.indexOf( a._id ) - ids.indexOf( b._id )
-        })
-
-        return games
-    }
 
     getIdsByDate(date:Date) {
         return this.gameRepository.getByDateIds(date)
@@ -282,10 +276,156 @@ class GameService {
 
     }
 
-    incrementGame(game:Game, completeGame:boolean, rng) {
+    public createSimulation(game:Game, plss?:PlayerLeagueSeason[], season?:Season): SimGame {
+
+        if (!game.isStarted) return this.createEmptySimulation(game)
+
+        const command = this.getStartGameCommand(game, plss, season)
+        this.simSharedService.startGame(command)
+
+        return command.game
+    }
+
+    public getStartGameCommand(game:Game, plss?:PlayerLeagueSeason[], season?:Season): StartGameCommand {
+
+        if (!game.startDate || !game.home?.startingLineup || !game.away?.startingLineup || !game.home.currentPitcherId || !game.away.currentPitcherId) {
+            throw new Error("Game starting state is missing.")
+        }
+
+        season = season ?? this.seasonService.get(game.seasonId)
+
+        if (!season || season._id != game.seasonId) throw new Error("Game season is missing.")
+
+        const date = new Date(game.startDate)
+        const seasonDay = this.playerLeagueSeasonService.getSeasonDay(date, season)
+        const roster = plss ?? this.playerLeagueSeasonService.getByTeamsSeasonAtDate([game.home, game.away], season, date)
+
+        const getPlayers = (team:GameTeamInfo): SimPlayer[] => {
+            return roster.filter(pls => pls.teamId == team._id && pls.seasonId == season._id)
+                .sort((a, b) => a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0)
+                .map(pls => this.buildHistoricalPlayer(pls, seasonDay))
+        }
+
+        const getTeam = (team:GameTeamInfo) => ({
+            _id: team._id,
+            name: team.name,
+            abbrev: team.abbrev,
+            colors: { color1: team.color1, color2: team.color2 }
+        })
+
+        const getTeamOptions = (team:GameTeamInfo) => structuredClone({
+            logoId: team.logoId,
+            owner: team.owner,
+            finances: team.finances,
+            cityName: team.cityName,
+            seasonRating: { before: team.seasonRating?.before },
+            longTermRating: { before: team.longTermRating?.before },
+            overallRecord: { before: team.overallRecord?.before }
+        })
+
+        const simulation = this.createEmptySimulation(game)
+
+        return {
+            game: simulation,
+            home: getTeam(game.home),
+            homeTeamOptions: getTeamOptions(game.home),
+            homePlayers: getPlayers(game.home),
+            homeLineup: structuredClone(game.home.startingLineup),
+            homeStartingPitcher: { _id: game.home.currentPitcherId },
+            homeAvailablePitchers: structuredClone(game.home.availablePitchers ?? []),
+            away: getTeam(game.away),
+            awayTeamOptions: getTeamOptions(game.away),
+            awayPlayers: getPlayers(game.away),
+            awayLineup: structuredClone(game.away.startingLineup),
+            awayStartingPitcher: { _id: game.away.currentPitcherId },
+            awayAvailablePitchers: structuredClone(game.away.availablePitchers ?? []),
+            pitchEnvironmentTarget: simulation.pitchEnvironmentTarget,
+            useDH: game.useDH ?? false,
+            date: date
+        }
+    }
+
+    private buildHistoricalPlayer(pls:PlayerLeagueSeason, seasonDay:number): SimPlayer {
+
+        const player = pls.player
+        const ratings = this.playerLeagueSeasonService.getRatingsForSeasonDay(pls, seasonDay)
+
+        return {
+            _id: pls.playerId,
+            firstName: player.firstName,
+            lastName: player.lastName,
+            fullName: player.fullName,
+            displayName: player.displayName,
+            primaryPosition: pls.primaryPosition,
+            zodiacSign: player.zodiacSign,
+            throws: player.throws,
+            hits: player.hits,
+            isRetired: false,
+            stamina: ratings.stamina,
+            maxPitchCount: ratings.maxPitchCount,
+            overallRating: ratings.overallRating,
+            pitchRatings: structuredClone(ratings.pitchRatings),
+            hittingRatings: structuredClone(ratings.hittingRatings),
+            age: pls.age
+        }
+    }
+
+    private createEmptySimulation(game:Game): SimGame {
+
+        const getTeam = (team:GameTeamInfo) => {
+            if (!team) return team
+            const { startingLineup, ...info } = team
+            return structuredClone(info)
+        }
+
+        const simulation:SimGame = {
+            _id: game._id,
+            away: getTeam(game.away),
+            home: getTeam(game.home),
+            count: { balls: 0, strikes: 0, outs: 0 },
+            score: { away: 0, home: 0 },
+            halfInnings: [],
+            playIndex: 0,
+            pitchEnvironmentTarget: structuredClone(pitchEnvironmentTargetJson as unknown as PitchEnvironmentTarget),
+            currentInning: 1,
+            isStarted: false,
+            isTopInning: true,
+            isComplete: false,
+            isFinished: false,
+            substitutions: [],
+            useDH: game.useDH ?? false,
+            startDate: game.startDate == null ? undefined : new Date(game.startDate),
+            gameDate: game.gameDate == null ? undefined : new Date(game.gameDate)
+        }
+        this.simSharedService.initGame(simulation)
+        return simulation
+    }
+
+    simulateGame(game:Game): SimGame {
+        if (game.seed == null) throw new Error("Game seed is missing.")
+        if (!game.isStarted) {
+            throw new Error("Game starting state is missing.")
+        }
+        const simulation = this.createSimulation(game)
+        const rng = this.seedService.getRNG(game.seed)
+        this.incrementGame(simulation, true, rng)
+        this.simSharedService.finishGame(simulation)
+        return simulation
+    }
+
+    replayGame(game:Game): SimGame {
+        if (!game.isComplete) throw new Error("Game is not complete.")
+        const simulation = this.simulateGame(game)
+        if (simulation.score.home != game.score?.home || simulation.score.away != game.score?.away || simulation.winningTeamId != game.winningTeamId) {
+            throw new Error("Replayed game does not match the stored result.")
+        }
+        return simulation
+    }
+
+    incrementGame(game:SimGame, completeGame:boolean, rng) {
         
         game.isStarted = true
-        game.currentSimDate = new Date(new Date().toUTCString()).toISOString()
+        game.currentSimDate = new Date(new Date().toUTCString())
         
         if (completeGame) {
 
@@ -303,7 +443,9 @@ class GameService {
         
     }
 
-    getGameViewModel(game:Game) : GameViewModel {
+    getGameViewModel(record:Game) : GameViewModel {
+
+        const game = record.isComplete ? this.replayGame(record) : this.createSimulation(record)
 
         let linescore = this.getLineScore(game)
         let baseRunners:BaseRunners = this.getBaserunners(game)
@@ -321,7 +463,7 @@ class GameService {
     }
 
 
-    getLineScore(game:Game) {
+    getLineScore(game:SimGame) {
 
         let away = [game.away.name, '', '', '', '', '', '', '', '', '', 0, 0, 0]
         let home = [game.home.name, '', '', '', '', '', '', '', '', '', 0, 0, 0]
@@ -359,7 +501,7 @@ class GameService {
     }
 
 
-    getBaserunners(game:Game) : BaseRunners {
+    getBaserunners(game:SimGame) : BaseRunners {
 
         if (game.isTopInning) {
 
@@ -384,21 +526,23 @@ class GameService {
 
     getGameSummaryViewModel(game:Game) : GameSummaryViewModel {
 
-        let linescore = this.getLineScore(game)
-        let baseRunners:BaseRunners = this.getBaserunners(game)
+        const simulation = this.createEmptySimulation(game)
+        simulation.score = game.score ?? { away: 0, home: 0 }
+        let linescore = this.getLineScore(simulation)
+        let baseRunners:BaseRunners = {} as BaseRunners
         
         let matchup:UpcomingMatchup 
 
-        if (game.isStarted) {
-            matchup = this.simSharedService.getUpcomingMatchup(game)
-        }
 
-        let plays:LastPlay[] = this.simSharedService.getLastPlays(game)
+
+        let plays:LastPlay[] = []
 
         let play = plays?.length > 0 ? plays[plays.length -1] : undefined
 
-        let awayPitcher = game.away.players?.find(p => p._id == game.away.currentPitcherId)
-        let homePitcher = game.home.players?.find(p => p._id == game.home.currentPitcherId)
+        const pitcherIds = [game.away.currentPitcherId, game.home.currentPitcherId].filter(id => id != null)
+        const pitchers = pitcherIds.length ? this.playerService.getByIds(pitcherIds) : []
+        const awayPitcher = pitchers.find(p => p._id == game.away.currentPitcherId)
+        const homePitcher = pitchers.find(p => p._id == game.home.currentPitcherId)
 
         let wpa 
 
@@ -410,8 +554,8 @@ class GameService {
             _id: game._id,
             isStarted: game.isStarted,
             isFinished: game.isFinished,
-            isTopInning: game.isTopInning,
-            currentInning: game.currentInning,
+            isTopInning: simulation.isTopInning,
+            currentInning: simulation.currentInning,
             score: game.score,
             away: {
                 _id: game.away._id,
@@ -452,8 +596,8 @@ class GameService {
             play: play,
 
             linescoreViewModel: {
-                currentInning: game.currentInning,
-                isTopInning: game.isTopInning,
+                currentInning: simulation.currentInning,
+                isTopInning: simulation.isTopInning,
                 isComplete: game.isComplete,
                 awayName: game.away.name,
                 homeName: game.home.name,
@@ -481,15 +625,16 @@ class GameService {
 
     }
    
-    buildTeamInfo(tls:TeamLeagueSeason, color1:string, color2:string, homeAway:HomeAway) : TeamInfo {
+    buildTeamInfo(tls:TeamLeagueSeason, color1:string, color2:string, homeAway:HomeAway) : GameTeamInfo {
 
-        let teamInfo:TeamInfo = {
+        let teamInfo:GameTeamInfo = {
             finances: {},
             logoId: tls.logoId,
             _id: tls.team._id,
             name: tls.team.name,
             abbrev: tls.team.abbrev,
             cityName: tls.city?.name,
+            owner: { _id: tls.team.userId },
 
 
             seasonRating: {
@@ -501,14 +646,8 @@ class GameService {
             },
         
             overallRecord: {
-                before: tls.overallRecord,
+                before: structuredClone(tls.overallRecord),
             },
-
-            currentHitterIndex: 0,
-
-            runner1BId: undefined,
-            runner2BId: undefined,
-            runner3BId: undefined,
 
             homeAway: homeAway,
 
@@ -526,19 +665,13 @@ class GameService {
         
         let game:Game = {
             _id: uuidv4(),
+            seed: null,
             away: null,
             home: null,
-            count: null,
-            score: null,
-            halfInnings: null,
-            playIndex: 0,
-            pitchEnvironmentTarget: null,
-            summary: null,
-            currentInning: null,
-            isStarted: null,
-            isTopInning: null,
-            isComplete: null,
-            isFinished: null,
+            score: { away: 0, home: 0 },
+            isStarted: false,
+            isComplete: false,
+            isFinished: false,
             seasonId: command.season._id,
             leagueId: command.league._id,
             stadiumId: null,
@@ -549,13 +682,13 @@ class GameService {
             currentSimDate: null,
             startDate: null,
             gameDate: null,
-            substitutions: null,
             useDH: false,
             lastUpdated: null,
             dateCreated: null
         }
 
-        this.simSharedService.initGame(game)
+
+
 
 
         //Set teams on game.
@@ -726,22 +859,6 @@ class GameService {
 
     }
 
-    createGamePlayers(game:Game, playerIds:string[]) {
-
-        let gamePlayers:CreateWithId<GP>[] = []
-
-        for (let id of playerIds) {
-            let gp:CreateWithId<GP> = {
-                gameId: game._id,
-                playerId: id
-            }
-            gamePlayers.push(gp)
-        }
-
-        this.gamePlayerRepository.insertAll(gamePlayers)
-
-    }
-
 
     getPlayByPlay(game) {
         return this.gameSharedService.getPlayByPlay(game)
@@ -781,7 +898,7 @@ interface GameScheduleCommand {
 
 
 interface GameViewModel {
-    game:Game
+    game:SimGame
     linescore
     baseRunners:BaseRunners
     matchup:UpcomingMatchup
@@ -842,11 +959,7 @@ interface TeamSummary {
 
 
 
-interface SimGameCommand {
-
-}
-
 export {
-    GameService, SimGameCommand, LastPlay, GameViewModel, GameSummaryViewModel
+    GameService, LastPlay, GameViewModel, GameSummaryViewModel
 }
 

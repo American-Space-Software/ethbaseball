@@ -60,9 +60,8 @@ class TeamRepository {
         }).immediate()
     }
 
-    public put(team: Team): Team {
-        const now = new Date().toISOString()
-        const row = this.database.prepare(`
+    private preparePut(returning: boolean) {
+        return this.database.prepare(`
             INSERT INTO team (_id, name, abbrev, mintKey, longTermRating, seasonRating, developmentStrategy, userId, colors, lastGamePlayed, lastUpdated, dateCreated)
             VALUES (@_id, @name, @abbrev, @mintKey, @longTermRating, @seasonRating, @developmentStrategy, @userId, @colors, @lastGamePlayed, @lastUpdated, @dateCreated)
             ON CONFLICT(_id) DO UPDATE SET
@@ -76,8 +75,12 @@ class TeamRepository {
                 colors = excluded.colors,
                 lastGamePlayed = excluded.lastGamePlayed,
                 lastUpdated = excluded.lastUpdated
-            RETURNING *
-        `).get({
+            ${returning ? "RETURNING *" : ""}
+        `)
+    }
+
+    private toPutBindings(team: Team, now: string) {
+        return {
             _id: team._id,
             name: team.name ?? null,
             abbrev: team.abbrev ?? null,
@@ -90,8 +93,24 @@ class TeamRepository {
             lastGamePlayed: team.lastGamePlayed ?? null,
             lastUpdated: now,
             dateCreated: team.dateCreated ?? now
-        }) as TeamRow
+        }
+    }
+
+    public put(team: Team): Team {
+        const now = new Date().toISOString()
+        const row = this.preparePut(true).get(this.toPutBindings(team, now)) as TeamRow
         return this.map(row)
+    }
+
+    public putAll(records: Team[]): void {
+        if (!records.length) return
+        const now = new Date().toISOString()
+        const statement = this.preparePut(false)
+        this.database.transaction(() => {
+            for (const record of records) {
+                statement.run(this.toPutBindings(record, now))
+            }
+        })()
     }
 
     public getByUser(user: User): Team[] {
@@ -125,6 +144,15 @@ class TeamRepository {
             WHERE tls.seasonId = ?
         `, season._id!)
     }
+
+    public listUnownedTeamsBySeason(season:Season): Team[] {
+        return this.select(`
+            SELECT DISTINCT t.* FROM team t
+            JOIN team_league_season tls ON tls.teamId = t._id
+            WHERE tls.seasonId = ? AND t.userId IS NULL
+        `, season._id!)
+    }
+
 
     public getUpdatedSince(lastUpdated: Date): Team[] {
         return this.select(`
@@ -179,116 +207,84 @@ class TeamRepository {
     }
 
     public getOverallRecordsBySeason(season: Season): TeamRecord[] {
-        const rows = this.database.prepare(`
-        WITH TeamStats AS (
-            SELECT 
-                t._id,
-                g.leagueId,
-                SUM(CASE WHEN g.winningTeamId = t._id AND g.isComplete = 1 THEN 1 ELSE 0 END) AS wins,
-                SUM(CASE WHEN g.losingTeamId = t._id AND g.isComplete = 1 THEN 1 ELSE 0 END) AS losses
-            FROM team t
-            JOIN game g ON g.seasonId = :seasonId
-            WHERE g.winningTeamId = t._id OR g.losingTeamId = t._id
-            GROUP BY t._id, g.leagueId
-        ),
-        LeagueLeader AS (
-            SELECT 
-                leagueId,
-                MAX(wins) AS maxWins,
-                MIN(losses) AS minLosses
-            FROM TeamStats
-            GROUP BY leagueId
-        )
-        SELECT 
-            ts._id,
-            ts.leagueId,
-            ts.wins,
-            ts.losses,
-            (ts.wins + ts.losses) AS games,
-            CASE 
-                WHEN (ts.wins + ts.losses) > 0 THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
-                ELSE 0
-            END AS winPercent,
-            RANK() OVER (
-                PARTITION BY ts.leagueId
-                ORDER BY 
-                    CASE 
-                        WHEN (ts.wins + ts.losses) > 0 THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
-                        ELSE 0
-                    END DESC
-            ) AS 'rank',
-            ((ll.maxWins - ts.wins) + (ts.losses - ll.minLosses)) / 2.0 AS gamesBack
-        FROM TeamStats ts
-        JOIN LeagueLeader ll ON ts.leagueId = ll.leagueId
-        ORDER BY ts.leagueId, winPercent DESC
-                `).all({ seasonId: season._id }) as TeamRecordRow[]
-        return rows.map(row => this.mapRecord(row, false))
+        return this.getOverallRecordRows(season).map(row => this.mapRecord(row, false))
     }
 
-    public getOverallRecordBySeason(team: Team, season: Season): TeamRecord | undefined {
-        const rows = this.database.prepare(`
-        WITH TeamStats AS (
-            SELECT 
-                t._id,
-                g.leagueId,
-                SUM(
-                    CASE 
-                        WHEN g.winningTeamId = t._id AND g.isComplete = 1 
-                        THEN 1 
-                        ELSE 0 
-                    END
-                ) AS wins,
-                SUM(
-                    CASE 
-                        WHEN g.losingTeamId = t._id AND g.isComplete = 1 
-                        THEN 1 
-                        ELSE 0 
-                    END
-                ) AS losses
-            FROM team t
-            JOIN game g ON g.seasonId = :seasonId
-            WHERE g.winningTeamId = t._id OR g.losingTeamId = t._id
-            GROUP BY t._id, g.leagueId
-        ),
-        LeagueLeader AS (
-            SELECT 
-                leagueId,
-                MAX(wins) AS maxWins,
-                MIN(losses) AS minLosses
-            FROM TeamStats
-            GROUP BY leagueId
-        ),
-        Ranked AS (
-            SELECT 
-                ts._id,
-                ts.leagueId,
-                ts.wins,
-                ts.losses,
-                (ts.wins + ts.losses) AS games,
-                CASE 
-                    WHEN (ts.wins + ts.losses) > 0 
-                        THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
-                    ELSE 0
-                END AS winPercent,
-                RANK() OVER (
-                    PARTITION BY ts.leagueId
-                    ORDER BY 
-                        CASE 
-                            WHEN (ts.wins + ts.losses) > 0 
-                                THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
-                            ELSE 0
-                        END DESC
-                ) AS 'rank',
-                ((ll.maxWins - ts.wins) + (ts.losses - ll.minLosses)) / 2.0 AS gamesBack
-            FROM TeamStats ts
-            JOIN LeagueLeader ll ON ts.leagueId = ll.leagueId
-        )
-        SELECT *
-        FROM Ranked
-        WHERE _id = :teamId
-        ORDER BY leagueId, winPercent DESC
-                `).all({ seasonId: season._id, teamId: team._id }) as TeamRecordRow[]
-        return rows.map(row => this.mapRecord(row, true))[0]
+    public getOverallRecordBySeason(team: Team, season: Season, leagueId?: string): TeamRecord | undefined {
+        const row = this.getOverallRecordRows(season, team, leagueId)[0]
+        return row ? this.mapRecord(row, true) : undefined
+    }
+
+    private getOverallRecordRows(season: Season, team?: Team, leagueId?: string): TeamRecordRow[] {
+
+        const teamFilter = team ? "WHERE _id = :teamId" : ""
+        const leagueFilter = leagueId ? "AND g.leagueId = :leagueId" : ""
+        const params = { seasonId: season._id, ...(team ? { teamId: team._id } : {}), ...(leagueId ? { leagueId: leagueId } : {}) }
+
+        return this.database.prepare(`
+            WITH ResultTypes AS (
+                SELECT 1 AS isWin
+                UNION ALL
+                SELECT 0
+            ),
+            GameOutcomes AS (
+                SELECT
+                    CASE WHEN outcomes.isWin = 1 THEN g.winningTeamId ELSE g.losingTeamId END AS teamId,
+                    g.leagueId,
+                    CASE WHEN outcomes.isWin = 1 AND g.isComplete = 1 THEN 1 ELSE 0 END AS wins,
+                    CASE WHEN outcomes.isWin = 0 AND g.isComplete = 1 THEN 1 ELSE 0 END AS losses
+                FROM game g
+                CROSS JOIN ResultTypes outcomes
+                WHERE g.seasonId = :seasonId
+                    ${leagueFilter}
+                    AND (g.winningTeamId IS NOT NULL OR g.losingTeamId IS NOT NULL)
+            ),
+            TeamStats AS (
+                SELECT
+                    t._id,
+                    o.leagueId,
+                    SUM(o.wins) AS wins,
+                    SUM(o.losses) AS losses
+                FROM GameOutcomes o
+                JOIN team t ON t._id = o.teamId
+                GROUP BY t._id, o.leagueId
+            ),
+            LeagueLeader AS (
+                SELECT
+                    leagueId,
+                    MAX(wins) AS maxWins,
+                    MIN(losses) AS minLosses
+                FROM TeamStats
+                GROUP BY leagueId
+            ),
+            Ranked AS (
+                SELECT
+                    ts._id,
+                    ts.leagueId,
+                    ts.wins,
+                    ts.losses,
+                    (ts.wins + ts.losses) AS games,
+                    CASE
+                        WHEN (ts.wins + ts.losses) > 0 THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
+                        ELSE 0
+                    END AS winPercent,
+                    RANK() OVER (
+                        PARTITION BY ts.leagueId
+                        ORDER BY
+                            CASE
+                                WHEN (ts.wins + ts.losses) > 0 THEN (CAST(ts.wins AS FLOAT) / (ts.wins + ts.losses))
+                                ELSE 0
+                            END DESC
+                    ) AS 'rank',
+                    ((ll.maxWins - ts.wins) + (ts.losses - ll.minLosses)) / 2.0 AS gamesBack
+                FROM TeamStats ts
+                JOIN LeagueLeader ll ON ts.leagueId = ll.leagueId
+            )
+            SELECT * FROM Ranked
+            ${teamFilter}
+            ORDER BY leagueId, winPercent DESC
+        `).all(params) as TeamRecordRow[]
+
     }
 
     private mapRecord(row: TeamRecordRow, single: boolean): TeamRecord {

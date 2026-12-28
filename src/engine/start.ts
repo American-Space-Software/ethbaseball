@@ -202,19 +202,7 @@ let startEngine = async () => {
 
   const startupTasks = async () => {
 
-    // await teamTransactionService.fillAllRosters()
-    
-
-
-    //Make sure that players have percentile ratings. 
-    // await playerService.updateAllPercentileRatings()
-
-    // console.log(`Updated player percentile ratings`)
-
-    //Make sure owner off-chain balances are up to date
-    // await ownerService.syncOffChainBalances()
-
-    // console.log(`Sync offchain diamond balances`)
+   
 
   }
 

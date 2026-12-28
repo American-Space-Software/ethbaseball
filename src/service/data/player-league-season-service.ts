@@ -1,18 +1,27 @@
 import { inject, injectable } from "inversify";
-
 import { PlayerLeagueSeasonRepository } from "../../repository/player-league-season-repository.js";
-import { PlayerLeagueSeason, PaginationOptions, League, Season, Player, Team, User, Create } from "../../repository/dtos.js";
-import { Position } from 'baseball-sim-engine';
+import { PlayerLeagueSeason, PaginationOptions, League, Season, Player, Team, User, Create, PlayerRatings, PlayerRatingHistory } from "../../repository/dtos.js";
+import { Position, HitResultCount, PitchResultCount } from 'baseball-sim-engine';
 import { ethers } from "ethers";
+import dayjs from "dayjs";
+import { PlayerTradeStrategy, PlayerTradeStatus } from "../enums.js";
+import { StatService } from "../stat-service.js";
+
+const DAYS_UNTIL_SHOPPING = 7
+const DAYS_UNTIL_RELEASE_CANDIDATE = 21
+
+type HistoryValue = number | string | boolean | string[] | null
+type HistoryEntries = [number, HistoryValue][]
+interface HistoryNode {
+    [key: string]: HistoryNode | HistoryEntries
+}
 
 @injectable()
 class PlayerLeagueSeasonService {
-
     @inject("PlayerLeagueSeasonRepository")
     private playerLeagueSeasonRepository:PlayerLeagueSeasonRepository
 
-    constructor(
-    ) {}
+    constructor(private statService: StatService) {}
 
     get(player: Player, league: League, season: Season, options?: PaginationOptions): PlayerLeagueSeason[] {
         return this.playerLeagueSeasonRepository.get(player, league, season, options)
@@ -42,6 +51,14 @@ class PlayerLeagueSeasonService {
 
     put(pls: PlayerLeagueSeason): PlayerLeagueSeason {
         return this.playerLeagueSeasonRepository.put(pls)
+    }
+
+    public getByTeamsSeasonAtDate(teams: { _id: string }[], season: Season, date: Date, options?: PaginationOptions): PlayerLeagueSeason[] {
+        return this.playerLeagueSeasonRepository.getByTeamsSeasonAtDate(teams, season, date, options)
+    }
+
+    getMostRecentByTeamsSeason(teams: Team[], season: Season, options: PaginationOptions = {}): PlayerLeagueSeason[] {
+        return this.playerLeagueSeasonRepository.getMostRecentByTeamsSeason(teams, season, options)
     }
 
     getMostRecentByPlayerSeason(player: Player, season: Season): PlayerLeagueSeason | undefined {
@@ -113,24 +130,151 @@ class PlayerLeagueSeasonService {
     }
 
     delete(pls: PlayerLeagueSeason): void {
-        return this.playerLeagueSeasonRepository.delete(pls)
+        this.playerLeagueSeasonRepository.delete(pls)
+    }
+
+    public getPlayerTradeStatus(strategy:PlayerTradeStrategy | null | undefined, date:Date): PlayerTradeStatus {
+        if (!strategy || strategy.status == PlayerTradeStatus.RETAIN || !strategy.availableSince) {
+            return PlayerTradeStatus.RETAIN
+        }
+        let availableSince = dayjs(strategy.availableSince).startOf("day")
+        let currentDate = dayjs(date).startOf("day")
+        if (!availableSince.isValid() || !currentDate.isValid()) {
+            throw new Error("Invalid player trade strategy date.")
+        }
+        let daysAvailable = Math.max(0, currentDate.diff(availableSince, "day"))
+        if (daysAvailable >= DAYS_UNTIL_RELEASE_CANDIDATE) {
+            return PlayerTradeStatus.RELEASE_CANDIDATE
+        }
+        if (daysAvailable >= DAYS_UNTIL_SHOPPING) {
+            return PlayerTradeStatus.SHOPPING
+        }
+        return PlayerTradeStatus.AVAILABLE
+    }
+
+    public getSeasonDay(date: Date | string, season: Season): number {
+        const utcDay = (value: Date | string): number => {
+            const d = new Date(value)
+            if (!Number.isFinite(d.getTime())) throw new Error("Invalid season date.")
+            return Math.floor(d.getTime() / 86400000)
+        }
+        const day = utcDay(date) - utcDay(season.startDate) + 1
+        this.validateSeasonDay(day)
+        return day
+    }
+
+    public createRatingHistory(player: Player, seasonDay: number): PlayerRatingHistory {
+        this.validateSeasonDay(seasonDay)
+        const history: HistoryNode = {}
+        this.recordRatings(history, this.getPlayerRatings(player), seasonDay)
+        return history as unknown as PlayerRatingHistory
+    }
+
+    public updateRatingHistory(pls: PlayerLeagueSeason, player: Player, seasonDay: number): void {
+        this.validateSeasonDay(seasonDay)
+        const history = structuredClone(pls.ratingHistory) as unknown as HistoryNode
+        const ratings = this.getPlayerRatings(player)
+        this.recordRatings(history, ratings, seasonDay)
+        pls.ratingHistory = history as unknown as PlayerRatingHistory
+        pls.overallRating = ratings.overallRating
+        pls.hittingRatings = ratings.hittingRatings
+        pls.pitchRatings = ratings.pitchRatings
+    }
+
+    public getRatingsForSeasonDay(pls: PlayerLeagueSeason, seasonDay: number): PlayerRatings {
+        this.validateSeasonDay(seasonDay)
+        const ratings = this.readRatings(pls.ratingHistory as unknown as HistoryNode, seasonDay)
+        if (typeof ratings.overallRating != "number" || ratings.hittingRatings == undefined || ratings.pitchRatings == undefined || typeof ratings.stamina != "number" || typeof ratings.maxPitchCount != "number") {
+            throw new Error("No rating history for requested season day.")
+        }
+        return ratings as unknown as PlayerRatings
+    }
+
+    public getRatingsForDate(pls: PlayerLeagueSeason, season: Season, date: Date | string): PlayerRatings {
+        if (pls.seasonId != season._id) throw new Error("Player league season does not match season.")
+        return this.getRatingsForSeasonDay(pls, this.getSeasonDay(date, season))
+    }
+
+    private validateSeasonDay(day: number): void {
+        if (!Number.isInteger(day) || day < 1) throw new Error("Invalid season day.")
+    }
+
+    private getPlayerRatings(player: Player): PlayerRatings {
+        return {
+            overallRating: player.overallRating,
+            hittingRatings: structuredClone(player.hittingRatings),
+            pitchRatings: structuredClone(player.pitchRatings),
+            stamina: player.stamina,
+            maxPitchCount: player.maxPitchCount
+        }
+    }
+
+    private appendRating(entries: HistoryEntries, value: HistoryValue, day: number): void {
+        const last = entries[entries.length - 1]
+        if (last && last[0] > day) throw new Error("Rating history must be chronological.")
+        if (last && JSON.stringify(last[1]) == JSON.stringify(value)) return
+        if (last && last[0] == day) {
+            entries.pop()
+            const previous = entries[entries.length - 1]
+            if (previous && JSON.stringify(previous[1]) == JSON.stringify(value)) return
+        }
+        entries.push([day, structuredClone(value)])
+    }
+
+    private recordRatings(history: HistoryNode, ratings: object, day: number): void {
+        const values = ratings as Record<string, unknown>
+        for (const key of new Set([...Object.keys(history), ...Object.keys(values)])) {
+            if (key == "$present") continue
+            const value = values[key]
+            const existing = history[key]
+            if (value != null && typeof value == "object" && !Array.isArray(value)) {
+                const node = existing as unknown as HistoryNode ?? {}
+                history[key] = node
+                const presence = node.$present as HistoryEntries ?? []
+                node.$present = presence
+                this.appendRating(presence, true, day)
+                this.recordRatings(node, value, day)
+            } else if (existing && !Array.isArray(existing)) {
+                const presence = existing.$present as HistoryEntries
+                this.appendRating(presence, false, day)
+            } else if (value != null || existing) {
+                const entries = existing as HistoryEntries ?? []
+                history[key] = entries
+                this.appendRating(entries, (value ?? null) as HistoryValue, day)
+            }
+        }
+    }
+
+    private readRating(entries: HistoryEntries, day: number): HistoryValue | undefined {
+        for (let i = entries.length - 1; i >= 0; i--) {
+            if (entries[i][0] <= day) return structuredClone(entries[i][1])
+        }
+        return undefined
+    }
+
+    private readRatings(history: HistoryNode, day: number): Record<string, unknown> {
+        const result: Record<string, unknown> = {}
+        for (const key of Object.keys(history)) {
+            if (key == "$present") continue
+            const node = history[key]
+            if (Array.isArray(node)) {
+                const value = this.readRating(node, day)
+                if (value != null) result[key] = value
+            } else if (this.readRating(node.$present as HistoryEntries, day) == true) {
+                result[key] = this.readRatings(node, day)
+            }
+        }
+        return result
     }
 
     createPlayerLeagueSeason(player: Player, season: Season, seasonIndex: number): PlayerLeagueSeason {
-
         let askingPrice: number | null = null
-
         if (player.contract && !player.contract.startDate) {
-
             let salary = player.contract.years[0]?.salary
-
             if (salary != null) {
                 askingPrice = Number(ethers.formatUnits(salary, "ether"))
             }
-
         }
-
-        //Create player season
         let pls: Create<PlayerLeagueSeason> = {
             leagueId: null,
             teamId: null,
@@ -147,20 +291,23 @@ class PlayerLeagueSeasonService {
             overallRating: player.overallRating,
             pitchRatings: player.pitchRatings,
             hittingRatings: player.hittingRatings,
+            ratingHistory: this.createRatingHistory(player, 1),
             potentialOverallRating: player.potentialOverallRating,
-            potentialHittingRatings: player.potentialHittingRatings,
             potentialPitchRatings: player.potentialPitchRatings,
-            stats: player.careerStats!,
+            potentialHittingRatings: player.potentialHittingRatings,
+            seasonStats: {
+                hitting: this.statService.mergeHitResultsToStatLine({} as HitResultCount, {} as HitResultCount),
+                pitching: this.statService.mergePitchResultsToStatLine({} as PitchResultCount, {} as PitchResultCount)
+            },
+            stats: {
+                hitting: this.statService.mergeHitResultsToStatLine({} as HitResultCount, {} as HitResultCount),
+                pitching: this.statService.mergePitchResultsToStatLine({} as PitchResultCount, {} as PitchResultCount)
+            },
             age: player.age
         }
-
         let saved = this.playerLeagueSeasonRepository.create(pls)
-
         return this.playerLeagueSeasonRepository.getById(saved._id)!
     }
-
 }
 
-export {
-    PlayerLeagueSeasonService
-}
+export { PlayerLeagueSeasonService }

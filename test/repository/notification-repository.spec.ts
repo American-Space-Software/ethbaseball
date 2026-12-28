@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import assert from "node:assert/strict"
 
 import { Container } from "inversify"
@@ -44,7 +45,7 @@ describe("NotificationRepository", () => {
     })
 
     it("creates a notification with default values", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         assert.ok(notification._id)
         assert.equal(notification.entityType, NotificationEntityType.GAME)
@@ -61,7 +62,7 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves a saved notification", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         assert.deepEqual(repository.get(notification._id!), notification)
     })
@@ -77,8 +78,8 @@ describe("NotificationRepository", () => {
     })
 
     it("generates unique notification ids", () => {
-        const first = repository.put(createNotification("game-1"))
-        const second = repository.put(createNotification("game-2"))
+        const first = repository.create(createNotification("game-1"))
+        const second = repository.create(createNotification("game-2"))
 
         assert.ok(first._id)
         assert.ok(second._id)
@@ -86,7 +87,7 @@ describe("NotificationRepository", () => {
     })
 
     it("supports explicitly assigned status and attempts", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             status: NotificationStatus.SENT,
             attempts: 3,
@@ -101,7 +102,7 @@ describe("NotificationRepository", () => {
     })
 
     it("updates an existing notification", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         notification.status = NotificationStatus.SENT
         notification.attempts = 1
@@ -120,7 +121,7 @@ describe("NotificationRepository", () => {
     })
 
     it("persists a failed notification attempt", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         notification.attempts = 1
         notification.lastAttemptedAt = "2025-06-01T12:00:00.000Z"
@@ -138,7 +139,7 @@ describe("NotificationRepository", () => {
     })
 
     it("persists subsequent notification attempts", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             attempts: 2,
             lastError: "Previous attempt failed"
@@ -154,7 +155,7 @@ describe("NotificationRepository", () => {
     })
 
     it("clears the last error after a successful attempt", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             attempts: 1,
             lastError: "Previous attempt failed"
@@ -174,7 +175,7 @@ describe("NotificationRepository", () => {
     })
 
     it("supports clearing nullable fields", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             lastError: "Error",
             processedAt: "2025-06-01T12:00:00.000Z",
@@ -195,6 +196,7 @@ describe("NotificationRepository", () => {
     it("preserves the original creation date when updating", () => {
         const notification = repository.put({
             ...createNotification(),
+            _id: randomUUID(),
             dateCreated: "2025-01-01T00:00:00.000Z"
         })
 
@@ -207,7 +209,7 @@ describe("NotificationRepository", () => {
     })
 
     it("updates the last updated timestamp when updating", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         schemaService.getDatabase().prepare(`
             UPDATE notification
@@ -224,7 +226,7 @@ describe("NotificationRepository", () => {
     })
 
     it("does not create duplicate records when updating a notification", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         notification.attempts = 1
 
@@ -234,8 +236,8 @@ describe("NotificationRepository", () => {
     })
 
     it("does not modify unrelated notifications when updating", () => {
-        const first = repository.put(createNotification("game-1"))
-        const second = repository.put(createNotification("game-2"))
+        const first = repository.create(createNotification("game-1"))
+        const second = repository.create(createNotification("game-2"))
 
         first.attempts = 1
         first.status = NotificationStatus.SENT
@@ -246,18 +248,18 @@ describe("NotificationRepository", () => {
     })
 
     it("rejects duplicate entity event channel combinations", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.throws(() => {
-            repository.put(createNotification())
+            repository.create(createNotification())
         }, /UNIQUE constraint failed/)
 
         assert.equal(repository.getPending().length, 1)
     })
 
     it("rejects updates that create duplicate entity event channel combinations", () => {
-        const first = repository.put(createNotification("game-1"))
-        const second = repository.put(createNotification("game-2"))
+        const first = repository.create(createNotification("game-1"))
+        const second = repository.create(createNotification("game-2"))
 
         assert.throws(() => {
             repository.put({
@@ -271,9 +273,9 @@ describe("NotificationRepository", () => {
     })
 
     it("supports different event types for the same entity and channel", () => {
-        const first = repository.put(createNotification())
+        const first = repository.create(createNotification())
 
-        const second = repository.put({
+        const second = repository.create({
             ...createNotification(),
             eventType: NotificationEventType.GAME_FINISHED
         })
@@ -283,9 +285,9 @@ describe("NotificationRepository", () => {
     })
 
     it("supports different channels for the same entity and event", () => {
-        const first = repository.put(createNotification())
+        const first = repository.create(createNotification())
 
-        const second = repository.put({
+        const second = repository.create({
             ...createNotification(),
             channel: otherChannel
         })
@@ -295,9 +297,9 @@ describe("NotificationRepository", () => {
     })
 
     it("supports different entity types sharing the same entity id", () => {
-        const first = repository.put(createNotification())
+        const first = repository.create(createNotification())
 
-        const second = repository.put({
+        const second = repository.create({
             ...createNotification(),
             entityType: NotificationEntityType.TEAM
         })
@@ -308,36 +310,34 @@ describe("NotificationRepository", () => {
 
     it("rejects a null entity id", () => {
         assert.throws(() => {
-            repository.put({
+            repository.create({
                 ...createNotification(),
                 entityId: null as unknown as string
             })
         }, /NOT NULL constraint failed/)
     })
 
-    it("rejects a null status", () => {
-        assert.throws(() => {
-            repository.put({
-                ...createNotification(),
-                status: null as unknown as NotificationStatus
-            })
-        }, /NOT NULL constraint failed/)
+    it("defaults a null status", () => {
+        const saved = repository.create({
+            ...createNotification(),
+            status: null as unknown as NotificationStatus
+        })
+        assert.equal(saved.status, NotificationStatus.PENDING)
     })
 
-    it("rejects a null attempts value", () => {
-        assert.throws(() => {
-            repository.put({
-                ...createNotification(),
-                attempts: null as unknown as number
-            })
-        }, /NOT NULL constraint failed/)
+    it("defaults a null attempts", () => {
+        const saved = repository.create({
+            ...createNotification(),
+            attempts: null as unknown as number
+        })
+        assert.equal(saved.attempts, 0)
     })
 
     it("retrieves pending notifications", () => {
-        const first = repository.put(createNotification("game-1"))
-        const second = repository.put(createNotification("game-2"))
+        const first = repository.create(createNotification("game-1"))
+        const second = repository.create(createNotification("game-2"))
 
-        repository.put({
+        repository.create({
             ...createNotification("game-3"),
             status: NotificationStatus.SENT
         })
@@ -354,16 +354,19 @@ describe("NotificationRepository", () => {
     it("sorts pending notifications by creation date ascending", () => {
         const third = repository.put({
             ...createNotification("game-3"),
+            _id: randomUUID(),
             dateCreated: "2025-06-03T12:00:00.000Z"
         })
 
         const first = repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
         const second = repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
@@ -375,7 +378,7 @@ describe("NotificationRepository", () => {
     })
 
     it("includes previously failed notifications in pending results", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             attempts: 3,
             lastError: "Previous attempt failed"
@@ -385,7 +388,7 @@ describe("NotificationRepository", () => {
     })
 
     it("excludes a notification from pending results after it is sent", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         assert.deepEqual(repository.getPending(), [notification])
 
@@ -399,11 +402,13 @@ describe("NotificationRepository", () => {
     it("limits the number of pending notifications returned", () => {
         const first = repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
         repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
@@ -413,16 +418,19 @@ describe("NotificationRepository", () => {
     it("supports pagination of pending notifications", () => {
         repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
         const second = repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
         repository.put({
             ...createNotification("game-3"),
+            _id: randomUUID(),
             dateCreated: "2025-06-03T12:00:00.000Z"
         })
 
@@ -433,13 +441,13 @@ describe("NotificationRepository", () => {
     })
 
     it("returns an empty collection when the pending limit is zero", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.deepEqual(repository.getPending({ limit: 0 }), [])
     })
 
     it("returns an empty collection when no pending notifications exist", () => {
-        repository.put({
+        repository.create({
             ...createNotification(),
             status: NotificationStatus.SENT
         })
@@ -448,9 +456,9 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves pending notifications by channel", () => {
-        const discord = repository.put(createNotification())
+        const discord = repository.create(createNotification())
 
-        const other = repository.put({
+        const other = repository.create({
             ...createNotification(),
             channel: otherChannel
         })
@@ -467,9 +475,9 @@ describe("NotificationRepository", () => {
     })
 
     it("excludes sent notifications when retrieving pending notifications by channel", () => {
-        const pending = repository.put(createNotification("game-1"))
+        const pending = repository.create(createNotification("game-1"))
 
-        repository.put({
+        repository.create({
             ...createNotification("game-2"),
             status: NotificationStatus.SENT
         })
@@ -483,11 +491,13 @@ describe("NotificationRepository", () => {
     it("sorts pending notifications by channel and creation date ascending", () => {
         const second = repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
         const first = repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
@@ -500,11 +510,13 @@ describe("NotificationRepository", () => {
     it("limits pending notifications returned for a channel", () => {
         const first = repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
         repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
@@ -517,11 +529,13 @@ describe("NotificationRepository", () => {
     it("supports pagination of pending notifications by channel", () => {
         repository.put({
             ...createNotification("game-1"),
+            _id: randomUUID(),
             dateCreated: "2025-06-01T12:00:00.000Z"
         })
 
         const second = repository.put({
             ...createNotification("game-2"),
+            _id: randomUUID(),
             dateCreated: "2025-06-02T12:00:00.000Z"
         })
 
@@ -532,7 +546,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns an empty collection when a channel has no pending notifications", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.deepEqual(
             repository.getPendingByChannel(otherChannel),
@@ -541,14 +555,14 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves notifications belonging to an entity", () => {
-        const started = repository.put(createNotification())
+        const started = repository.create(createNotification())
 
-        const finished = repository.put({
+        const finished = repository.create({
             ...createNotification(),
             eventType: NotificationEventType.GAME_FINISHED
         })
 
-        repository.put(createNotification("game-2"))
+        repository.create(createNotification("game-2"))
 
         const result = repository.getByEntity(
             NotificationEntityType.GAME,
@@ -564,9 +578,9 @@ describe("NotificationRepository", () => {
     })
 
     it("filters notifications by both entity type and entity id", () => {
-        const gameNotification = repository.put(createNotification())
+        const gameNotification = repository.create(createNotification())
 
-        const teamNotification = repository.put({
+        const teamNotification = repository.create({
             ...createNotification(),
             entityType: NotificationEntityType.TEAM,
             eventType: NotificationEventType.FRANCHISE_CREATED
@@ -584,7 +598,7 @@ describe("NotificationRepository", () => {
     })
 
     it("includes sent notifications when retrieving by entity", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             status: NotificationStatus.SENT
         })
@@ -596,9 +610,9 @@ describe("NotificationRepository", () => {
     })
 
     it("includes notifications from different channels when retrieving by entity", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
-        repository.put({
+        repository.create({
             ...createNotification(),
             channel: otherChannel
         })
@@ -610,7 +624,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns an empty collection when no notifications match an entity", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.deepEqual(
             repository.getByEntity(NotificationEntityType.GAME, "missing"),
@@ -619,14 +633,14 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves a notification by entity event and channel", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
-        repository.put({
+        repository.create({
             ...createNotification(),
             eventType: NotificationEventType.GAME_FINISHED
         })
 
-        repository.put({
+        repository.create({
             ...createNotification(),
             channel: otherChannel
         })
@@ -643,7 +657,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns undefined when the entity type does not match", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.equal(
             repository.getByEntityEventChannel(
@@ -657,7 +671,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns undefined when the entity id does not match", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.equal(
             repository.getByEntityEventChannel(
@@ -671,7 +685,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns undefined when the event type does not match", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.equal(
             repository.getByEntityEventChannel(
@@ -685,7 +699,7 @@ describe("NotificationRepository", () => {
     })
 
     it("returns undefined when the channel does not match", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.equal(
             repository.getByEntityEventChannel(
@@ -699,7 +713,7 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves sent notifications by entity event and channel", () => {
-        const notification = repository.put({
+        const notification = repository.create({
             ...createNotification(),
             status: NotificationStatus.SENT
         })
@@ -716,10 +730,10 @@ describe("NotificationRepository", () => {
     })
 
     it("retrieves multiple notifications by id", () => {
-        const first = repository.put(createNotification("game-1"))
-        const second = repository.put(createNotification("game-2"))
+        const first = repository.create(createNotification("game-1"))
+        const second = repository.create(createNotification("game-2"))
 
-        repository.put(createNotification("game-3"))
+        repository.create(createNotification("game-3"))
 
         const result = repository.getByIds([
             first._id!,
@@ -735,7 +749,7 @@ describe("NotificationRepository", () => {
     })
 
     it("ignores nonexistent notification ids", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         assert.deepEqual(
             repository.getByIds([notification._id!, "missing"]),
@@ -744,7 +758,7 @@ describe("NotificationRepository", () => {
     })
 
     it("does not return duplicate notifications when ids are repeated", () => {
-        const notification = repository.put(createNotification())
+        const notification = repository.create(createNotification())
 
         assert.deepEqual(
             repository.getByIds([
@@ -756,13 +770,13 @@ describe("NotificationRepository", () => {
     })
 
     it("returns an empty collection when no ids are supplied", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.deepEqual(repository.getByIds([]), [])
     })
 
     it("returns an empty collection when no ids match", () => {
-        repository.put(createNotification())
+        repository.create(createNotification())
 
         assert.deepEqual(repository.getByIds(["missing"]), [])
     })
@@ -794,7 +808,7 @@ describe("NotificationRepository", () => {
     })
 
     it("rolls back changes to an existing notification", () => {
-        const original = repository.put(createNotification())
+        const original = repository.create(createNotification())
 
         assert.throws(() => {
             schemaService.transaction(() => {
@@ -815,12 +829,38 @@ describe("NotificationRepository", () => {
     it("rolls back earlier inserts when a duplicate notification causes a transaction to fail", () => {
         assert.throws(() => {
             schemaService.transaction(() => {
-                repository.put(createNotification())
-                repository.put(createNotification())
+                repository.create(createNotification())
+                repository.create(createNotification())
             })
         }, /UNIQUE constraint failed/)
 
         assert.deepEqual(repository.getPending(), [])
+    })
+
+    it("creates a batch with unique ids and default values", () => {
+        repository.createAll([createNotification("a"), createNotification("b")])
+        const records = repository.getPending()
+        assert.equal(records.length, 2)
+        assert.notEqual(records[0]._id, records[1]._id)
+        for (const record of records) {
+            assert.ok(record._id)
+            assert.equal(record.status, NotificationStatus.PENDING)
+            assert.equal(record.attempts, 0)
+            assert.equal(record.lastError, null)
+            assert.ok(record.dateCreated)
+            assert.ok(record.lastUpdated)
+        }
+        repository.createAll([])
+        assert.equal(repository.getPending().length, 2)
+    })
+
+    it("rolls back a batch containing a duplicate notification", () => {
+        const original = repository.create(createNotification("existing"))
+        assert.throws(() => repository.createAll([
+            createNotification("new"),
+            createNotification("existing")
+        ]), /UNIQUE constraint failed/)
+        assert.deepEqual(repository.getPending(), [original])
     })
 
 })

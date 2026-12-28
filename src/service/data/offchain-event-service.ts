@@ -6,8 +6,7 @@ import { ContractType, OffChainEventSource, TeamSeasonId } from "../enums.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
 import { TeamRepository } from "../../repository/team-repository.js";
 import { PlayerService } from "./player-service.js";
-import { Player, Team, Season, TeamLeagueSeason, OffchainEvent, Owner, PaginationOptions } from "../../repository/dtos.js";
-
+import { Player, Team, Season, TeamLeagueSeason, OffchainEvent, Owner, PaginationOptions, CreateWithId } from "../../repository/dtos.js";
 
 
 @injectable()
@@ -24,11 +23,11 @@ class OffchainEventService {
         private playerService:PlayerService
     ) {}
 
-    createTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
+    buildTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string): CreateWithId<OffchainEvent> {
 
         if (BigInt(amount) < 0) throw new Error("Mint amount can not be negative.")
 
-        return this.offchainEventRepository.create({
+        return {
             _id: uuidv4(),
             contractType: ContractType.DIAMONDS,
             event: "Transfer",
@@ -41,7 +40,16 @@ class OffchainEventService {
             source: JSON.parse(JSON.stringify(source)),
             playerId: null,
             processedEventId: null
-        })
+        }
+
+    }
+
+    createTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
+
+        const event = this.buildTeamMintEvent(toTeamId, amount, source, transactionId)
+
+        return this.offchainEventRepository.create(event)
+
     }
 
     createTeamBurnEvent(fromTeamId:string, amount:string, transactionId:string): OffchainEvent {
@@ -65,11 +73,11 @@ class OffchainEventService {
 
     }
 
-    createTeamBurnEventWithSource(fromTeamId:string, amount:string, transactionId:string, source:OffChainEventSource): OffchainEvent {
+    buildTeamBurnEventWithSource(fromTeamId:string, amount:string, transactionId:string, source:OffChainEventSource): CreateWithId<OffchainEvent> {
 
         if (BigInt(amount) <= 0) throw new Error("Burn amount can not be negative.")
 
-        return this.offchainEventRepository.create({
+        return {
             _id: uuidv4(),
             contractType: ContractType.DIAMONDS,
             event: "Transfer",
@@ -82,10 +90,17 @@ class OffchainEventService {
             source: source,
             playerId: null,
             processedEventId: null
-        })
+        }
 
     }
 
+    createTeamBurnEventWithSource(fromTeamId:string, amount:string, transactionId:string, source:OffChainEventSource): OffchainEvent {
+
+        const event = this.buildTeamBurnEventWithSource(fromTeamId, amount, transactionId, source)
+
+        return this.offchainEventRepository.create(event)
+
+    }
 
     createPlayerTransferEvent(fromTeamId:string, toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
@@ -106,7 +121,6 @@ class OffchainEventService {
 
     }
 
-
     createFreeAgentTransferEvent(toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
         return this.offchainEventRepository.create({
@@ -125,7 +139,6 @@ class OffchainEventService {
         })
 
     }
-
 
     createPlayerDropTransferEvent(fromTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
@@ -146,11 +159,9 @@ class OffchainEventService {
 
     }
 
+    buildPlayerExperienceEvent(toTeamId:string, playerId:string, amount:string, source:OffChainEventSource, transactionId:string): CreateWithId<OffchainEvent> {
 
-
-    createPlayerExperienceEvent(toTeamId:string, playerId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
-
-        return this.offchainEventRepository.create({
+        return {
             _id: uuidv4(),
             contractType: ContractType.EXPERIENCE,
             event: "Transfer",
@@ -163,10 +174,17 @@ class OffchainEventService {
             source: JSON.parse(JSON.stringify(source)),
             playerId: playerId,
             processedEventId: null
-        })
+        }
 
     }
 
+    createPlayerExperienceEvent(toTeamId:string, playerId:string, amount:string, source:OffChainEventSource, transactionId:string): OffchainEvent {
+
+        const event = this.buildPlayerExperienceEvent(toTeamId, playerId, amount, source, transactionId)
+
+        return this.offchainEventRepository.create(event)
+
+    }
 
     get(_id:string): OffchainEvent | undefined {
         return this.offchainEventRepository.get(_id)
@@ -174,6 +192,10 @@ class OffchainEventService {
 
     put(ofcs:OffchainEvent): OffchainEvent {
         return this.offchainEventRepository.put(ofcs)
+    }
+
+    createAll(records:CreateWithId<OffchainEvent>[]): void {
+        this.offchainEventRepository.createAll(records)
     }
 
     getByOwner(contractType:string, owner:Owner, options?:PaginationOptions): OffchainEvent[] {
@@ -188,10 +210,13 @@ class OffchainEventService {
         return this.offchainEventRepository.getBalanceByTeamIdAndContractType(contractAddress, teamId)
     }
 
+    getBalancesForTeamIds(contractType:string, teamIds:string[]): Map<string, bigint> {
+        return this.offchainEventRepository.getBalancesByTeamIdsAndContractType(contractType, teamIds)
+    }
+
     getRewardsForTeamSeason(contractAddress:string, team:Team, season:Season): string {
         return this.offchainEventRepository.getRewardBalanceByTeamAndSeason(contractAddress, team, season)
     }
-
 
     list(contractType:string, options?:PaginationOptions): OffchainEvent[] {
         return this.offchainEventRepository.list(contractType, options)
@@ -230,10 +255,8 @@ class OffchainEventService {
             tlss = this.teamLeagueSeasonService.getByTeamSeasonIds(teamSeasonIds)
         }
 
-
         let playerIds = oce.map(e => e.playerId).filter((id): id is string => id != null)
         let players:Player[] = this.playerService.getByIds(playerIds)
-
 
         const transactions:OffchainTransactionViewModel[] = []
         const txMap = new Map<string, OffchainTransactionViewModel>()
@@ -256,7 +279,6 @@ class OffchainEventService {
 
             tx.events.push(e)
         }
-
 
         return {
             transactions: transactions,

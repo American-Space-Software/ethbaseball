@@ -68,6 +68,10 @@ class TeamService {
         return this.teamRepository.put(team)
     }
 
+    putAll(teams: Team[]): void {
+        this.teamRepository.putAll(teams)
+    }
+
     getByUser(user: User) : Team[] {
         return this.teamRepository.getByUser(user)
     }
@@ -85,8 +89,8 @@ class TeamService {
     }
 
 
-    getOverallRecordBySeason(team:Team, season:Season) : TeamRecord | undefined {
-        return this.teamRepository.getOverallRecordBySeason(team, season)
+    getOverallRecordBySeason(team:Team, season:Season, leagueId?:string) : TeamRecord | undefined {
+        return this.teamRepository.getOverallRecordBySeason(team, season, leagueId)
     }
 
     listByLeagueAndSeason(league: League, season: Season) {
@@ -96,6 +100,11 @@ class TeamService {
     listBySeason(season: Season) : Team[] {
         return this.teamRepository.listBySeason(season)
     }
+
+    public listUnownedTeamsBySeason(season:Season): Team[] {
+        return this.teamRepository.listUnownedTeamsBySeason(season)
+    }
+
 
     list(limit: number, offset: number) {
         return this.teamRepository.list(limit, offset)
@@ -236,7 +245,7 @@ class TeamService {
             potentialHittingRatings: pls.potentialHittingRatings,
 
             careerStats: player.careerStats,
-            seasonStats: pls.stats,
+            seasonStats: pls.seasonStats,
             isNextStarter: isNextStarter,
             stamina: player.stamina,
             maxPitchCount: player.maxPitchCount
@@ -290,45 +299,39 @@ class TeamService {
         return games.map(g => { return this.gameService.getGameSummaryViewModel(g) })
     }
 
-    createTeamGameViewModel(team: Team, g: Game) {
+    createTeamGameViewModel(team:Team, g:Game) {
 
-        let teamInfo = [g.home, g.away].find( t => t._id == team._id)
-        let oppTeamInfo = [g.home, g.away].find( t => t._id != team._id)
+        let teamInfo = [g.home, g.away].find(t => t._id == team._id)
+        let oppTeamInfo = [g.home, g.away].find(t => t._id != team._id)
 
-        let teamFinances = g.home._id == team._id ? g?.home.finances : g?.away.finances
-        let oppFinances = g.home._id == team._id ? g?.away.finances : g?.home.finances
+        let teamFinances = g.home._id == team._id ? g.home.finances : g.away.finances
+        let oppFinances = g.home._id == team._id ? g.away.finances : g.home.finances
 
-        let allPlayers = [].concat(g.away.players).concat(g.home.players)
+        const pitcherIds = [
+            g.winningPitcherId,
+            g.losingPitcherId
+        ].filter(id => id != null)
 
-        let wp: any = {}
-        let lp: any = {}
+        const pitchers = pitcherIds.length ? this.playerService.getByIds(pitcherIds) : []
 
-        if (g.winningPitcherId) {
-
-            let winningPitcher = allPlayers?.find(p => p._id == g.winningPitcherId)
-
-            wp._id = winningPitcher.playerId
-            wp.name = winningPitcher.displayName
-        }
-
-        if (g.losingPitcherId) {
-
-            let losingPitcher = allPlayers?.find(p => p._id == g.losingPitcherId)
-
-            lp._id = losingPitcher.playerId
-            lp.name = losingPitcher.displayName
-        }
+        const winningPitcher = pitchers.find(p => p._id == g.winningPitcherId)
+        const losingPitcher = pitchers.find(p => p._id == g.losingPitcherId)
 
         return {
             _id: g._id,
             isHome: g.home._id == team._id,
-            currentInning: g.currentInning,
-            isTopInning: g.isTopInning,
             isComplete: g.isComplete,
             startDate: g.startDate,
 
-            winningPitcher: g.winningPitcherId ? wp : undefined,
-            losingPitcher: g.losingPitcherId ? lp : undefined,
+            winningPitcher: winningPitcher ? {
+                _id: winningPitcher._id,
+                name: winningPitcher.displayName
+            } : undefined,
+
+            losingPitcher: losingPitcher ? {
+                _id: losingPitcher._id,
+                name: losingPitcher.displayName
+            } : undefined,
 
             team: {
                 _id: teamInfo._id,
@@ -345,6 +348,7 @@ class TeamService {
                 finances: teamFinances,
                 owner: teamInfo.owner
             },
+
             opp: {
                 _id: oppTeamInfo._id,
                 abbrev: oppTeamInfo.abbrev,
@@ -361,6 +365,7 @@ class TeamService {
                 owner: oppTeamInfo.owner
             }
         }
+
     }
 
     getTeamStandingsViewModel(tls:TeamLeagueSeason, team:Team, rank:number) {
@@ -468,6 +473,91 @@ class TeamService {
         }
 
         return leagueVms
+
+    }
+
+    public listRequiredRosterSpots(roster:PlayerLeagueSeason[]): Position[] {
+
+        let required: Position[] = []
+        let positions = roster.map(pls => pls.primaryPosition)
+
+        let startingLineup = [
+            Position.CATCHER,
+            Position.FIRST_BASE,
+            Position.SECOND_BASE,
+            Position.SHORTSTOP,
+            Position.THIRD_BASE,
+            Position.LEFT_FIELD,
+            Position.RIGHT_FIELD,
+            Position.CENTER_FIELD
+        ]
+
+        let infieldBench = [
+            Position.FIRST_BASE,
+            Position.SECOND_BASE,
+            Position.SHORTSTOP,
+            Position.THIRD_BASE
+        ]
+
+        let outfieldBench = [
+            Position.LEFT_FIELD,
+            Position.RIGHT_FIELD,
+            Position.CENTER_FIELD
+        ]
+
+        for (let position of startingLineup) {
+            if (!positions.includes(position)) {
+                required.push(position)
+                positions.push(position)
+            }
+        }
+
+        while (positions.filter(p => p == Position.PITCHER).length < DEFAULT_ROSTER_CONSTRAINTS.minPitchers) {
+            required.push(Position.PITCHER)
+            positions.push(Position.PITCHER)
+        }
+
+        while (positions.filter(p => infieldBench.includes(p)).length < 7) {
+            let position = infieldBench[Math.floor(Math.random() * infieldBench.length)]
+
+            required.push(position)
+            positions.push(position)
+        }
+
+        while (positions.filter(p => outfieldBench.includes(p)).length < 5) {
+            let position = outfieldBench[Math.floor(Math.random() * outfieldBench.length)]
+
+            required.push(position)
+            positions.push(position)
+        }
+
+        return required
+
+    }
+
+    public getWeakestPlayer(roster:PlayerLeagueSeason[], position:Position): PlayerLeagueSeason | undefined {
+
+        let weakest:PlayerLeagueSeason | undefined
+
+        for (let pls of roster) {
+            if (pls.primaryPosition != position) continue
+
+            if (!weakest || pls.overallRating < weakest.overallRating) {
+                weakest = pls
+            }
+        }
+
+        return weakest
+
+    }
+
+    public canRemovePlayer(roster:PlayerLeagueSeason[], pls:PlayerLeagueSeason): boolean {
+
+        if (!roster.some(player => player.playerId == pls.playerId)) return false
+
+        let remainingRoster = roster.filter(player => player.playerId != pls.playerId)
+
+        return this.listRequiredRosterSpots(remainingRoster).length == 0
 
     }
 
@@ -850,8 +940,8 @@ class TeamService {
         let hitters = plss.filter( p => p.player.primaryPosition != Position.PITCHER)
         let pitchers = plss.filter( p => p.player.primaryPosition == Position.PITCHER)
 
-        hitters.sort( (a, b) => b.stats.hitting.wpa - a.stats.hitting.wpa   )
-        pitchers.sort( (a, b) => b.stats.pitching.wpa - a.stats.pitching.wpa  )
+        hitters.sort( (a, b) => b.seasonStats.hitting.wpa - a.seasonStats.hitting.wpa   )
+        pitchers.sort( (a, b) => b.seasonStats.pitching.wpa - a.seasonStats.pitching.wpa  )
 
 
         //Make sure the pitcher isn't set to a specific ID
@@ -914,9 +1004,9 @@ class TeamService {
     }
 
 
-    updateSeasonRecord(team:Team, season:Season, tls:TeamLeagueSeason) : OverallRecord {
+    updateSeasonRecord(team:Team, season:Season, tls:TeamLeagueSeason, leagueId?:string) : OverallRecord {
 
-        let result = this.getOverallRecordBySeason(team, season)
+        let result = this.getOverallRecordBySeason(team, season, leagueId)
 
         tls.overallRecord = JSON.parse(JSON.stringify(result.overallRecord))
 
@@ -925,11 +1015,11 @@ class TeamService {
     }
 
     getDevelopmentExpenseForReward(team: Team, rewardAmount: bigint): bigint {
-        return rewardAmount * BigInt(team.developmentStrategy.budgetPercent) / 100n
+        return this.financeService.calculateDevelopmentExpense(rewardAmount, team.developmentStrategy.budgetPercent)
     }
 
     getDevelopmentXpMultiplier(team: Team): bigint {
-        return this.teamSharedService.getDevelopmentXpMultiplier(team.developmentStrategy.budgetPercent)
+        return this.teamSharedService.getDevelopmentXpMultiplier(this.financeService.getEffectiveDevelopmentBudgetPercent(team.developmentStrategy.budgetPercent))
     }
 
     calculateProjectedReward(baseDiamondReward: number, maxRatingDiff: number): bigint {
@@ -937,9 +1027,7 @@ class TeamService {
     }
 
 
-    transferPlayerToTeam(player:Player, fromTeam:Team, toTeam:Team, season:Season, offChainEventTransactionId:string) : void {
-
-        let nowDate = new Date(new Date().toUTCString())
+    transferPlayerToTeam(player:Player, fromTeam:Team, toTeam:Team, season:Season, offChainEventTransactionId:string, nowDate:Date = new Date(new Date().toUTCString())) : void {
 
         let pls:PlayerLeagueSeason = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
 
@@ -952,6 +1040,8 @@ class TeamService {
         if (!toTls) throw new Error("Destination team does not have a season record.")
         if (!pls.contractYear?.salary) throw new Error("Player does not have a signed contract year.")
         if (this.playerLeagueSeasonService.getMostRecentByTeamSeason(toTeam, season).length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) throw new Error("Team roster is full.")
+
+        let seasonDay = this.playerLeagueSeasonService.getSeasonDay(nowDate, season)
 
         pls.endDate = nowDate.toISOString()
 
@@ -968,9 +1058,10 @@ class TeamService {
             askingPrice: null,
             seasonIndex: pls.seasonIndex + 1,
             primaryPosition: pls.primaryPosition,
-            overallRating: pls.overallRating,
-            hittingRatings: pls.hittingRatings,
-            pitchRatings: pls.pitchRatings,
+            overallRating: player.overallRating,
+            ratingHistory: this.playerLeagueSeasonService.createRatingHistory(player, seasonDay),
+            hittingRatings: player.hittingRatings,
+            pitchRatings: player.pitchRatings,
             potentialOverallRating: pls.potentialOverallRating,
             potentialHittingRatings: pls.potentialHittingRatings,
             potentialPitchRatings: pls.potentialPitchRatings,
@@ -980,6 +1071,7 @@ class TeamService {
             age: player.age,
             dateCreated: null,
             lastUpdated: null,
+            seasonStats: structuredClone(pls.seasonStats),
             stats: {
                 //@ts-ignore
                 hitting: this.statService.mergeHitResultsToStatLine({}, {}),
@@ -1022,8 +1114,6 @@ interface SeasonHistory {
 interface TeamGame {
     _id: string
     isComplete: boolean
-    currentInning: number
-    isTopInning: boolean
     startDate: string
     winningPitcher?: {
         _id: string

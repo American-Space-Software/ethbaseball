@@ -1,0 +1,640 @@
+import "reflect-metadata"
+import assert from "node:assert/strict"
+import { ethers } from "ethers"
+import { Position } from "baseball-sim-engine"
+
+import { AITeamService } from "../src/service/ai-team-service.js"
+import { FinanceService } from "../src/service/finance-service.js"
+import { TeamService } from "../src/service/data/team-service.js"
+import { PlayerService } from "../src/service/data/player-service.js"
+import { TeamLeagueSeasonService } from "../src/service/data/team-league-season-service.js"
+import { PlayerLeagueSeasonService } from "../src/service/data/player-league-season-service.js"
+import { TeamTransactionService } from "../src/service/data/team-transaction-service.js"
+import { TeamMarketOfferService } from "../src/service/data/team-market-offer-service.js"
+import { OffchainEventService } from "../src/service/data/offchain-event-service.js"
+import { SchemaService } from "../src/service/data/schema-service.js"
+import { Team, Player, PlayerLeagueSeason, TeamLeagueSeason, TeamMarketOffer, Season } from "../src/repository/dtos.js"
+import { AVG_AAV_CONTRACT, MIN_AAV_CONTRACT, PLAYER_LEAGUE_AVERAGE_RATING, PlayerTradeStatus, TeamMarketOfferStatus, DEFAULT_ROSTER_CONSTRAINTS } from "../src/service/enums.js"
+
+describe("AITeamService", () => {
+
+    let service:AITeamService
+    let teamService:TeamService
+    let playerService:PlayerService
+    let teamLeagueSeasonService:TeamLeagueSeasonService
+    let playerLeagueSeasonService:PlayerLeagueSeasonService
+    let teamTransactionService:TeamTransactionService
+    let teamMarketOfferService:TeamMarketOfferService
+    let offchainEventService:OffchainEventService
+    let financeService:FinanceService
+    let schemaService:SchemaService
+
+    let team:Team
+    let buyer:Team
+    let tls:TeamLeagueSeason
+    let buyerTLS:TeamLeagueSeason
+    let season:Season
+    let date:Date
+    let roster:PlayerLeagueSeason[]
+    let buyerRoster:PlayerLeagueSeason[]
+    let freeAgents:PlayerLeagueSeason[]
+    let pending:TeamMarketOffer[]
+
+    const money = (amount:number) => ethers.parseUnits(amount.toString(), "ether")
+
+    beforeEach(() => {
+
+        teamService = Object.create(TeamService.prototype)
+        playerService = Object.create(PlayerService.prototype)
+        teamLeagueSeasonService = Object.create(TeamLeagueSeasonService.prototype)
+        playerLeagueSeasonService = Object.create(PlayerLeagueSeasonService.prototype)
+        teamTransactionService = Object.create(TeamTransactionService.prototype)
+        teamMarketOfferService = Object.create(TeamMarketOfferService.prototype)
+        offchainEventService = Object.create(OffchainEventService.prototype)
+        financeService = Object.create(FinanceService.prototype)
+        schemaService = Object.create(SchemaService.prototype)
+
+        service = new AITeamService(teamService, playerService, teamLeagueSeasonService, playerLeagueSeasonService, teamTransactionService, teamMarketOfferService, offchainEventService, financeService, schemaService)
+
+        season = {
+            _id: "season",
+            isComplete: false,
+            startDate: "2030-01-01T00:00:00.000Z",
+            endDate: "2030-12-31T00:00:00.000Z"
+        } as Season
+
+        date = new Date(2030, 0, 25)
+        team = createTeam("seller")
+        buyer = createTeam("buyer")
+        tls = createTeamLeagueSeason(team)
+        buyerTLS = createTeamLeagueSeason(buyer)
+
+        roster = []
+        buyerRoster = []
+        freeAgents = []
+        pending = []
+
+        teamService.get = id => id == team._id ? team : id == buyer._id ? buyer : undefined
+        teamLeagueSeasonService.getByTeamSeason = current => current._id == team._id ? tls : buyerTLS
+        playerLeagueSeasonService.getMostRecentByTeamSeason = current => current._id == team._id ? roster : buyerRoster
+        playerLeagueSeasonService.getMostRecentByTeamsSeason = teams => teams.flatMap(current => current._id == team._id ? roster : buyerRoster)
+        offchainEventService.getBalancesForTeamIds = (contractType, ids) => new Map(ids.map(id => [id, BigInt(offchainEventService.getBalanceForTeamId(contractType, id))]))
+        playerLeagueSeasonService.getFreeAgentsBySeason = (_season, positions) => freeAgents.filter(pls => positions.includes(pls.primaryPosition)).sort((a, b) => b.overallRating - a.overallRating)
+        playerLeagueSeasonService.put = pls => pls
+        teamMarketOfferService.listPendingByBuyerTeamId = id => pending.filter(offer => offer.buyerPaymentTeamId == id && offer.status == TeamMarketOfferStatus.PENDING)
+        teamMarketOfferService.listPendingBySellerTeamId = id => pending.filter(offer => offer.sellerPaymentTeamId == id && offer.status == TeamMarketOfferStatus.PENDING)
+        teamMarketOfferService.get = id => pending.find(offer => offer._id == id)
+        offchainEventService.getBalanceForTeamId = () => money(1000000000).toString()
+
+        Object.assign(schemaService, {
+            transaction: (callback:Function) => callback()
+        })
+
+    })
+
+    it("should spend no more than 25 percent of projected revenue on development", () => {
+
+        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
+
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 25)
+
+    })
+
+    it("should reduce development spending when the projected balance cannot support the full budget", () => {
+
+        offchainEventService.getBalanceForTeamId = () => money(100000).toString()
+        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
+        tls.financeSeason.expenses.projectedRemaining.playerDevelopment = money(50000).toString()
+        tls.financeSeason.profit.projectedRemaining.total = money(-30000).toString()
+
+        // Removing the existing development expense leaves 120,000 available.
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 12)
+
+    })
+
+    it("should reserve payroll for outstanding trade offers before allocating development spending", () => {
+
+        offchainEventService.getBalanceForTeamId = () => money(200000).toString()
+        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
+
+        let pendingPlayer = createContractedPlayer("target", buyer, money(100000))
+
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, [pendingPlayer]), 10)
+
+    })
+
+    it("should stop development spending when the team cannot afford any", () => {
+
+        offchainEventService.getBalanceForTeamId = () => money(10000).toString()
+        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
+        tls.financeSeason.expenses.projectedRemaining.playerDevelopment = money(50000).toString()
+        tls.financeSeason.profit.projectedRemaining.total = money(-70000).toString()
+
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 0)
+
+    })
+
+    it("should select the highest rated affordable free agent for a vacancy", () => {
+
+        let expensive = createFreeAgent("expensive", PLAYER_LEAGUE_AVERAGE_RATING + 1)
+        let affordable = createFreeAgent("affordable", PLAYER_LEAGUE_AVERAGE_RATING)
+        let weaker = createFreeAgent("weaker", PLAYER_LEAGUE_AVERAGE_RATING - 1)
+
+        freeAgents = [weaker, expensive, affordable]
+        offchainEventService.getBalanceForTeamId = () => money(30).toString()
+        playerService.getAskingPrice = pls => pls == expensive ? money(20).toString() : money(10).toString()
+
+        // The signing fee and remaining payroll both have to fit.
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, affordable.playerId)
+
+    })
+
+    it("should leave a vacancy open when none of the free agents can be afforded", () => {
+
+        freeAgents = [createFreeAgent("free-agent", PLAYER_LEAGUE_AVERAGE_RATING)]
+        offchainEventService.getBalanceForTeamId = () => money(1).toString()
+
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date), undefined)
+
+    })
+
+    it("should use the shared signing method to fill a required roster position", () => {
+
+        let freeAgent = createFreeAgent("free-agent", PLAYER_LEAGUE_AVERAGE_RATING)
+        freeAgents = [freeAgent]
+
+        teamService.listRequiredRosterSpots = players => players.length ? [] : [Position.CATCHER]
+
+        let signed:string[] = []
+
+        teamTransactionService.signFreeAgent = (current, player, currentSeason, currentDate) => {
+            assert.equal(current._id, team._id)
+            assert.equal(currentSeason._id, season._id)
+            assert.equal(currentDate, date)
+            signed.push(player._id)
+            roster.push(freeAgent)
+            freeAgents = []
+            return freeAgent
+        }
+
+        service["fillRosterVacancies"](team, tls, season, date)
+
+        assert.deepEqual(signed, [freeAgent.playerId])
+
+    })
+
+    it("should make an overpaid player available without dropping them immediately", () => {
+
+        let overpaid = createContractedPlayer("overpaid", team, money(AVG_AAV_CONTRACT * 2))
+        roster = [overpaid]
+
+        service["updateTradeStrategies"](team, tls, roster, season, date)
+
+        assert.equal(overpaid.tradeStrategy?.status, PlayerTradeStatus.AVAILABLE)
+        assert.equal(overpaid.tradeStrategy?.availableSince, date.toISOString())
+
+        teamTransactionService.replacePlayer = () => {
+            throw new Error("Player should not be replaced yet.")
+        }
+
+        service["processReleaseCandidates"](team, tls, season, date)
+
+    })
+
+    it("should preserve the original availability date as a player advances through trade statuses", () => {
+
+        let overpaid = createContractedPlayer("overpaid", team, money(AVG_AAV_CONTRACT * 2))
+        let availableSince = new Date(2030, 0, 1).toISOString()
+        overpaid.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: availableSince
+        }
+
+        service["updateTradeStrategies"](team, tls, [overpaid], season, date)
+
+        assert.equal(overpaid.tradeStrategy.availableSince, availableSince)
+        assert.equal(playerLeagueSeasonService.getPlayerTradeStatus(overpaid.tradeStrategy, date), PlayerTradeStatus.RELEASE_CANDIDATE)
+
+    })
+
+    it("should restore retain status when the player is no longer a replacement candidate", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: new Date(2030, 0, 1).toISOString()
+        }
+
+        service["updateTradeStrategies"](team, tls, [player], season, date)
+
+        assert.equal(player.tradeStrategy.status, PlayerTradeStatus.RETAIN)
+        assert.equal(player.tradeStrategy.availableSince, null)
+
+    })
+
+    it("should use the atomic replacement transaction after the release waiting period", () => {
+
+        let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT * 2))
+        outgoing.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: new Date(2030, 0, 1).toISOString()
+        }
+
+        let incoming = createFreeAgent("incoming", PLAYER_LEAGUE_AVERAGE_RATING)
+        roster = [outgoing]
+        freeAgents = [incoming]
+        playerService.getAskingPrice = () => money(AVG_AAV_CONTRACT).toString()
+
+        let replaced:string[] = []
+
+        teamTransactionService.replacePlayer = (current, oldPlayer, newPlayer, currentSeason, currentDate) => {
+            assert.equal(current._id, team._id)
+            assert.equal(currentSeason._id, season._id)
+            assert.equal(currentDate, date)
+            replaced.push(oldPlayer._id, newPlayer._id)
+            return incoming
+        }
+
+        service["processReleaseCandidates"](team, tls, season, date)
+
+        assert.deepEqual(replaced, [outgoing.playerId, incoming.playerId])
+
+    })
+
+    it("should keep a release candidate if the guaranteed contract and replacement are unaffordable", () => {
+
+        let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT * 2))
+        outgoing.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: new Date(2030, 0, 1).toISOString()
+        }
+
+        roster = [outgoing]
+        freeAgents = [createFreeAgent("incoming", PLAYER_LEAGUE_AVERAGE_RATING)]
+        playerService.getAskingPrice = () => money(AVG_AAV_CONTRACT).toString()
+        offchainEventService.getBalanceForTeamId = () => money(AVG_AAV_CONTRACT).toString()
+
+        teamTransactionService.replacePlayer = () => {
+            throw new Error("Unaffordable replacement.")
+        }
+
+        service["processReleaseCandidates"](team, tls, season, date)
+
+    })
+
+    it("should consider a higher rated player at arbitration value even when the current player has surplus value", () => {
+
+        let outgoing = createContractedPlayer("outgoing", team, money(MIN_AAV_CONTRACT))
+        let incoming = createFreeAgent("incoming", PLAYER_LEAGUE_AVERAGE_RATING + 5)
+        freeAgents = [incoming]
+
+        let salary = playerService.getArbitrationSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, money(AVG_AAV_CONTRACT), money(MIN_AAV_CONTRACT))
+        playerService.getAskingPrice = () => salary.toString()
+
+        assert.equal(service["findReplacement"](team, tls, outgoing, season, date)?.playerId, incoming.playerId)
+
+    })
+
+    it("should reduce the trade offer value as a player moves from available to shopping to release candidate", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: new Date(2030, 0, 1).toISOString()
+        }
+
+        let surplus = money(AVG_AAV_CONTRACT - MIN_AAV_CONTRACT)
+
+        assert.equal(service["getTradeOfferValue"](tls, player, new Date(2030, 0, 1)), surplus * 75n / 100n)
+        assert.equal(service["getTradeOfferValue"](tls, player, new Date(2030, 0, 8)), surplus * 50n / 100n)
+        assert.equal(service["getTradeOfferValue"](tls, player, new Date(2030, 0, 22)), surplus * 25n / 100n)
+
+    })
+
+    it("should not bid for a player when their payroll and offer cannot be afforded", () => {
+
+        let target = createContractedPlayer("target", team, money(MIN_AAV_CONTRACT))
+        target.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+
+        offchainEventService.getBalanceForTeamId = () => "0"
+
+        assert.equal(service["determineTradeOfferAmount"](buyer, buyerTLS, target, date), 0n)
+
+    })
+
+    it("should generate one pending offer for a required position and not duplicate it", () => {
+
+        let target = createContractedPlayer("target", team, money(MIN_AAV_CONTRACT))
+        target.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+
+        teamService.listRequiredRosterSpots = () => [Position.CATCHER]
+
+        teamTransactionService.createPrivatePlayerBuyOffer = (currentBuyer, seller, player, amount) => {
+
+            assert.equal(currentBuyer._id, buyer._id)
+            assert.equal(seller._id, team._id)
+            assert.equal(player._id, target.playerId)
+
+            let offer = createOffer(target)
+            offer.diamondAmount = amount
+            pending.push(offer)
+
+            return offer
+
+        }
+
+        service["generateTradeOffers"](buyer, buyerTLS, season, date, [target])
+        service["generateTradeOffers"](buyer, buyerTLS, season, date, [target])
+
+        assert.equal(pending.length, 1)
+
+    })
+
+    it("should reject a low or expired trade offer", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+        roster = [player]
+        teamService.canRemovePlayer = () => true
+
+        let offer = createOffer(player)
+        offer.diamondAmount = "1"
+
+        assert.equal(service["evaluateTradeOffer"](team, tls, offer, season, date), false)
+
+        offer.diamondAmount = money(AVG_AAV_CONTRACT).toString()
+        offer.expires = date.toISOString()
+
+        assert.equal(service["evaluateTradeOffer"](team, tls, offer, season, date), false)
+
+    })
+
+    it("should reject a sale that leaves a required roster position empty without an affordable replacement", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+        roster = [player]
+        teamService.canRemovePlayer = () => false
+
+        assert.equal(service["evaluateTradeOffer"](team, tls, createOffer(player), season, date), false)
+
+    })
+
+    it("should accept a sufficient trade offer through the shared transaction method", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+        roster = [player]
+        teamService.canRemovePlayer = () => true
+        pending = [createOffer(player)]
+
+        let accepted:string[] = []
+
+        teamTransactionService.acceptAndProcessTeamMarketOffer = (seller, offer, currentDate) => {
+            assert.equal(seller._id, team._id)
+            assert.equal(currentDate, date)
+            accepted.push(offer._id)
+            offer.status = TeamMarketOfferStatus.PROCESSED
+            return offer
+        }
+
+        service["processIncomingOffers"](team, season, date)
+
+        assert.deepEqual(accepted, [pending[0]._id])
+
+    })
+
+    it("should sell and sign a required replacement within the same transaction", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+
+        let replacement = createFreeAgent("replacement", PLAYER_LEAGUE_AVERAGE_RATING)
+        roster = [player]
+        freeAgents = [replacement]
+        pending = [createOffer(player)]
+
+        teamService.canRemovePlayer = () => false
+        playerService.getAskingPrice = () => money(AVG_AAV_CONTRACT).toString()
+
+        let operations:string[] = []
+
+        Object.assign(schemaService, {
+            transaction: (callback:Function) => {
+                operations.push("begin")
+                let result = callback()
+                operations.push("end")
+                return result
+            }
+        })
+
+        teamTransactionService.acceptAndProcessTeamMarketOffer = (_seller, offer) => {
+            operations.push("sell")
+            return offer
+        }
+
+        teamTransactionService.signFreeAgent = (_team, incoming) => {
+            assert.equal(incoming._id, replacement.playerId)
+            operations.push("sign")
+            return replacement
+        }
+
+        service["processIncomingOffers"](team, season, date)
+
+        assert.deepEqual(operations, ["begin", "sell", "sign", "end"])
+
+    })
+
+    it("should process incoming offers again after every AI team has generated its offers", () => {
+
+        let operations:string[] = []
+
+        teamService.listUnownedTeamsBySeason = () => [team, buyer]
+        teamTransactionService.cancelExpiredMarketOffers = () => {
+            operations.push("expire")
+            return []
+        }
+        teamTransactionService.cleanUpCancelledMarketOffers = () => {
+            operations.push("cleanup")
+        }
+        playerLeagueSeasonService.getMostRecentBySeason = () => []
+
+        service["processIncomingOffers"] = current => {
+            operations.push("incoming:" + current._id)
+        }
+        service["manageTeam"] = current => {
+            operations.push("manage:" + current._id)
+        }
+        service["generateTradeOffers"] = current => {
+            operations.push("offer:" + current._id)
+        }
+        service["manageFinances"] = () => {}
+
+        service.runDailyManagement(season, date)
+
+        assert.equal(operations[0], "expire")
+        assert.equal(operations[operations.length - 1], "cleanup")
+
+        for (let current of [team, buyer]) {
+
+            let first = operations.indexOf("incoming:" + current._id)
+            let second = operations.lastIndexOf("incoming:" + current._id)
+
+            assert.ok(first >= 0 && second > first)
+            assert.ok(first < operations.indexOf("manage:" + current._id))
+            assert.ok(second > operations.indexOf("offer:" + team._id))
+            assert.ok(second > operations.indexOf("offer:" + buyer._id))
+
+        }
+
+    })
+
+    it("should not accept a trade when the buyer roster is already full", () => {
+
+        let player = createContractedPlayer("player", team, money(MIN_AAV_CONTRACT))
+        player.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+        roster = [player]
+        buyerRoster = Array.from({ length: DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize }, (_, i) => createContractedPlayer("buyer-" + i, buyer, money(MIN_AAV_CONTRACT)))
+
+        assert.equal(service["evaluateTradeOffer"](team, tls, createOffer(player), season, date), false)
+
+    })
+
+    it("should load rosters and balances once for a day without transactions", () => {
+        let rosterQueries = 0
+        let balanceQueries = 0
+        teamService.listUnownedTeamsBySeason = () => [team, buyer]
+        teamTransactionService.cancelExpiredMarketOffers = () => []
+        teamTransactionService.cleanUpCancelledMarketOffers = () => {}
+        teamTransactionService.updateDevelopmentBudget = () => {}
+        teamService.listRequiredRosterSpots = () => []
+        playerLeagueSeasonService.getMostRecentBySeason = () => []
+        playerLeagueSeasonService.getMostRecentByTeamsSeason = () => {
+            rosterQueries++
+            return []
+        }
+        offchainEventService.getBalancesForTeamIds = (_type, ids) => {
+            balanceQueries++
+            return new Map(ids.map(id => [id, money(1000000000)]))
+        }
+        playerLeagueSeasonService.getMostRecentByTeamSeason = () => { throw new Error("Unexpected individual roster query") }
+        offchainEventService.getBalanceForTeamId = () => { throw new Error("Unexpected individual balance query") }
+        service.runDailyManagement(season, date)
+        assert.equal(rosterQueries, 1)
+        assert.equal(balanceQueries, 1)
+    })
+
+    function createTeam(id:string): Team {
+
+        return {
+            _id: id,
+            userId: null,
+            developmentStrategy: {
+                budgetPercent: 0
+            }
+        } as Team
+
+    }
+
+    function createTeamLeagueSeason(current:Team): TeamLeagueSeason {
+
+        return {
+            _id: current._id + "-season",
+            teamId: current._id,
+            seasonId: season._id,
+            financeSeason: financeService.getDefaultFinanceSeason(162)
+        } as TeamLeagueSeason
+
+    }
+
+    function createFreeAgent(id:string, rating:number): PlayerLeagueSeason {
+
+        let player = {
+            _id: id,
+            overallRating: rating,
+            primaryPosition: Position.CATCHER,
+            isRetired: false,
+            contract: null,
+            lastTeamChange: "2029-01-01T00:00:00.000Z"
+        } as Player
+
+        return {
+            _id: id + "-season",
+            playerId: id,
+            player: player,
+            seasonId: season._id,
+            teamId: null,
+            userId: null,
+            overallRating: rating,
+            primaryPosition: Position.CATCHER,
+            startDate: season.startDate,
+            contractYear: null
+        } as PlayerLeagueSeason
+
+    }
+
+    function createContractedPlayer(id:string, current:Team, salary:bigint): PlayerLeagueSeason {
+
+        let pls = createFreeAgent(id, PLAYER_LEAGUE_AVERAGE_RATING)
+
+        let year = {
+            salary: salary.toString(),
+            startDate: season.startDate,
+            endDate: season.endDate,
+            complete: false,
+            isPreArbitration: false,
+            isArbitration: false
+        } as NonNullable<PlayerLeagueSeason["contractYear"]>
+
+        pls.teamId = current._id
+        pls.userId = current.userId
+        pls.contractYear = year
+        pls.player!.contract = {
+            startDate: season.startDate,
+            isRookie: false,
+            years: [year]
+        } as NonNullable<Player["contract"]>
+
+        return pls
+
+    }
+
+    function createOffer(player:PlayerLeagueSeason): TeamMarketOffer {
+
+        return {
+            _id: "offer-" + player.playerId,
+            salePlayerId: player.playerId,
+            sellerPaymentTeamId: team._id,
+            sellerUserId: team.userId,
+            buyerPaymentTeamId: buyer._id,
+            buyerUserId: buyer.userId,
+            diamondAmount: money(AVG_AAV_CONTRACT).toString(),
+            status: TeamMarketOfferStatus.PENDING,
+            escrowTransactionId: "escrow",
+            expires: new Date(2030, 1, 1).toISOString()
+        } as TeamMarketOffer
+
+    }
+
+})

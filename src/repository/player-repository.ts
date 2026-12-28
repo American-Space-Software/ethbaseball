@@ -296,10 +296,30 @@ class PlayerRepository {
 
     public getPlayerIdsByGameDate(date: Date): string[] {
         return this.getIdRows(`
-            SELECT DISTINCT p._id FROM player p
-            INNER JOIN game_player gp ON gp.playerId = p._id
-            INNER JOIN game g ON g._id = gp.gameId
+            SELECT DISTINCT pls.playerId AS _id
+            FROM game g
+            INNER JOIN game_team gt ON gt.gameId = g._id
+            INNER JOIN player_league_season pls
+                ON pls.seasonId = g.seasonId
+                AND pls.teamId = gt.teamId
             WHERE g.gameDate = ?
+                AND g.isStarted = 1
+                AND julianday(pls.startDate) <= julianday(g.startDate)
+                AND (
+                    pls.endDate IS NULL
+                    OR julianday(g.startDate) < CASE
+                        WHEN length(pls.endDate) = 10 THEN julianday(pls.endDate, '+1 day')
+                        ELSE julianday(pls.endDate)
+                    END
+                )
+                AND pls.seasonIndex = (
+                    SELECT MAX(latest.seasonIndex)
+                    FROM player_league_season latest
+                    WHERE latest.seasonId = pls.seasonId
+                        AND latest.playerId = pls.playerId
+                        AND julianday(latest.startDate) <= julianday(g.startDate)
+                )
+            ORDER BY pls.playerId
         `, dayjs(date).format("YYYY-MM-DD"))
     }
 

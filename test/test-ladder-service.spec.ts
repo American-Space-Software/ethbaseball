@@ -1,5 +1,8 @@
+import { GameService } from "../src/service/data/game-service.js"
+import { Game as SimGame } from "baseball-sim-engine"
+import seedrandom from "seedrandom"
 import assert from "node:assert/strict"
-import { Season, Universe, League, TeamLeagueSeason, PlayerLeagueSeason, Player, Team, Game, TeamMarketOffer } from "../src/repository/dtos.js"
+import { Season, Universe, League, TeamLeagueSeason, PlayerLeagueSeason, Player, Team, Game, TeamMarketOffer, GameHitResult, GamePitchResult } from "../src/repository/dtos.js"
 
 import { getContainer } from "./inversify.config.js"
 import { SchemaService } from "../src/service/data/schema-service.js"
@@ -19,6 +22,7 @@ import { OffchainEventService } from "../src/service/data/offchain-event-service
 import { ethers } from "ethers"
 import { TeamTransactionService } from "../src/service/data/team-transaction-service.js"
 import { UserRepository } from "../src/repository/user-repository.js"
+import { FinanceService } from "../src/service/finance-service.js"
 
 describe("LadderService", () => {
 
@@ -33,6 +37,7 @@ describe("LadderService", () => {
     let teamService:TeamService
     let playerService:PlayerService
     let teamTransactionService:TeamTransactionService
+    let financeService:FinanceService
     let userRepository:UserRepository
     let releasedOffers:TeamMarketOffer[] = []
     let retainedOffers:TeamMarketOffer[] = []
@@ -42,6 +47,8 @@ describe("LadderService", () => {
     let retiringPlayerId:string
     let arbitrationPlayerId:string
     let preArbitrationPlayerId:string
+    let negotiatedPlayerId:string
+    const negotiatedNextSalary = "1234567123456789012345678"
     let freeAgentId:string
     let offchainEventService:OffchainEventService
     let universe: Universe
@@ -73,6 +80,7 @@ describe("LadderService", () => {
         playerService = container.get(PlayerService)
         offchainEventService = container.get(OffchainEventService)
         teamTransactionService = container.get(TeamTransactionService)
+        financeService = container.get(FinanceService)
         userRepository = container.get("UserRepository")
         
 
@@ -264,12 +272,13 @@ describe("LadderService", () => {
         seasonsBeforeFinish = seasonService.list(1000, 0)
 
         const assigned = originalPls.filter(pls => pls.teamId)
-        assert.ok(assigned.length >= 4)
+        assert.ok(assigned.length >= 5)
 
         expiringPlayerId = assigned[0].playerId
         retiringPlayerId = assigned[1].playerId
         arbitrationPlayerId = assigned[2].playerId
         preArbitrationPlayerId = assigned[3].playerId
+        negotiatedPlayerId = assigned[4].playerId
 
         for (const pls of assigned.slice(0, 4)) {
             const player = playerService.get(pls.playerId)
@@ -296,6 +305,32 @@ describe("LadderService", () => {
             playerService.put(player)
             playerLeagueSeasonService.put(pls)
         }
+
+        // Give a specific player a negotiated contract instead of selecting a random rookie.
+        const negotiatedPls = assigned[4]
+        const negotiatedPlayer = playerService.get(negotiatedPlayerId)
+        assert.ok(negotiatedPlayer.contract?.startDate)
+        assert.ok(negotiatedPls.contractYear?.salary)
+
+        negotiatedPls.contractYear = {
+            ...negotiatedPls.contractYear,
+            isArbitration: false,
+            isPreArbitration: false
+        }
+
+        negotiatedPlayer.contract.isRookie = false
+        negotiatedPlayer.contract.years = [
+            { ...negotiatedPls.contractYear },
+            {
+                complete: false,
+                isArbitration: false,
+                isPreArbitration: false,
+                salary: negotiatedNextSalary
+            }
+        ]
+
+        playerService.put(negotiatedPlayer)
+        playerLeagueSeasonService.put(negotiatedPls)
 
         // Create valid market offers for two departing players and one whose contract continues.
         const offerPlayers = assigned.slice(0, 3)
@@ -416,6 +451,80 @@ describe("LadderService", () => {
 
     })
 
+    it("should initialize financial projections after contracts roll over", () => {
+
+        for (let tls of teamLeagueSeasonService.listBySeason(nextSeason)) {
+
+            let team = teamService.get(tls.teamId)
+            let roster = playerLeagueSeasonService.getMostRecentByTeamSeason(team, nextSeason)
+            let finance = tls.financeSeason
+            let games = finance.totalGamesRemaining
+            let payroll = financeService.calculateProjectedPayroll(roster) / BigInt(games) * BigInt(games)
+
+            assert.equal(finance.totalGamesPlayed, 0)
+            assert.equal(games, 42)
+            assert.equal(finance.revenue.seasonToDate.total, "0")
+            assert.equal(finance.expenses.seasonToDate.total, "0")
+            assert.ok(BigInt(finance.revenue.projectedTotal.total) > 0n)
+            assert.equal(BigInt(finance.expenses.projectedTotal.payroll), payroll)
+
+            assert.equal(
+                BigInt(finance.profit.projectedTotal.total),
+                BigInt(finance.revenue.projectedTotal.total) - BigInt(finance.expenses.projectedTotal.total)
+            )
+
+        }
+
+    })
+
+    it("should refresh financial projections when the development budget changes", () => {
+
+        let tls = teamLeagueSeasonService.listBySeason(nextSeason)[0]
+        let team = teamService.get(tls.teamId)
+        let originalBudget = team.developmentStrategy.budgetPercent
+        let originalFinance = tls.financeSeason
+
+        try {
+
+            teamTransactionService.updateDevelopmentBudget(team, nextSeason, 0)
+
+            let updated = teamLeagueSeasonService.getByTeamSeason(team, nextSeason).financeSeason
+
+            assert.equal(teamService.get(team._id).developmentStrategy.budgetPercent, 0)
+            assert.equal(updated.expenses.projectedRemaining.playerDevelopment, "0")
+            assert.equal(updated.revenue.projectedRemaining.total, originalFinance.revenue.projectedRemaining.total)
+            assert.equal(updated.expenses.projectedRemaining.payroll, originalFinance.expenses.projectedRemaining.payroll)
+
+            teamTransactionService.updateDevelopmentBudget(team, nextSeason, 25)
+
+            updated = teamLeagueSeasonService.getByTeamSeason(team, nextSeason).financeSeason
+
+            assert.equal(teamService.get(team._id).developmentStrategy.budgetPercent, 25)
+            let maximumDevelopment = BigInt(updated.revenue.projectedRemaining.total) / 4n
+            let projectedDevelopment = BigInt(updated.expenses.projectedRemaining.playerDevelopment)
+
+            assert.ok(projectedDevelopment <= maximumDevelopment)
+            // Each game is rounded down independently.
+            assert.ok(maximumDevelopment - projectedDevelopment < BigInt(updated.totalGamesRemaining))
+            assert.equal(updated.revenue.projectedRemaining.total, originalFinance.revenue.projectedRemaining.total)
+            assert.equal(updated.expenses.projectedRemaining.payroll, originalFinance.expenses.projectedRemaining.payroll)
+            assert.deepEqual(updated.revenue.seasonToDate, originalFinance.revenue.seasonToDate)
+            assert.deepEqual(updated.expenses.seasonToDate, originalFinance.expenses.seasonToDate)
+
+            assert.equal(
+                BigInt(updated.profit.projectedTotal.total),
+                BigInt(updated.revenue.projectedTotal.total) - BigInt(updated.expenses.projectedTotal.total)
+            )
+
+            assert.throws(() => teamTransactionService.updateDevelopmentBudget(team, nextSeason, 26), /Invalid player development budget percentage/)
+            assert.equal(teamService.get(team._id).developmentStrategy.budgetPercent, 25)
+
+        } finally {
+            teamTransactionService.updateDevelopmentBudget(team, nextSeason, originalBudget)
+        }
+
+    })
+
     it("should create new TLS and PLS records with correct player ages when finishing a season", () => {
 
         let nextTls = teamLeagueSeasonService.listBySeason(nextSeason)
@@ -446,18 +555,33 @@ describe("LadderService", () => {
             assert.equal(newPls.primaryPosition, oldPls.primaryPosition)
             assert.equal(newPls.age, oldPls.age + 1)
             assert.equal(newPls.seasonIndex, 1)
+            const player = playerService.get(newPls.playerId)
+            assert.deepEqual(newPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 1))
+            assert.deepEqual(playerLeagueSeasonService.getRatingsForSeasonDay(newPls, 1), {
+                overallRating: player.overallRating,
+                hittingRatings: player.hittingRatings,
+                pitchRatings: player.pitchRatings,
+                stamina: player.stamina,
+                maxPitchCount: player.maxPitchCount
+            })
+            assert.deepEqual(playerLeagueSeasonService.getById(oldPls._id).ratingHistory, oldPls.ratingHistory)
         }
 
     })
 
     it("should complete the current contract year and retain negotiated salaries", () => {
-        const previous = originalPls.find(pls => pls.teamId && ![expiringPlayerId, retiringPlayerId, arbitrationPlayerId, preArbitrationPlayerId].includes(pls.playerId))!
+        const previous = originalPls.find(pls => pls.playerId == negotiatedPlayerId)!
         const current = playerLeagueSeasonService.getById(previous._id)
-        const player = playerService.get(previous.playerId)
+        const player = playerService.get(negotiatedPlayerId)
         const next = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, nextSeason)
+        assert.equal(player.contract.isRookie, false)
         assert.equal(current.contractYear.complete, true)
+        assert.equal(current.contractYear.salary, previous.contractYear.salary)
         assert.equal(next.contractYear.complete, false)
-        assert.equal(next.contractYear.salary, previous.contractYear.salary)
+        assert.equal(next.contractYear.isPreArbitration, false)
+        assert.equal(next.contractYear.isArbitration, false)
+        assert.equal(next.contractYear.salary, negotiatedNextSalary)
+        assert.equal(player.contract.years.find(year => !year.complete).salary, negotiatedNextSalary)
         assert.equal(next.contractYear.startDate, nextSeason.startDate.slice(0, 10))
         assert.equal(next.contractYear.endDate, nextSeason.endDate.slice(0, 10))
         assert.equal(next.askingPrice, null)
@@ -511,7 +635,7 @@ describe("LadderService", () => {
         const next = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, nextSeason)
         const league = leagueService.get(next.leagueId)
         assert.equal(next.contractYear.isPreArbitration, true)
-        assert.equal(next.contractYear.salary, ethers.parseUnits(playerService.getRookieSalary(league.rank).toFixed(10), "ether").toString())
+        assert.equal(next.contractYear.salary, playerService.getRookieSalary(league.rank).toString())
     })
 
     it("should calculate arbitration salary using the previous season averages for the next league", () => {
@@ -520,10 +644,10 @@ describe("LadderService", () => {
         const league = leagueService.get(next.leagueId)
         const prior = originalPls.filter(pls => pls.teamId && pls.leagueId == league._id && pls.contractYear?.salary != null)
         const averageRating = prior.reduce((sum, pls) => sum + pls.overallRating, 0) / prior.length
-        const averageSalary = Number(ethers.formatUnits(prior.reduce((sum, pls) => sum + BigInt(pls.contractYear.salary), 0n) / BigInt(prior.length), "ether"))
+        const averageSalary = prior.reduce((sum, pls) => sum + BigInt(pls.contractYear.salary), 0n) / BigInt(prior.length)
         const expected = playerService.getArbitrationSalary(player.overallRating, averageRating, averageSalary, playerService.getRookieSalary(league.rank))
         assert.equal(next.contractYear.isArbitration, true)
-        assert.equal(next.contractYear.salary, ethers.parseUnits(expected.toFixed(10), "ether").toString())
+        assert.equal(next.contractYear.salary, expected.toString())
     })
 
     it("should retire a player and remove them from the next season roster", () => {
@@ -1037,7 +1161,7 @@ describe("LadderService", () => {
 
         let database = schemaService.getDatabase()
         let gameId = uuidv4()
-        let now = new Date().toISOString()
+        let now = new Date(new Date().toUTCString()).toISOString()
         let gameDate = dayjs(season.startDate).format("YYYY-MM-DD")
         let startDate = gameDate + "T12:00:00.000Z"
 
@@ -1048,7 +1172,6 @@ describe("LadderService", () => {
                     _id,
                     seasonId,
                     leagueId,
-                    playIndex,
                     isComplete,
                     isFinished,
                     startDate,
@@ -1056,7 +1179,7 @@ describe("LadderService", () => {
                     dateCreated,
                     lastUpdated
                 )
-                VALUES (?, ?, ?, 0, 1, 1, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?)
             `).run(gameId, seasonId, leagueId, startDate, gameDate, now, now)
 
             database.prepare(`
@@ -1072,6 +1195,35 @@ describe("LadderService", () => {
         })
 
     }
+
+    it("merges daily game counts into existing career and season statistics", () => {
+        const player = { careerStats: null } as Player
+        const pls = { seasonStats: null, stats: null } as PlayerLeagueSeason
+        const hit = { atBats: 4, hits: 2, singles: 2, pa: 4 } as GameHitResult
+        const pitch = { outs: 9, er: 1, hits: 2, so: 3 } as GamePitchResult
+
+        service["mergeGameStats"](player, pls, hit, pitch)
+        service["mergeGameStats"](player, pls, hit, pitch)
+
+        assert.equal(player.careerStats.hitting.hits, 4)
+        assert.equal(player.careerStats.hitting.atBats, 8)
+        assert.equal(pls.stats.hitting.hits, 4)
+        assert.equal(pls.stats.pitching.outs, 18)
+        assert.equal(player.careerStats.pitching.er, 2)
+
+        assert.equal(pls.seasonStats.hitting.hits, 4)
+        assert.equal(pls.seasonStats.pitching.outs, 18)
+
+        const next = { seasonStats: structuredClone(pls.seasonStats), stats: null } as PlayerLeagueSeason
+        service["mergeGameStats"](player, next, hit, pitch)
+        assert.equal(player.careerStats.hitting.hits, 6)
+        assert.equal(next.stats.hitting.hits, 2)
+        assert.equal(next.stats.pitching.outs, 9)
+        assert.equal(next.seasonStats.hitting.hits, 6)
+        assert.equal(next.seasonStats.pitching.outs, 27)
+        assert.equal(pls.seasonStats.hitting.hits, 4)
+        assert.equal(pls.stats.hitting.hits, 4)
+    })
 
     after(() => {
         schemaService.close()
@@ -1094,17 +1246,11 @@ describe("LadderService scheduling", () => {
     function createGame(_id: string, changes: Partial<Game> = {}): Game {
         return {
             _id: _id,
+            seed: null,
             away: null,
             home: null,
-            count: null,
             score: null,
-            halfInnings: null,
-            playIndex: 0,
-            pitchEnvironmentTarget: null,
-            summary: null,
-            currentInning: null,
             isStarted: false,
-            isTopInning: null,
             isComplete: false,
             isFinished: false,
             seasonId: season._id,
@@ -1117,7 +1263,6 @@ describe("LadderService scheduling", () => {
             currentSimDate: null,
             startDate: date.toISOString(),
             gameDate: "2000-01-01",
-            substitutions: null,
             useDH: false,
             lastUpdated: null,
             dateCreated: null,
@@ -1186,6 +1331,7 @@ describe("LadderService scheduling", () => {
 
         const service = createService({
             gameService: {
+                replayGame: () => ({}),
                 incrementGame: () => assert.fail("Completed game was incremented."),
                 put: () => calls.push("put")
             },
@@ -1197,31 +1343,6 @@ describe("LadderService scheduling", () => {
 
         service.processGame(game, undefined, false)
         assert.deepEqual(calls, ["finish", "put"])
-    })
-
-    it("does not advance the simulation date while games are unfinished", () => {
-        const universe = { currentDate: date.toISOString() }
-
-        const service = createService({
-            schemaService: { transaction: (callback: () => void) => callback() },
-            universeRepository: {
-                get: () => universe,
-                put: () => assert.fail("Date advanced while games were unfinished.")
-            },
-            leagueService: { listByRankAsc: () => [league] },
-            seasonService: { getByDate: () => season },
-            seedService: { getRNG: () => undefined },
-            startGames: () => ["started"],
-            processGames: () => ["started"],
-            gameService: { getUnfinishedByDateAndLeagueIds: () => ["started"] },
-            shouldStartDay: () => true
-        })
-
-        assert.deepEqual(service.runGameRunner("universe-1"), {
-            allGameIds: ["started"],
-            startedGameIds: ["started"]
-        })
-        assert.equal(universe.currentDate, date.toISOString())
     })
 
     it("advances the date only after processing the current day's games", () => {
@@ -1237,21 +1358,136 @@ describe("LadderService scheduling", () => {
             leagueService: { listByRankAsc: () => [league] },
             seasonService: { getByDate: () => season },
             seedService: { getRNG: () => undefined },
-            startGames: () => {
-                calls.push("start")
-                return ["game-1"]
-            },
-            processGames: () => {
-                calls.push("process")
-                return ["game-1"]
+            simulateDay: () => {
+                calls.push("simulate")
+                return { allGameIds: ["game-1"], startedGameIds: ["game-1"] }
             },
             gameService: { getUnfinishedByDateAndLeagueIds: () => [] },
+            aiTeamService: {
+                runDailyManagement: (nextSeason:Season, nextDate:Date) => {
+                    assert.equal(nextSeason._id, season._id)
+                    assert.equal(nextDate.toISOString(), "2000-01-02T12:00:00.000Z")
+                    assert.equal(universe.currentDate, nextDate.toISOString())
+                    calls.push("manage")
+                }
+            },
             shouldStartDay: () => true
         })
 
         service.runGameRunner("universe-1")
-        assert.deepEqual(calls, ["start", "process", "advance"])
+        assert.deepEqual(calls, ["simulate", "advance", "manage"])
         assert.equal(universe.currentDate, "2000-01-02T12:00:00.000Z")
+    })
+
+    it("runs AI management only once when the date advances even if the runner is repeatedly polled", () => {
+
+        const universe = { currentDate: date.toISOString() }
+        const managedDates:string[] = []
+
+        const service = createService({
+            schemaService: { transaction: (callback: () => void) => callback() },
+            universeRepository: {
+                get: () => universe,
+                put: () => {}
+            },
+            leagueService: { listByRankAsc: () => [league] },
+            seasonService: { getByDate: () => season },
+            seedService: { getRNG: () => undefined },
+            simulateDay: () => ({ allGameIds: [], startedGameIds: [] }),
+            gameService: { getUnfinishedByDateAndLeagueIds: () => [] },
+            aiTeamService: {
+                runDailyManagement: (_season:Season, nextDate:Date) => {
+                    managedDates.push(nextDate.toISOString())
+                }
+            },
+            shouldStartDay: () => universe.currentDate == date.toISOString()
+        })
+
+        service.runGameRunner("universe-1")
+        service.runGameRunner("universe-1")
+        service.runGameRunner("universe-1")
+
+        assert.deepEqual(managedDates, ["2000-01-02T12:00:00.000Z"])
+
+    })
+
+    it("runs AI management with the new season after rollover", () => {
+
+        const universe = { currentDate: date.toISOString() }
+        const endingSeason = {
+            ...season,
+            endDate: "2000-01-01"
+        }
+        const nextSeason = {
+            ...season,
+            _id: "season-2",
+            startDate: "2000-01-02"
+        }
+        const calls:string[] = []
+        let initialized = false
+
+        const service = createService({
+            schemaService: { transaction: (callback: () => void) => callback() },
+            universeRepository: {
+                get: () => universe,
+                put: () => calls.push("advance")
+            },
+            leagueService: { listByRankAsc: () => [league] },
+            seasonService: {
+                getByDate: (requestedDate:Date) => {
+                    if (requestedDate.toISOString() == date.toISOString()) return endingSeason
+                    return initialized ? nextSeason : undefined
+                }
+            },
+            seedService: { getRNG: () => undefined },
+            simulateDay: () => ({ allGameIds: [], startedGameIds: [] }),
+            gameService: { getUnfinishedByDateAndLeagueIds: () => [] },
+            finishSeason: () => {
+                initialized = true
+                calls.push("rollover")
+            },
+            aiTeamService: {
+                runDailyManagement: (managedSeason:Season, managedDate:Date) => {
+                    assert.equal(managedSeason._id, nextSeason._id)
+                    assert.equal(managedDate.toISOString(), "2000-01-02T12:00:00.000Z")
+                    calls.push("manage")
+                }
+            },
+            shouldStartDay: () => true
+        })
+
+        service.runGameRunner("universe-1")
+
+        assert.deepEqual(calls, ["rollover", "advance", "manage"])
+
+    })
+
+    it("does not advance or run AI management if the next season is not initialized", () => {
+
+        const universe = { currentDate: date.toISOString() }
+
+        const service = createService({
+            schemaService: { transaction: (callback: () => void) => callback() },
+            universeRepository: {
+                get: () => universe,
+                put: () => assert.fail("Date advanced without an initialized season.")
+            },
+            leagueService: { listByRankAsc: () => [league] },
+            seasonService: {
+                getByDate: (requestedDate:Date) => requestedDate.toISOString() == date.toISOString()
+                    ? season
+                    : { ...season, isInitialized: false }
+            },
+            seedService: { getRNG: () => undefined },
+            simulateDay: () => ({ allGameIds: [], startedGameIds: [] }),
+            gameService: { getUnfinishedByDateAndLeagueIds: () => [] },
+            aiTeamService: { runDailyManagement: () => assert.fail("AI ran without an initialized season.") },
+            shouldStartDay: () => true
+        })
+
+        assert.throws(() => service.runGameRunner("universe-1"), /No initialized season/)
+        assert.equal(universe.currentDate, date.toISOString())
+
     })
 
     it("rejects season rollover when scheduled games remain unfinished", () => {
@@ -1350,6 +1586,271 @@ describe("LadderService scheduling", () => {
             assert.equal(result.structure[0].teamInfo.length, 9)
             assert.equal(result.structure[1].teamInfo.length, 8)
         })
+    })
+
+})
+
+
+describe("LadderService game lifecycle", function () {
+
+    this.timeout(60000)
+
+    let schemaService:SchemaService
+    let gameService:GameService
+    let original:SimGame
+    let record:Game
+    let stored:Game
+    let lifecycleLadder:LadderService
+    let lifecycleSeason:Season
+    let lifecyclePLSService:PlayerLeagueSeasonService
+    let changedPitcherPLSId:string
+    let changedPitcherMaxPitchCount:number
+
+    // Finances are attached by EBL after BSE initializes the game.
+    // An absent optional stadium environment is equivalent to undefined.
+    // JSON omits undefined object properties; preserve dates, arrays and numeric types.
+    function normalize(value: unknown): unknown {
+        if (value instanceof Date) return value
+        if (Array.isArray(value)) return value.map(normalize)
+        if (value != null && typeof value == "object") {
+            return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined).map(([key, entry]) => [key, normalize(entry)]))
+        }
+        return value
+    }
+    function comparable(game:SimGame): unknown {
+        const copy = { ...game, home: { ...game.home }, away: { ...game.away } }
+        delete copy.home["finances"]
+        delete copy.away["finances"]
+        if (copy.stadiumEnvironment == undefined) delete copy.stadiumEnvironment
+        delete copy.currentSimDate
+        return normalize(copy)
+    }
+
+    before(async () => {
+        const container = getContainer()
+        schemaService = container.get(SchemaService)
+        await schemaService.load()
+        const ladder = container.get(LadderService)
+        const universeService = container.get(UniverseService)
+        const seasonService = container.get(SeasonService)
+        const leagueService = container.get(LeagueService)
+        const teamService = container.get(TeamService)
+        const tlsService = container.get(TeamLeagueSeasonService)
+        const plsService = container.get(PlayerLeagueSeasonService)
+        lifecycleLadder = ladder
+        lifecyclePLSService = plsService
+        // Use the actual instances held by LadderService, even if DI is transient.
+        gameService = ladder["gameService"]
+        const simSharedService = ladder["simSharedService"]
+        const date = new Date("2000-01-01T12:00:00.000Z")
+        const universe = universeService.put({
+            _id: uuidv4(),
+            name: "Game lifecycle test",
+            symbol: "EBL",
+            diamondAddress: "abc",
+            adminAddress: "blah",
+            minterAddress: "blah",
+            currentDate: date.toISOString(),
+            ipfsCid: null,
+            descriptionMarkdown: null,
+            coverImageId: null,
+            dateCreated: null,
+            lastUpdated: null
+        })
+        const season = seasonService.put({
+            _id: uuidv4(),
+            startDate: date.toISOString(),
+            endDate: dayjs(date).add(41, "day").toISOString(),
+            isComplete: false,
+            isInitialized: false,
+            promotionRelegationLog: null,
+            dateCreated: null,
+            lastUpdated: null
+        })
+        lifecycleSeason = season
+        universeService.setupCities()
+        universeService.runLeagueGenerator(universe, season, 1, "Lifecycle League", 8)
+        const league = leagueService.getByRank(1)
+        let ids = gameService.getUnfinishedByDateAndLeagueIds(date, league)
+        if (!ids.length) {
+            ladder.scheduleSeason(season, [league])
+            ids = gameService.getUnfinishedByDateAndLeagueIds(date, league)
+        }
+        assert.ok(ids.length, "Expected a scheduled game")
+        record = gameService.getByIds(ids)[0]
+        const teams = teamService.getByIds([record.home._id, record.away._id])
+        const tlss = tlsService.listBySeason(season)
+        const plss = plsService.getMostRecentByTeamsSeason(teams, season)
+        const changedPitcher = plss.find(pls => pls.primaryPosition == Position.PITCHER)
+        assert.ok(changedPitcher)
+        changedPitcherPLSId = changedPitcher._id
+        changedPitcherMaxPitchCount = changedPitcher.player.maxPitchCount + 1
+        changedPitcher.player.maxPitchCount = changedPitcherMaxPitchCount
+        ladder["playerService"].put(changedPitcher.player)
+        const context = {
+            teams: new Map(teams.map(team => [team._id, team])),
+            tlss: new Map(tlss.map(tls => [tls.teamId, tls])),
+            rosters: new Map(teams.map(team => [team._id, plss.filter(pls => pls.teamId == team._id)])),
+            players: new Map(plss.map(pls => [pls.playerId, pls.player])),
+            events: [],
+            notifications: [],
+            completedPlayers: new Map(),
+            balances: new Map(),
+            changedTeams: new Set<string>()
+        }
+        const startGame = simSharedService.startGame
+        simSharedService.startGame = function (command) {
+            const result = startGame.call(this, command)
+            original = command.game
+            return result
+        }
+        try {
+            ladder["startDailyGame"](record, league, season, context)
+        } finally {
+            simSharedService.startGame = startGame
+        }
+        assert.ok(original, "Expected the real BSE startGame call")
+        assert.ok(record.seed != null)
+        plsService.updateGameFields([...context.completedPlayers.values()])
+        gameService.put(record)
+        stored = gameService.get(record._id)
+        assert.ok(stored)
+    })
+
+    after(() => {
+        if (schemaService) schemaService.close()
+    })
+
+    it("records a changed maximum pitch count at game start", () => {
+        const pls = lifecyclePLSService.getById(changedPitcherPLSId)
+        const ratings = lifecyclePLSService.getRatingsForSeasonDay(pls, 1)
+        assert.equal(ratings.maxPitchCount, changedPitcherMaxPitchCount)
+        assert.deepEqual(pls.ratingHistory.maxPitchCount, [[1, changedPitcherMaxPitchCount]])
+    })
+
+    it("retrieves game-date player IDs without a game-player relationship", () => {
+        const playerIds = lifecycleLadder["playerService"].getPlayerIdsByGameDate(new Date(stored.startDate))
+        const expected = [...original.home.players, ...original.away.players].map(player => player._id).sort()
+        assert.deepEqual(playerIds.sort(), expected)
+    })
+
+    it("stores only starting lineup and pitching assignments rather than full players", () => {
+        for (const team of [stored.home, stored.away]) {
+            assert.ok(team.startingLineup?.order?.length)
+            assert.ok(team.currentPitcherId)
+            assert.ok(Array.isArray(team.availablePitchers))
+            assert.equal(team.startingLineup.order.find(slot => slot.position == Position.PITCHER)?._id, team.currentPitcherId)
+            assert.equal(Object.prototype.hasOwnProperty.call(team, "players"), false)
+            assert.equal(Object.prototype.hasOwnProperty.call(team, "lineupIds"), false)
+        }
+
+        const command = gameService.getStartGameCommand(stored)
+        assert.deepEqual(command.homeLineup, stored.home.startingLineup)
+        assert.deepEqual(command.awayLineup, stored.away.startingLineup)
+        assert.deepEqual(command.homeAvailablePitchers, stored.home.availablePitchers)
+        assert.deepEqual(command.awayAvailablePitchers, stored.away.availablePitchers)
+        assert.equal(command.homeStartingPitcher._id, stored.home.currentPitcherId)
+        assert.equal(command.awayStartingPitcher._id, stored.away.currentPitcherId)
+        assert.deepEqual(command.homePlayers.map(player => player._id).sort(), original.home.players.map(player => player._id).sort())
+        assert.deepEqual(command.awayPlayers.map(player => player._id).sort(), original.away.players.map(player => player._id).sort())
+    })
+
+    it("builds game summaries without loading historical rosters", () => {
+        const service = gameService["playerLeagueSeasonService"]
+        const getRoster = service.getByTeamsSeasonAtDate
+        service.getByTeamsSeasonAtDate = () => { throw new Error("Unexpected historical roster lookup") }
+        try {
+            const summary = gameService.getGameSummaryViewModel(stored)
+            assert.equal(summary.home.pitcher._id, stored.home.currentPitcherId)
+            assert.equal(summary.away.pitcher._id, stored.away.currentPitcherId)
+        } finally {
+            service.getByTeamsSeasonAtDate = getRoster
+        }
+    })
+
+    it("preserves the initialized game when reconstructing from the EBL record", () => {
+        const reconstructed = gameService.createSimulation(record)
+        assert.deepEqual(comparable(reconstructed), comparable(original))
+    })
+
+    it("preserves the initialized game through SQLite storage", () => {
+        const reconstructed = gameService.createSimulation(stored)
+        assert.deepEqual(comparable(reconstructed), comparable(original))
+    })
+
+    it("does not mutate the stored starting state when simulating a pitch", () => {
+        const before = structuredClone(record)
+        const reconstructed = gameService.createSimulation(record)
+        gameService.incrementGame(reconstructed, false, seedrandom(record.seed.toString()))
+        assert.deepEqual(record, before)
+    })
+
+    it("produces identical pitches from the original and reconstructed games", () => {
+        const direct = structuredClone(original)
+        const reconstructed = gameService.createSimulation(record)
+        const directRng = seedrandom(record.seed.toString())
+        const reconstructedRng = seedrandom(record.seed.toString())
+        for (let pitch = 0; pitch < 5000; pitch++) {
+            if (direct.isComplete || reconstructed.isComplete) break
+            gameService.incrementGame(direct, false, directRng)
+            gameService.incrementGame(reconstructed, false, reconstructedRng)
+            assert.deepEqual(comparable(reconstructed), comparable(direct), `Game state diverged after pitch ${pitch + 1}`)
+        }
+        assert.ok(direct.isComplete, "Original game did not complete")
+        assert.ok(reconstructed.isComplete, "Reconstructed game did not complete")
+    })
+
+    it("produces identical pitches after SQLite storage", () => {
+        const direct = gameService.createSimulation(record)
+        const reconstructed = gameService.createSimulation(stored)
+        const directRng = seedrandom(record.seed.toString())
+        const reconstructedRng = seedrandom(stored.seed.toString())
+        for (let pitch = 0; pitch < 5000; pitch++) {
+            if (direct.isComplete || reconstructed.isComplete) break
+            gameService.incrementGame(direct, false, directRng)
+            gameService.incrementGame(reconstructed, false, reconstructedRng)
+            assert.deepEqual(comparable(reconstructed), comparable(direct), `Stored game diverged after pitch ${pitch + 1}`)
+        }
+        assert.ok(direct.isComplete, "Original game did not complete")
+        assert.ok(reconstructed.isComplete, "Stored game did not complete")
+    })
+
+    it("preserves game-day ratings and records development for the next day", () => {
+        const players = lifecyclePLSService.getMostRecentBySeason(lifecycleSeason).filter(pls => [record.home._id, record.away._id].includes(pls.teamId))
+        assert.ok(players.length > 0)
+        const playerService = lifecycleLadder["playerService"]
+        const updateRatings = playerService.updateHittingPitchingRatings
+        // Force a measurable change independently of the XP threshold.
+        playerService.updateHittingPitchingRatings = function (player) {
+            player.overallRating += 1
+        }
+        try {
+            lifecycleLadder.processGame(gameService.get(record._id), seedrandom(record.seed.toString()), true)
+        } finally {
+            playerService.updateHittingPitchingRatings = updateRatings
+        }
+        let changed = 0
+        let changedPitchingCondition = 0
+        for (const before of players) {
+            const after = lifecyclePLSService.getById(before._id)
+            const startingRatings = lifecyclePLSService.getRatingsForSeasonDay(before, 1)
+            const nextDayRatings = lifecyclePLSService.getRatingsForSeasonDay(after, 2)
+            assert.deepEqual(lifecyclePLSService.getRatingsForSeasonDay(after, 1), startingRatings)
+            assert.equal(nextDayRatings.overallRating, after.overallRating)
+            assert.equal(nextDayRatings.stamina, after.player.stamina)
+            assert.equal(nextDayRatings.maxPitchCount, after.player.maxPitchCount)
+            if (nextDayRatings.stamina != startingRatings.stamina || nextDayRatings.maxPitchCount != startingRatings.maxPitchCount) {
+                changedPitchingCondition++
+            }
+            if (after.overallRating != before.overallRating) {
+                changed++
+                assert.equal(after.overallRating, before.overallRating + 1)
+            }
+        }
+        assert.ok(changed > 0)
+        assert.ok(changedPitchingCondition > 0)
+        const reconstructed = gameService.createSimulation(gameService.get(record._id))
+        assert.deepEqual(comparable(reconstructed), comparable(original))
     })
 
 })

@@ -1079,4 +1079,24 @@ describe("OffchainEventRepository", () => {
         )
     })
 
+    it("creates events in bulk without losing integer precision", () => {
+        const first = { ...createEvent("bulk-a"), amount: "900719925474099312345" }
+        const second = { ...createEvent("bulk-b"), amount: "900719925474099312346" }
+        repository.createAll([first, second])
+        assert.equal(repository.get(first._id)?.amount, first.amount)
+        assert.equal(repository.get(second._id)?.amount, second.amount)
+        assert.deepEqual(repository.get(first._id)?.source, first.source)
+        repository.createAll([])
+    })
+
+    it("rolls back a batch containing an existing event id", () => {
+        const original = repository.put(createEvent("existing"))
+        assert.throws(() => repository.createAll([
+            createEvent("new"),
+            createEvent("existing")
+        ]))
+        assert.equal(repository.get("new"), undefined)
+        assert.deepEqual(repository.get("existing"), original)
+    })
+
 })

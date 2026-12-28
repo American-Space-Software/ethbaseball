@@ -386,49 +386,49 @@ const PLAYER_STATS_SORT_EXPRESSION: Record<string, string> = {
   'hits': 'p.hits',
   
   // hitting
-  'hitting.games':           "CAST(json_extract(stats, '$.hitting.games') AS INTEGER)",
-  'hitting.pa':              "CAST(json_extract(stats, '$.hitting.pa') AS INTEGER)",
-  'hitting.atBats':          "CAST(json_extract(stats, '$.hitting.atBats') AS INTEGER)",
-  'hitting.runs':            "CAST(json_extract(stats, '$.hitting.runs') AS INTEGER)",
-  'hitting.hits':            "CAST(json_extract(stats, '$.hitting.hits') AS INTEGER)",
-  'hitting.doubles':         "CAST(json_extract(stats, '$.hitting.doubles') AS INTEGER)",
-  'hitting.triples':         "CAST(json_extract(stats, '$.hitting.triples') AS INTEGER)",
-  'hitting.homeRuns':        "CAST(json_extract(stats, '$.hitting.homeRuns') AS INTEGER)",
-  'hitting.rbi':             "CAST(json_extract(stats, '$.hitting.rbi') AS INTEGER)",
-  'hitting.sb':              "CAST(json_extract(stats, '$.hitting.sb') AS INTEGER)",
-  'hitting.cs':              "CAST(json_extract(stats, '$.hitting.cs') AS INTEGER)",
-  'hitting.bb':              "CAST(json_extract(stats, '$.hitting.bb') AS INTEGER)",
-  'hitting.so':              "CAST(json_extract(stats, '$.hitting.so') AS INTEGER)",
-  'hitting.bbPercent':       "CAST(json_extract(stats, '$.hitting.bbPercent') AS REAL)",
-  'hitting.soPercent':       "CAST(json_extract(stats, '$.hitting.soPercent') AS REAL)",
-  'hitting.po':              "CAST(json_extract(stats, '$.hitting.po') AS INTEGER)",
-  'hitting.assists':         "CAST(json_extract(stats, '$.hitting.assists') AS INTEGER)",
-  'hitting.outfieldAssists': "CAST(json_extract(stats, '$.hitting.outfieldAssists') AS INTEGER)",
-  'hitting.e':               "CAST(json_extract(stats, '$.hitting.e') AS INTEGER)",
-  'hitting.avg':             "CAST(json_extract(stats, '$.hitting.avg') AS REAL)",
-  'hitting.obp':             "CAST(json_extract(stats, '$.hitting.obp') AS REAL)",
-  'hitting.slg':             "CAST(json_extract(stats, '$.hitting.slg') AS REAL)",
-  'hitting.ops':             "CAST(json_extract(stats, '$.hitting.ops') AS REAL)",
-  'hitting.wpa':             "CAST(json_extract(stats, '$.hitting.wpa') AS REAL)",
+  'hitting.games':           "CAST(json_extract(seasonStats, '$.hitting.games') AS INTEGER)",
+  'hitting.pa':              "CAST(json_extract(seasonStats, '$.hitting.pa') AS INTEGER)",
+  'hitting.atBats':          "CAST(json_extract(seasonStats, '$.hitting.atBats') AS INTEGER)",
+  'hitting.runs':            "CAST(json_extract(seasonStats, '$.hitting.runs') AS INTEGER)",
+  'hitting.hits':            "CAST(json_extract(seasonStats, '$.hitting.hits') AS INTEGER)",
+  'hitting.doubles':         "CAST(json_extract(seasonStats, '$.hitting.doubles') AS INTEGER)",
+  'hitting.triples':         "CAST(json_extract(seasonStats, '$.hitting.triples') AS INTEGER)",
+  'hitting.homeRuns':        "CAST(json_extract(seasonStats, '$.hitting.homeRuns') AS INTEGER)",
+  'hitting.rbi':             "CAST(json_extract(seasonStats, '$.hitting.rbi') AS INTEGER)",
+  'hitting.sb':              "CAST(json_extract(seasonStats, '$.hitting.sb') AS INTEGER)",
+  'hitting.cs':              "CAST(json_extract(seasonStats, '$.hitting.cs') AS INTEGER)",
+  'hitting.bb':              "CAST(json_extract(seasonStats, '$.hitting.bb') AS INTEGER)",
+  'hitting.so':              "CAST(json_extract(seasonStats, '$.hitting.so') AS INTEGER)",
+  'hitting.bbPercent':       "CAST(json_extract(seasonStats, '$.hitting.bbPercent') AS REAL)",
+  'hitting.soPercent':       "CAST(json_extract(seasonStats, '$.hitting.soPercent') AS REAL)",
+  'hitting.po':              "CAST(json_extract(seasonStats, '$.hitting.po') AS INTEGER)",
+  'hitting.assists':         "CAST(json_extract(seasonStats, '$.hitting.assists') AS INTEGER)",
+  'hitting.outfieldAssists': "CAST(json_extract(seasonStats, '$.hitting.outfieldAssists') AS INTEGER)",
+  'hitting.e':               "CAST(json_extract(seasonStats, '$.hitting.e') AS INTEGER)",
+  'hitting.avg':             "CAST(json_extract(seasonStats, '$.hitting.avg') AS REAL)",
+  'hitting.obp':             "CAST(json_extract(seasonStats, '$.hitting.obp') AS REAL)",
+  'hitting.slg':             "CAST(json_extract(seasonStats, '$.hitting.slg') AS REAL)",
+  'hitting.ops':             "CAST(json_extract(seasonStats, '$.hitting.ops') AS REAL)",
+  'hitting.wpa':             "CAST(json_extract(seasonStats, '$.hitting.wpa') AS REAL)",
 
   // pitching
-  'pitching.wins':            "CAST(json_extract(stats, '$.pitching.wins') AS INTEGER)",
-  'pitching.losses':          "CAST(json_extract(stats, '$.pitching.losses') AS INTEGER)",
-  'pitching.winPercent':      "CAST(json_extract(stats, '$.pitching.winPercent') AS REAL)",
-  'pitching.era':             "CASE WHEN json_extract(stats, '$.pitching.era') IS NULL OR json_extract(stats, '$.pitching.era') IN ('Infinity', 'NaN', 'null') THEN 999.999 ELSE CAST(json_extract(stats, '$.pitching.era') AS REAL) END",
-  'pitching.starts':          "CAST(json_extract(stats, '$.pitching.starts') AS INTEGER)",
-  'pitching.outs':            "CAST(json_extract(stats, '$.pitching.outs') AS INTEGER)",
-  'pitching.hits':            "CAST(json_extract(stats, '$.pitching.hits') AS INTEGER)",
-  'pitching.runs':            "CAST(json_extract(stats, '$.pitching.runs') AS INTEGER)",
-  'pitching.er':              "CAST(json_extract(stats, '$.pitching.er') AS INTEGER)",
-  'pitching.homeRuns':        "CAST(json_extract(stats, '$.pitching.homeRuns') AS INTEGER)",
-  'pitching.bb':              "CAST(json_extract(stats, '$.pitching.bb') AS INTEGER)",
-  'pitching.so':              "CAST(json_extract(stats, '$.pitching.so') AS INTEGER)",
-  'pitching.bbPercent':       "CAST(json_extract(stats, '$.pitching.bbPercent') AS REAL)",
-  'pitching.soPercent':       "CAST(json_extract(stats, '$.pitching.soPercent') AS REAL)",
-  'pitching.hbp':             "CAST(json_extract(stats, '$.pitching.hbp') AS INTEGER)",
-  'pitching.battersFaced':    "CAST(json_extract(stats, '$.pitching.battersFaced') AS INTEGER)",
-  'pitching.wpa':             "CAST(json_extract(stats, '$.pitching.wpa') AS REAL)",
+  'pitching.wins':            "CAST(json_extract(seasonStats, '$.pitching.wins') AS INTEGER)",
+  'pitching.losses':          "CAST(json_extract(seasonStats, '$.pitching.losses') AS INTEGER)",
+  'pitching.winPercent':      "CAST(json_extract(seasonStats, '$.pitching.winPercent') AS REAL)",
+  'pitching.era':             "CASE WHEN json_extract(seasonStats, '$.pitching.era') IS NULL OR json_extract(seasonStats, '$.pitching.era') IN ('Infinity', 'NaN', 'null') THEN 999.999 ELSE CAST(json_extract(seasonStats, '$.pitching.era') AS REAL) END",
+  'pitching.starts':          "CAST(json_extract(seasonStats, '$.pitching.starts') AS INTEGER)",
+  'pitching.outs':            "CAST(json_extract(seasonStats, '$.pitching.outs') AS INTEGER)",
+  'pitching.hits':            "CAST(json_extract(seasonStats, '$.pitching.hits') AS INTEGER)",
+  'pitching.runs':            "CAST(json_extract(seasonStats, '$.pitching.runs') AS INTEGER)",
+  'pitching.er':              "CAST(json_extract(seasonStats, '$.pitching.er') AS INTEGER)",
+  'pitching.homeRuns':        "CAST(json_extract(seasonStats, '$.pitching.homeRuns') AS INTEGER)",
+  'pitching.bb':              "CAST(json_extract(seasonStats, '$.pitching.bb') AS INTEGER)",
+  'pitching.so':              "CAST(json_extract(seasonStats, '$.pitching.so') AS INTEGER)",
+  'pitching.bbPercent':       "CAST(json_extract(seasonStats, '$.pitching.bbPercent') AS REAL)",
+  'pitching.soPercent':       "CAST(json_extract(seasonStats, '$.pitching.soPercent') AS REAL)",
+  'pitching.hbp':             "CAST(json_extract(seasonStats, '$.pitching.hbp') AS INTEGER)",
+  'pitching.battersFaced':    "CAST(json_extract(seasonStats, '$.pitching.battersFaced') AS INTEGER)",
+  'pitching.wpa':             "CAST(json_extract(seasonStats, '$.pitching.wpa') AS REAL)",
 }
 
 interface OffChainEventSource {
@@ -16400,8 +16400,24 @@ enum NotificationStatus {
     FAILED = "FAILED"
 }
 
+enum PlayerTradeStatus {
+    RETAIN = "retain",
+    AVAILABLE = "available",
+    SHOPPING = "shopping",
+    RELEASE_CANDIDATE = "releaseCandidate"
+}
+
+interface PlayerTradeStrategy {
+    status: PlayerTradeStatus
+    availableSince: string | null
+}
+
+
+
 
 export  {
+    PlayerTradeStatus,
+    PlayerTradeStrategy,
     MAX_AAV_CONTRACT,
     AVG_AAV_CONTRACT, 
     MIN_AAV_CONTRACT,     

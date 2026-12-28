@@ -46,6 +46,14 @@ class TeamMarketOfferService {
         return this.teamMarketOfferRepository.listPendingByBuyerUserId(buyerUserId)
     }
 
+    public listPendingByBuyerTeamId(buyerPaymentTeamId:string, playerId?:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listPendingByBuyerTeamId(buyerPaymentTeamId, playerId)
+    }
+
+    public listPendingBySellerTeamId(sellerPaymentTeamId:string): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listPendingBySellerTeamId(sellerPaymentTeamId)
+    }
+
     listPendingByBuyerUserIdAndPlayerId(buyerUserId:string, playerId:string): TeamMarketOffer[] {
         return this.teamMarketOfferRepository.listPendingByBuyerUserIdAndPlayerId(buyerUserId, playerId)
     }
@@ -56,6 +64,14 @@ class TeamMarketOfferService {
 
     listPendingSaleListings(options?:PaginationOptions): TeamMarketOffer[] {
         return this.teamMarketOfferRepository.listPendingSaleListings(options)
+    }
+
+    public listExpiredPendingOffers(date:Date): TeamMarketOffer[] {
+        return this.teamMarketOfferRepository.listExpiredPendingOffers(date)
+    }
+
+    public deleteSettledCancelledOffers(): void {
+        this.teamMarketOfferRepository.deleteSettledCancelledOffers()
     }
 
     async getTeamMarketOfferViewModels(tmos:TeamMarketOffer[]): Promise<TeamMarketOfferViewModel[]> {
@@ -91,7 +107,7 @@ class TeamMarketOfferService {
         return tmos.map((tmo) => this.translateTeamMarketOfferToViewModel(
             tmo,
             tmo.buyerUserId ? usersById.get(tmo.buyerUserId) : undefined,
-            usersById.get(tmo.sellerUserId),
+            tmo.sellerUserId ? usersById.get(tmo.sellerUserId) : undefined,
             tmo.buyerPaymentTeamId ? teamsById.get(tmo.buyerPaymentTeamId) : undefined,
             teamsById.get(tmo.sellerPaymentTeamId),
             playersById.get(tmo.salePlayerId)
@@ -111,8 +127,8 @@ class TeamMarketOfferService {
             } : undefined,
 
             sellerUser: {
-                _id: sellerUser?._id ?? tmo.sellerUserId,
-                name: sellerUser ? buyerUser?.discordProfile?.global_name : ""
+                _id: sellerUser?._id ?? tmo.sellerUserId ?? "",
+                name: sellerUser?.discordProfile?.global_name ?? sellerPaymentTeam?.name ?? ""
             },
 
             buyerPaymentTeam: buyerPaymentTeam ? {

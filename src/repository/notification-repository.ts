@@ -25,6 +25,67 @@ class NotificationRepository {
         }).immediate()
     }
 
+    public createAll(records: Create<Notification>[]): void {
+
+        if (!records.length) return
+
+        const now = new Date().toISOString()
+
+        const statement = this.database.prepare(`
+            INSERT INTO "notification" (
+                "_id",
+                "entityType",
+                "entityId",
+                "eventType",
+                "channel",
+                "status",
+                "attempts",
+                "lastError",
+                "processedAt",
+                "lastAttemptedAt",
+                "lastUpdated",
+                "dateCreated"
+            ) VALUES (
+                @_id,
+                @entityType,
+                @entityId,
+                @eventType,
+                @channel,
+                @status,
+                @attempts,
+                @lastError,
+                @processedAt,
+                @lastAttemptedAt,
+                @lastUpdated,
+                @dateCreated
+            )
+        `)
+
+        this.database.transaction(() => {
+
+            for (const record of records) {
+
+                statement.run({
+                    _id: randomUUID(),
+                    entityType: record.entityType,
+                    entityId: record.entityId,
+                    eventType: record.eventType,
+                    channel: record.channel,
+                    status: record.status ?? NotificationStatus.PENDING,
+                    attempts: record.attempts ?? 0,
+                    lastError: record.lastError ?? null,
+                    processedAt: record.processedAt ?? null,
+                    lastAttemptedAt: record.lastAttemptedAt ?? null,
+                    lastUpdated: now,
+                    dateCreated: now
+                })
+
+            }
+
+        })()
+
+    }
+
     public put(record: Notification): Notification {
         const now = new Date().toISOString()
         const row = this.database.prepare(`

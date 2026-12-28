@@ -86,7 +86,6 @@ import { ImageRepository } from "../src/repository/image-repository.js";
 
 import { GameTeamRepository } from "../src/repository/game-team-repository.js";
 
-import { GamePlayerRepository } from "../src/repository/game-player-repository.js";
 
 import { StadiumRepository } from "../src/repository/stadium-repository.js";
 
@@ -114,9 +113,6 @@ import localizedFormat from 'dayjs/plugin/localizedFormat.js'
 
 import relativeTime from 'dayjs/plugin/relativeTime.js'
 
-import { GameHitResultRepository } from "../src/repository/game-hit-result-repository.js"
-
-import { GamePitchResultRepository } from "../src/repository/game-pitch-result-repository.js"
 
 import { ChatGPTService } from "../src/service/chatgpt-service.js"
 import { OffchainEventService } from "../src/service/data/offchain-event-service.js"
@@ -147,6 +143,8 @@ import { ChatGPTAPI } from 'chatgpt'
 import { OpenAI } from 'openai'
 import { Alchemy } from "alchemy-sdk";
 import { AbiPayloadService } from "../src/service/abi-payload-service.js"
+import { AITeamService } from "../src/service/ai-team-service.js"
+
 import { TeamSharedService } from "../src/service/shared/team-shared-service.js"
 import { TeamTransactionService } from "../src/service/data/team-transaction-service.js"
 import { TeamMarketOfferService } from "../src/service/data/team-market-offer-service.js"
@@ -201,7 +199,7 @@ function getContainer(command?: GetContainerCommand) {
 
   })
 
-  container.bind("databasePath").toConstantValue(":memory:")
+  container.bind("databasePath").toConstantValue(command?.databasePath ?? ":memory:")
 
   container.bind<Database>("database").toDynamicValue(() => {
     return testContainer.get(SchemaService).getDatabase()
@@ -285,7 +283,6 @@ function getContainer(command?: GetContainerCommand) {
   container.bind<GameRepository>("GameRepository").to(GameRepository).inSingletonScope()
   container.bind<OwnerRepository>("OwnerRepository").to(OwnerRepository).inSingletonScope()
   container.bind<GameTeamRepository>("GameTeamRepository").to(GameTeamRepository).inSingletonScope()
-  container.bind<GamePlayerRepository>("GamePlayerRepository").to(GamePlayerRepository).inSingletonScope()
   container.bind<TeamMarketOfferRepository>("TeamMarketOfferRepository").to(TeamMarketOfferRepository).inSingletonScope()
 
   container.bind<AnimationRepository>("AnimationRepository").to(AnimationRepository).inSingletonScope()
@@ -313,8 +310,7 @@ function getContainer(command?: GetContainerCommand) {
 
   container.bind<OffchainEventRepository>("OffchainEventRepository").to(OffchainEventRepository).inSingletonScope()
 
-  container.bind<GameHitResultRepository>("GameHitResultRepository").to(GameHitResultRepository).inSingletonScope()
-  container.bind<GamePitchResultRepository>("GamePitchResultRepository").to(GamePitchResultRepository).inSingletonScope()
+
   container.bind<NotificationRepository>("NotificationRepository").to(NotificationRepository).inSingletonScope()
 
   container.bind(AbiPayloadService).toSelf().inSingletonScope()
@@ -376,15 +372,20 @@ function getContainer(command?: GetContainerCommand) {
   container.bind(PlayerSharedService).toSelf().inSingletonScope()
   container.bind(SimSharedService).toSelf().inSingletonScope()
   container.bind(NotificationService).toSelf().inSingletonScope()
+  container.bind(AITeamService).toSelf().inSingletonScope()
+
 
   //Override the RNG
   let seedService: SeedService = container.get(SeedService)
 
-  //@ts-ignore
-  let rng = new seedrandom(4)
+  let rng = seedrandom(4)
 
-  seedService.getRNG = () => {
-    return rng
+  seedService.getRNG = (seed?:number) => {
+      if (seed != undefined) {
+          return seedrandom(seed.toString())
+      }
+
+      return rng
   }
 
   if (!fs.existsSync(`${process.env.INIT_CWD}/test/public/animations`)) {
@@ -405,8 +406,9 @@ function getContainer(command?: GetContainerCommand) {
 
 
 interface GetContainerCommand {
-  customContainer: Container
-  alchemy: string
+  customContainer?: Container
+  alchemy?: string
+  databasePath?: string
 }
 
 export {

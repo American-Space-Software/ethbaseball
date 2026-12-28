@@ -103,7 +103,7 @@ class TeamLeagueSeasonService {
         return this.teamLeagueSeasonRepository.get(team, league, season)
     }
 
-    put(tls:TeamLeagueSeason): TeamLeagueSeason {
+    private validateLineup(tls:TeamLeagueSeason): void {
 
         if (tls.lineups![0].order[8].position != Position.PITCHER) {
             throw new Error("Invalid lineup")
@@ -111,7 +111,23 @@ class TeamLeagueSeasonService {
             throw new Error("Invalid lineup (pitcher)")
         }
 
+    }
+
+    put(tls:TeamLeagueSeason): TeamLeagueSeason {
+
+        this.validateLineup(tls)
+
         return this.teamLeagueSeasonRepository.put(tls)
+    }
+
+    putAll(records:TeamLeagueSeason[]): void {
+
+        for (const tls of records) {
+            this.validateLineup(tls)
+        }
+
+        this.teamLeagueSeasonRepository.putAll(records)
+
     }
 
     listByLeagueAndSeason(league:League, season:Season, options?:PaginationOptions): TeamLeagueSeason[] {

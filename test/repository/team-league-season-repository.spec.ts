@@ -351,4 +351,30 @@ it("should list non-qualifying teams by league and season ordered by wins", () =
         assert.equal(repository.getById(tls._id!)?.hasValidLineup, true)
     })
 
+    it("bulk saves new and existing team seasons", () => {
+        const league = createLeague()
+        const season = createSeason(new Date("2026-01-01"))
+        const first = createTLS(createTeam(league, null), league, season)
+        const second = createTLS(createTeam(league, null), league, season)
+        schemaService.getDatabase().prepare("DELETE FROM team_league_season WHERE _id = ?").run(second._id)
+        repository.putAll([{ ...first, fanInterestShortTerm: 0.75 }, second])
+        assert.equal(repository.getById(first._id!)?.fanInterestShortTerm, 0.75)
+        assert.equal(repository.getById(first._id!)?.dateCreated, first.dateCreated)
+        assert.deepEqual(repository.getById(second._id!)?.financeSeason, second.financeSeason)
+        assert.deepEqual(repository.getById(second._id!)?.lineups, second.lineups)
+        repository.putAll([])
+        assert.ok(repository.getById(second._id!))
+    })
+
+    it("rolls back an entire team season batch on failure", () => {
+        const league = createLeague()
+        const season = createSeason(new Date("2026-01-01"))
+        const first = createTLS(createTeam(league, null), league, season)
+        assert.throws(() => repository.putAll([
+            { ...first, fanInterestShortTerm: 0.75 },
+            { ...first, _id: randomUUID(), teamId: "missing" }
+        ]), /FOREIGN KEY/)
+        assert.deepEqual(repository.getById(first._id!), first)
+    })
+
 })

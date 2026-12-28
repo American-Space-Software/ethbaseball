@@ -22,7 +22,7 @@ import dayjs from "dayjs"
 import { ethers } from "ethers"
 
 
-import { ContractType, DEFAULT_MAX_PITCH_COUNT, DEFAULT_ROSTER_CONSTRAINTS, PersonalityType, TeamMarketOfferStatus } from "../src/service/enums.js"
+import { ContractType, DEFAULT_MAX_PITCH_COUNT, DEFAULT_ROSTER_CONSTRAINTS, PersonalityType, TeamMarketOfferStatus, PLAYER_LEAGUE_AVERAGE_RATING } from "../src/service/enums.js"
 import { Handedness, PitchType, Position } from "baseball-sim-engine"
 import { PitchingRoleType } from "baseball-sim-engine"
 
@@ -31,6 +31,7 @@ const TEST_GAMES = 6
 
 describe("TeamTransactionService", () => {
     let seasonIndex = 0
+    let simulationDate:Date
     let service:TeamTransactionService
     let playerService:PlayerService
     let playerLeagueSeasonService:PlayerLeagueSeasonService
@@ -56,6 +57,7 @@ describe("TeamTransactionService", () => {
 
         service = container.get(TeamTransactionService)
         playerService = container.get(PlayerService)
+        service["playerService"].getSimulationDate = () => simulationDate
         playerLeagueSeasonService = container.get(PlayerLeagueSeasonService)
         teamLeagueSeasonService = container.get(TeamLeagueSeasonService)
         offchainEventService = container.get(OffchainEventService)
@@ -80,30 +82,32 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(team, league, season)
 
         assert.throws(
-            () => service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4()),
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4()),
             /Player is not a free agent./
         )
 
     })
 
-    it("should not sign a player for the wrong user", () => {
+    it("should not sign a retired player", () => {
 
-        let owner:User = createTestUser()
-        let wrongUser:User = createTestUser()
+        let user:User = createTestUser()
         let league:League = createTestLeague()
         let season:Season = createTestSeason()
-        let team:Team = createTestTeam("Signing Team", owner)
+        let team:Team = createTestTeam("Signing Team", user)
         createTestTeamLeagueSeason(team, league, season)
-        let player:Player = createTestPlayer(Position.CATCHER)
 
-        createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
-        createTestTeamLeagueSeason(team, league, season)
-        giveTeamDiamonds(team, "1000000")
+        let player:Player = createTestPlayer(Position.CATCHER)
+        let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        player.isRetired = true
+        playerService.put(player)
+        giveTeamDiamonds(team, "1000000000000000000000000000")
 
         assert.throws(
-            () => service.signFreeAgent(wrongUser, player, team, new Date(season.startDate), uuidv4()),
-            /Not authorized./
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate)),
+            /Player is not a free agent./
         )
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)._id, freeAgent._id)
 
     })
 
@@ -120,7 +124,7 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(team, league, season)
 
         assert.throws(
-            () => service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4()),
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4()),
             /Team does not have enough diamonds to sign this player./
         )
 
@@ -145,7 +149,7 @@ describe("TeamTransactionService", () => {
         giveTeamDiamonds(team, "1000000000000000000000000")
 
         assert.throws(
-            () => service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4()),
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4()),
             /Team roster is full./
         )
 
@@ -162,11 +166,11 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(team, league, season)
         let player:Player = createTestPlayer(Position.CATCHER)
 
-        createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        let originalPls = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
         createTestTeamLeagueSeason(team, league, season)
         giveTeamDiamonds(team, "1000000000000000000000000000")
 
-        service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4())
+        service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4())
 
         let fetchedPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         let tls:TeamLeagueSeason = teamLeagueSeasonService.getByTeamSeason(team, season)
@@ -174,6 +178,8 @@ describe("TeamTransactionService", () => {
 
         assert.equal(fetchedPls.userId, user._id)
         assert.equal(fetchedPls.teamId, team._id)
+        assert.deepEqual(fetchedPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 1))
+        assert.deepEqual(playerLeagueSeasonService.getById(originalPls._id).ratingHistory, originalPls.ratingHistory)
         assert.equal(tls.lineups[0].order.some(p => p._id == player._id), true)
         assert.equal(BigInt(balance) < BigInt("1000000000000000000000000000"), true)
 
@@ -203,7 +209,7 @@ describe("TeamTransactionService", () => {
 
         giveTeamDiamonds(team, "1000000000000000000000000000")
 
-        service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4())
+        service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4())
 
         let fetchedPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         let fetchedTLS:TeamLeagueSeason = teamLeagueSeasonService.getByTeamSeason(team, season)
@@ -243,7 +249,7 @@ describe("TeamTransactionService", () => {
 
         giveTeamDiamonds(team, "1000000000000000000000000")
 
-        service.dropPlayer(user, player, new Date(season.startDate))
+        service.dropPlayer(team, player, season, new Date(season.startDate))
 
         let fetchedTLS:TeamLeagueSeason = teamLeagueSeasonService.getByTeamSeason(team, season)
         let currentPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
@@ -268,6 +274,14 @@ describe("TeamTransactionService", () => {
         let player:Player = createTestPlayer(Position.CATCHER)
 
         let originalPls:PlayerLeagueSeason = createTestPlayerLeagueSeason(player, sellerUser, sellerTeam, league, season)
+        originalPls.stats.hitting.hits = 3
+        originalPls.seasonStats.hitting.hits = 7
+        originalPls.stats.pitching.outs = 6
+        originalPls.seasonStats.pitching.outs = 12
+        player.overallRating += 1
+        playerService.put(player)
+        playerLeagueSeasonService.updateRatingHistory(originalPls, player, 2)
+        playerLeagueSeasonService.put(originalPls)
 
         createTestTeamLeagueSeason(buyerTeam, league, season)
 
@@ -291,7 +305,8 @@ describe("TeamTransactionService", () => {
             "100"
         )
 
-        service.acceptAndProcessTeamMarketOffer(sellerUser, offer, new Date(season.startDate))
+        let tradeDate = new Date(new Date(season.startDate).getTime() + 2 * 86400000)
+        service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, tradeDate)
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let fetchedSellerTLS:TeamLeagueSeason = teamLeagueSeasonService.getByTeamSeason(sellerTeam, season)
@@ -307,6 +322,14 @@ describe("TeamTransactionService", () => {
         assert.notEqual(currentPls._id, originalPls._id)
         assert.equal(currentPls.userId, buyerUser._id)
         assert.equal(currentPls.teamId, buyerTeam._id)
+        assert.deepEqual(currentPls.seasonStats, originalPls.seasonStats)
+        assert.equal(currentPls.stats.hitting.hits, 0)
+        assert.equal(currentPls.stats.pitching.outs, 0)
+        assert.deepEqual(endedPls.stats, originalPls.stats)
+        assert.deepEqual(endedPls.seasonStats, originalPls.seasonStats)
+        assert.deepEqual(endedPls.ratingHistory, originalPls.ratingHistory)
+        assert.deepEqual(currentPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 3))
+        assert.equal(playerLeagueSeasonService.getRatingsForSeasonDay(currentPls, 3).overallRating, player.overallRating)
 
         assert.equal(fetchedSellerTLS.lineups[0].availableHitters.some(p => p._id == player._id), false)
 
@@ -319,19 +342,20 @@ describe("TeamTransactionService", () => {
         let league:League = createTestLeague()
         let season:Season = createTestSeason()
         let player:Player = createTestPlayer(Position.CATCHER)
-        let user:User = createTestUser()
+        let team:Team = createTestTeam("Drop Team")
+        createTestTeamLeagueSeason(team, league, season)
 
         createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
 
         assert.throws(
-            () => service.dropPlayer(user, player, new Date(season.startDate)),
+            () => service.dropPlayer(team, player, season, new Date(season.startDate)),
             /Player is not owned./
         )
 
     })
 
 
-    it("should not drop a player for the wrong user", () => {
+    it("should not drop a player from the wrong team", () => {
 
         let owner:User = createTestUser()
         let wrongUser:User = createTestUser()
@@ -339,6 +363,8 @@ describe("TeamTransactionService", () => {
         let season:Season = createTestSeason()
         let team:Team = createTestTeam("Drop Team", owner)
         createTestTeamLeagueSeason(team, league, season)
+        let wrongTeam = createTestTeam("Wrong Drop Team", wrongUser)
+        createTestTeamLeagueSeason(wrongTeam, league, season)
         let player:Player = createTestPlayer(Position.CATCHER)
 
         createTestPlayerLeagueSeason(player, owner, team, league, season)
@@ -346,8 +372,8 @@ describe("TeamTransactionService", () => {
         giveTeamDiamonds(team, "1000000000000000000000000")
 
         assert.throws(
-            () => service.dropPlayer(wrongUser, player, new Date(season.startDate)),
-            /Not authorized./
+            () => service.dropPlayer(wrongTeam, player, season, new Date(season.startDate)),
+            /Player is not on this team./
         )
 
     })
@@ -367,7 +393,7 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(team, league, season)
 
         assert.throws(
-            () => service.dropPlayer(user, player, new Date(season.startDate)),
+            () => service.dropPlayer(team, player, season, new Date(season.startDate)),
             /Team does not have enough diamonds to drop this player./
         )
 
@@ -389,7 +415,7 @@ describe("TeamTransactionService", () => {
 
         let startingBalance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
 
-        service.dropPlayer(user, player, new Date(season.startDate))
+        service.dropPlayer(team, player, season, new Date(season.startDate))
 
         let endingBalance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
         let allPls:PlayerLeagueSeason[] = playerLeagueSeasonService.getByPlayersSeason([player], season)
@@ -404,6 +430,8 @@ describe("TeamTransactionService", () => {
         assert.notEqual(currentPls._id, originalPls._id)
         assert.equal(currentPls.userId, null)
         assert.equal(currentPls.teamId, null)
+        assert.deepEqual(endedPls.ratingHistory, originalPls.ratingHistory)
+        assert.deepEqual(currentPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 1))
 
         assert.equal(BigInt(endingBalance), BigInt(startingBalance) - BigInt(TEST_CONTRACT_SALARY))
 
@@ -422,7 +450,7 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(team, league, season)
         giveTeamDiamonds(team, TEST_CONTRACT_SALARY)
 
-        service.dropPlayer(user, player, new Date(season.startDate))
+        service.dropPlayer(team, player, season, new Date(season.startDate))
 
         let endingBalance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
         let currentPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
@@ -462,7 +490,7 @@ describe("TeamTransactionService", () => {
 
         assert.equal(escrowedBuyerBalance, "900")
 
-        service.dropPlayer(user, player, new Date(season.startDate))
+        service.dropPlayer(sellerTeam, player, season, new Date(season.startDate))
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let refundedBuyerBalance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)
@@ -952,7 +980,7 @@ describe("TeamTransactionService", () => {
         giveTeamDiamonds(team, "1000000000000000000000000")
 
         assert.throws(
-            () => service.signFreeAgent(user, player, team, new Date(season.startDate), uuidv4()),
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4()),
             /Team roster is full./
         )
 
@@ -1136,7 +1164,7 @@ describe("TeamTransactionService", () => {
         )
 
         assert.throws(
-            () => service.acceptAndProcessTeamMarketOffer(sellerUser, offer, new Date(season.startDate)),
+            () => service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, new Date(season.startDate)),
             /Team roster is full./
         )
 
@@ -1209,6 +1237,8 @@ describe("TeamTransactionService", () => {
         assert.equal(fetchedOffer.status, TeamMarketOfferStatus.CANCELLED)
         assert.ok(fetchedOffer.settlementTransactionId)
         assert.equal(refundedBalance, "1000")
+        assert.throws(() => service.cancelTeamMarketOffer(offer), /Team market offer is not pending./)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id), "1000")
 
     })
 
@@ -1239,7 +1269,7 @@ describe("TeamTransactionService", () => {
         service.put(offer)
 
         assert.throws(
-            () => service.acceptAndProcessTeamMarketOffer(sellerUser, offer, new Date()),
+            () => service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, new Date(new Date().toUTCString())),
             /Team market offer is not pending./
         )
 
@@ -1256,6 +1286,7 @@ describe("TeamTransactionService", () => {
         createTestTeamLeagueSeason(buyerTeam, league, season)
         let sellerTeam:Team = createTestTeam("Seller Team", sellerUser)
         createTestTeamLeagueSeason(sellerTeam, league, season)
+        let wrongTeam = createTestTeam("Wrong Team", wrongUser)
         let player:Player = createTestPlayer(Position.CATCHER)
 
         createTestPlayerLeagueSeason(player, sellerUser, undefined, league, season)
@@ -1269,7 +1300,7 @@ describe("TeamTransactionService", () => {
         )
 
         assert.throws(
-            () => service.acceptAndProcessTeamMarketOffer(wrongUser, offer, new Date(season.startDate)),
+            () => service.acceptAndProcessTeamMarketOffer(wrongTeam, offer, new Date(season.startDate)),
             /Not authorized./
         )
 
@@ -1293,7 +1324,7 @@ describe("TeamTransactionService", () => {
         )
 
         assert.throws(
-            () => service.acceptAndProcessTeamMarketOffer(sellerUser, listing, new Date(season.startDate)),
+            () => service.acceptAndProcessTeamMarketOffer(sellerTeam, listing, new Date(season.startDate)),
             /Team market offer is not a private buy offer./
         )
 
@@ -1334,7 +1365,7 @@ describe("TeamTransactionService", () => {
             "100"
         )
 
-        service.acceptAndProcessTeamMarketOffer(sellerUser, offer, new Date(season.startDate))
+        service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, new Date(season.startDate))
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let sellerFinalBalance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, sellerTeam._id)
@@ -1793,6 +1824,8 @@ describe("TeamTransactionService", () => {
         giveTeamDiamonds(buyerTeam, "1000")
 
         let offer:TeamMarketOffer = service.createPlayerBuyOffer(buyerUser, player, "100")
+
+        assert.equal(offer.expires, dayjs(simulationDate).add(7, "day").toISOString())
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let buyerBalance:string = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)
@@ -2412,7 +2445,7 @@ describe("TeamTransactionService", () => {
 
         let escrowedBalance:string = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)
 
-        service.signFreeAgent(buyerUser, freeAgent, buyerTeam, new Date(season.startDate), uuidv4())
+        service.signFreeAgent(buyerTeam, freeAgent, season, new Date(season.startDate), uuidv4())
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let currentFreeAgentPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(freeAgent, season)
@@ -2463,7 +2496,7 @@ describe("TeamTransactionService", () => {
             "100"
         )
 
-        service.signFreeAgent(buyerUser, freeAgent, buyerTeam, new Date(season.startDate), uuidv4())
+        service.signFreeAgent(buyerTeam, freeAgent, season, new Date(season.startDate), uuidv4())
 
         let fetchedOffer:TeamMarketOffer = service.get(offer._id)
         let currentFreeAgentPls:PlayerLeagueSeason = playerLeagueSeasonService.getMostRecentByPlayerSeason(freeAgent, season)
@@ -2513,7 +2546,7 @@ describe("TeamTransactionService", () => {
             "200"
         )
 
-        service.acceptAndProcessTeamMarketOffer(sellerUser, acceptedOffer, new Date(season.startDate))
+        service.acceptAndProcessTeamMarketOffer(sellerTeam, acceptedOffer, new Date(season.startDate))
 
         let fetchedAcceptedOffer:TeamMarketOffer = service.get(acceptedOffer._id)
         let fetchedOtherOffer:TeamMarketOffer = service.get(otherOffer._id)
@@ -2573,7 +2606,7 @@ describe("TeamTransactionService", () => {
             "200"
         )
 
-        service.acceptAndProcessTeamMarketOffer(sellerUser, acceptedOffer, new Date(season.startDate))
+        service.acceptAndProcessTeamMarketOffer(sellerTeam, acceptedOffer, new Date(season.startDate))
 
         let fetchedAcceptedOffer:TeamMarketOffer = service.get(acceptedOffer._id)
         let fetchedOtherOffer:TeamMarketOffer = service.get(otherOffer._id)
@@ -2719,7 +2752,7 @@ describe("TeamTransactionService", () => {
         assert.ok(viewModel.contract.years.every(year => year.salary == quote))
         assert.equal(playerLeagueSeasonService.getById(original._id).askingPrice, original.askingPrice)
         let startingBalance = BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
-        service.signFreeAgent(user, player, team, date, uuidv4())
+        service.signFreeAgent(team, player, season, date, uuidv4())
         let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         assert.equal(current.teamId, team._id)
         assert.equal(current.userId, user._id)
@@ -2747,7 +2780,7 @@ describe("TeamTransactionService", () => {
         giveTeamDiamonds(buyerTeam, "1000")
         let contract = playerService.get(player._id).contract
         let offer = service.createPrivatePlayerBuyOffer(buyerTeam, sellerTeam, player, "100")
-        service.acceptAndProcessTeamMarketOffer(seller, offer, new Date(season.startDate))
+        service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, new Date(season.startDate))
         let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         assert.equal(current.teamId, buyerTeam._id)
         assert.equal(current.userId, buyer._id)
@@ -2774,7 +2807,7 @@ describe("TeamTransactionService", () => {
         teamLeagueSeasonService.put(tls)
         let cost = playerService.getCostToDrop(player, TEST_GAMES, 4)
         giveTeamDiamonds(team, cost)
-        service.dropPlayer(user, player, new Date(season.startDate))
+        service.dropPlayer(team, player, season, new Date(season.startDate))
         let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         let savedPlayer = playerService.get(player._id)
         assert.equal(current.teamId, null)
@@ -2792,6 +2825,647 @@ describe("TeamTransactionService", () => {
         let season = createTestSeason()
         assert.throws(() => service.createForUser(user, league, season), /No available scheduled franchise/)
         assert.equal(teamRepository.getByUser(user).length, 0)
+    })
+
+    it("should sign a free agent for an AI team", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        let date = new Date(season.startDate)
+        let salary = playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0)
+        giveTeamDiamonds(team, salary.toString())
+
+        let assigned = service.signFreeAgent(team, player, season, date)
+
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.userId, null)
+        assert.equal(assigned.playerId, player._id)
+        assert.equal(assigned.seasonIndex, freeAgent.seasonIndex + 1)
+        assert.equal(assigned.contractYear.salary, salary.toString())
+        assert.equal(assigned.askingPrice, null)
+        assert.ok(playerLeagueSeasonService.getById(freeAgent._id).endDate)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+
+        let tls = teamLeagueSeasonService.getByTeamSeason(team, season)
+        assert.ok(tls.lineups[0].order.some(p => p._id == player._id))
+
+    })
+
+    it("should not sign a free agent for an AI team without sufficient diamonds", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+
+        assert.throws(
+            () => service.signFreeAgent(team, player, season, new Date(season.startDate)),
+            /Team does not have enough diamonds to sign this player./
+        )
+
+        let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+        assert.equal(current._id, freeAgent._id)
+        assert.equal(current.teamId, null)
+        assert.equal(playerService.get(player._id).contract.startDate, player.contract.startDate)
+
+    })
+
+    it("should drop a player for an AI team", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        let tls = createTestTeamLeagueSeason(team, league, season)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let oldPLS = createTestPlayerLeagueSeason(player, undefined, team, league, season)
+        tls.lineups[0].order[0] = { _id: player._id, position: Position.CATCHER }
+        teamLeagueSeasonService.put(tls)
+
+        let dropCost = playerService.getCostToDrop(player, TEST_GAMES, TEST_GAMES)
+        giveTeamDiamonds(team, dropCost.toString())
+
+        service.dropPlayer(team, player, season, new Date(season.startDate))
+
+        let released = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+        assert.equal(released.teamId, null)
+        assert.equal(released.userId, null)
+        assert.equal(released.contractYear, null)
+        assert.equal(released.seasonIndex, oldPLS.seasonIndex + 1)
+        assert.ok(playerLeagueSeasonService.getById(oldPLS._id).endDate)
+        assert.ok(playerService.get(player._id).completeContracts[0].years[0].complete)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+
+        let currentTLS = teamLeagueSeasonService.getByTeamSeason(team, season)
+        assert.ok(!currentTLS.lineups[0].order.some(p => p._id == player._id))
+
+    })
+
+    it("should not drop an AI team's player when the release cost is unaffordable", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let oldPLS = createTestPlayerLeagueSeason(player, undefined, team, league, season)
+
+        assert.throws(
+            () => service.dropPlayer(team, player, season, new Date(season.startDate)),
+            /Team does not have enough diamonds to drop this player./
+        )
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)._id, oldPLS._id)
+        assert.equal(playerService.get(player._id).contract.startDate, player.contract.startDate)
+
+    })
+
+    it("should not allow an AI team to drop another team's player", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let otherTeam = createTestTeam("Other AI Team")
+        otherTeam.userId = null
+        otherTeam = teamRepository.put(otherTeam)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let oldPLS = createTestPlayerLeagueSeason(player, undefined, otherTeam, league, season)
+
+        assert.throws(
+            () => service.dropPlayer(team, player, season, new Date(season.startDate)),
+            /Player is not on this team./
+        )
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)._id, oldPLS._id)
+
+    })
+
+    it("should use persisted team ownership when signing a player", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Human Team", user)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        let date = new Date(season.startDate)
+        let salary = playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0)
+        giveTeamDiamonds(team, salary.toString())
+
+        // A stale team object must not override ownership.
+        team.userId = null
+        let assigned = service.signFreeAgent(team, player, season, date)
+
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.userId, user._id)
+
+        giveTeamDiamonds(team, playerService.getCostToDrop(playerService.get(player._id), TEST_GAMES, TEST_GAMES))
+        service.dropPlayer(team, player, season, date)
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, null)
+
+    })
+
+    it("should refund pending buy offers when signing fills an AI team's roster", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let sellerUser = createTestUser()
+        let sellerTeam = createTestTeam("Seller", sellerUser)
+        let bidPlayer = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(bidPlayer, sellerUser, sellerTeam, league, season)
+
+        for (let i = 0; i < DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize - 1; i++) {
+            createTestPlayerLeagueSeason(createTestPlayer(Position.CATCHER), undefined, team, league, season)
+        }
+
+        let freeAgent = createTestPlayer(Position.FIRST_BASE)
+        createTestPlayerLeagueSeason(freeAgent, undefined, undefined, league, season)
+        let date = new Date(season.startDate)
+        let salary = BigInt(playerService.getFreeAgentSalary(freeAgent.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        giveTeamDiamonds(team, (salary + 100n).toString())
+
+        let offer = service.createPrivatePlayerBuyOffer(team, sellerTeam, bidPlayer, "100", date)
+        assert.equal(offer.buyerUserId, null)
+        assert.equal(offer.buyerPaymentTeamId, team._id)
+
+        service.signFreeAgent(team, freeAgent, season, date)
+
+        let cancelled = service.get(offer._id)
+        assert.equal(cancelled.status, TeamMarketOfferStatus.CANCELLED)
+        assert.ok(cancelled.settlementTransactionId)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "100")
+        assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).length, DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+
+    })
+
+    it("should retain pending buy offers when an AI team still has roster space after signing", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+
+        let sellerUser = createTestUser()
+        let sellerTeam = createTestTeam("Seller", sellerUser)
+        let bidPlayer = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(bidPlayer, sellerUser, sellerTeam, league, season)
+
+        let freeAgent = createTestPlayer(Position.FIRST_BASE)
+        createTestPlayerLeagueSeason(freeAgent, undefined, undefined, league, season)
+        let date = new Date(season.startDate)
+        let salary = BigInt(playerService.getFreeAgentSalary(freeAgent.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        giveTeamDiamonds(team, (salary + 100n).toString())
+
+        let offer = service.createPrivatePlayerBuyOffer(team, sellerTeam, bidPlayer, "100", date)
+
+        service.signFreeAgent(team, freeAgent, season, date)
+
+        assert.equal(service.get(offer._id).status, TeamMarketOfferStatus.PENDING)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+
+    })
+
+    it("should replace a player on an AI team and charge both the release cost and signing price", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        let tls = createTestTeamLeagueSeason(team, league, season)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.CATCHER)
+        let oldPLS = createTestPlayerLeagueSeason(outgoing, undefined, team, league, season)
+        let freeAgent = createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
+        tls.lineups[0].order[0] = { _id: outgoing._id, position: Position.CATCHER }
+        teamLeagueSeasonService.put(tls)
+
+        let date = new Date(season.startDate)
+        let dropCost = BigInt(playerService.getCostToDrop(outgoing, TEST_GAMES, TEST_GAMES))
+        let signingCost = BigInt(playerService.getFreeAgentSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        giveTeamDiamonds(team, (dropCost + signingCost).toString())
+
+        let assigned = service.replacePlayer(team, outgoing, incoming, season, date)
+
+        assert.equal(assigned.playerId, incoming._id)
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.userId, null)
+        assert.equal(assigned.seasonIndex, freeAgent.seasonIndex + 1)
+        assert.equal(assigned.contractYear.salary, signingCost.toString())
+        assert.equal(assigned.askingPrice, null)
+        assert.ok(playerLeagueSeasonService.getById(oldPLS._id).endDate)
+        let released = playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)
+        assert.equal(released.teamId, null)
+        assert.equal(released.contractYear, null)
+        assert.ok(playerService.get(outgoing._id).completeContracts[0].years[0].complete)
+        assert.deepEqual(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).map(pls => pls.playerId), [incoming._id])
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+        let currentTLS = teamLeagueSeasonService.getByTeamSeason(team, season)
+        assert.ok(currentTLS.lineups[0].order.some(p => p._id == incoming._id))
+        assert.ok(!currentTLS.lineups[0].order.some(p => p._id == outgoing._id))
+
+    })
+
+    it("should replace a player on a full roster without exceeding roster capacity", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Full Team", user)
+        let tls = createTestTeamLeagueSeason(team, league, season)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(outgoing, user, team, league, season)
+        createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
+
+        let positions = [
+            Position.FIRST_BASE, Position.SECOND_BASE, Position.SHORTSTOP, Position.THIRD_BASE,
+            Position.LEFT_FIELD, Position.RIGHT_FIELD, Position.CENTER_FIELD,
+            Position.FIRST_BASE, Position.SECOND_BASE, Position.SHORTSTOP, Position.LEFT_FIELD, Position.RIGHT_FIELD
+        ]
+
+        for (let i = 0; i < DEFAULT_ROSTER_CONSTRAINTS.minPitchers; i++) {
+            positions.push(Position.PITCHER)
+        }
+
+        for (let position of positions) {
+            createTestPlayerLeagueSeason(createTestPlayer(position), user, team, league, season)
+        }
+
+        tls.lineups[0].order[0] = { _id: outgoing._id, position: Position.CATCHER }
+        teamLeagueSeasonService.put(tls)
+        giveTeamDiamonds(team, ethers.parseUnits("1000000000", "ether").toString())
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).length, DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+
+        let assigned = service.replacePlayer(team, outgoing, incoming, season, new Date(season.startDate))
+        let roster = playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
+
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.userId, user._id)
+        assert.equal(roster.length, DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+        assert.ok(roster.some(pls => pls.playerId == incoming._id))
+        assert.ok(!roster.some(pls => pls.playerId == outgoing._id))
+
+    })
+
+    it("should not release the outgoing player if the combined replacement cost is unaffordable", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Replacement Team", user)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.CATCHER)
+        let original = createTestPlayerLeagueSeason(outgoing, user, team, league, season)
+        let freeAgent = createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
+        let cost = BigInt(playerService.getCostToDrop(outgoing, TEST_GAMES, TEST_GAMES)) +
+            BigInt(playerService.getFreeAgentSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        let balance = (cost - 1n).toString()
+        giveTeamDiamonds(team, balance)
+
+        assert.throws(() => service.replacePlayer(team, outgoing, incoming, season, new Date(season.startDate)), /not have enough diamonds to replace/)
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)._id, original._id)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(incoming, season)._id, freeAgent._id)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), balance)
+
+    })
+
+    it("should roll back the release and signing if replacement fails after the roster changes", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Replacement Team", user)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.CATCHER)
+        let original = createTestPlayerLeagueSeason(outgoing, user, team, league, season)
+        let freeAgent = createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
+        let balance = ethers.parseUnits("1000000000", "ether").toString()
+        giveTeamDiamonds(team, balance)
+
+        let injectedService = service["teamLeagueSeasonService"]
+        let originalPut = injectedService.put
+
+        try {
+            injectedService.put = () => { throw new Error("Roster save failed.") }
+
+            assert.throws(() => service.replacePlayer(team, outgoing, incoming, season, new Date(season.startDate)), /Roster save failed/)
+        } finally {
+            injectedService.put = originalPut
+        }
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)._id, original._id)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(incoming, season)._id, freeAgent._id)
+        assert.equal(playerService.get(outgoing._id).contract.years[0].complete, false)
+        assert.equal(playerService.get(incoming._id).contract.startDate, undefined)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), balance)
+
+    })
+
+    it("should reject replacing a player with a player already under contract", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Replacement Team", user)
+        let otherUser = createTestUser()
+        let otherTeam = createTestTeam("Other Team", otherUser)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.CATCHER)
+        let original = createTestPlayerLeagueSeason(outgoing, user, team, league, season)
+        createTestPlayerLeagueSeason(incoming, otherUser, otherTeam, league, season)
+
+        assert.throws(() => service.replacePlayer(team, outgoing, incoming, season, new Date(season.startDate)), /not an available free agent/)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)._id, original._id)
+        assert.throws(() => service.replacePlayer(otherTeam, outgoing, incoming, season, new Date(season.startDate)), /not on this team/)
+
+    })
+
+    it("should reject a replacement that leaves a required roster position unfilled", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let user = createTestUser()
+        let team = createTestTeam("Replacement Team", user)
+        let outgoing = createTestPlayer(Position.CATCHER)
+        let incoming = createTestPlayer(Position.PITCHER)
+        let original = createTestPlayerLeagueSeason(outgoing, user, team, league, season)
+        let freeAgent = createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
+
+        assert.throws(() => service.replacePlayer(team, outgoing, incoming, season, new Date(season.startDate)), /required roster positions unfilled/)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)._id, original._id)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(incoming, season)._id, freeAgent._id)
+
+    })
+
+    it("should create and settle an offer between AI teams using the shared methods", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestTeam("AI Seller")
+        seller.userId = null
+        seller = teamRepository.put(seller)
+        let buyer = createTestTeam("AI Buyer")
+        buyer.userId = null
+        buyer = teamRepository.put(buyer)
+        let otherBuyer = createTestTeam("Other AI Buyer")
+        otherBuyer.userId = null
+        otherBuyer = teamRepository.put(otherBuyer)
+
+        createTestTeamLeagueSeason(buyer, league, season)
+        createTestTeamLeagueSeason(otherBuyer, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        let original = createTestPlayerLeagueSeason(player, undefined, seller, league, season)
+        let contract = playerService.get(player._id).contract
+        let date = new Date(season.startDate)
+        giveTeamDiamonds(buyer, "1000")
+        giveTeamDiamonds(otherBuyer, "1000")
+
+        let offer = service.createPrivatePlayerBuyOffer(buyer, seller, player, "200", date)
+        let competingOffer = service.createPrivatePlayerBuyOffer(otherBuyer, seller, player, "100", date)
+
+        assert.equal(offer.buyerUserId, null)
+        assert.equal(offer.sellerUserId, null)
+        assert.equal(offer.buyerPaymentTeamId, buyer._id)
+        assert.equal(offer.sellerPaymentTeamId, seller._id)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "800")
+
+        assert.throws(() => service.createPrivatePlayerBuyOffer(buyer, seller, player, "300", date), /Buyer already has a pending offer/)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "800")
+
+        assert.throws(() => service.acceptAndProcessTeamMarketOffer(otherBuyer, offer, date), /Not authorized./)
+
+        let accepted = service.acceptAndProcessTeamMarketOffer(seller, offer, date)
+        let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+
+        assert.equal(accepted.status, TeamMarketOfferStatus.PROCESSED)
+        assert.equal(current.teamId, buyer._id)
+        assert.equal(current.userId, null)
+        assert.deepEqual(current.contractYear, original.contractYear)
+        assert.deepEqual(playerService.get(player._id).contract, contract)
+        assert.equal(service.get(competingOffer._id).status, TeamMarketOfferStatus.CANCELLED)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, seller._id), "200")
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "800")
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, otherBuyer._id), "1000")
+        assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(seller, season).length, 0)
+
+    })
+
+    it("should not permit one AI team to sell another AI team's player", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestTeam("AI Seller")
+        seller.userId = null
+        seller = teamRepository.put(seller)
+        let wrongSeller = createTestTeam("Other AI Seller")
+        wrongSeller.userId = null
+        wrongSeller = teamRepository.put(wrongSeller)
+        let buyer = createTestTeam("Buyer")
+
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, seller, league, season)
+        createTestTeamLeagueSeason(buyer, league, season)
+        giveTeamDiamonds(buyer, "1000")
+
+        assert.throws(
+            () => service.createPrivatePlayerBuyOffer(buyer, wrongSeller, player, "100", new Date(season.startDate)),
+            /Player is not owned by the seller./
+        )
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "1000")
+
+    })
+
+    it("should allow a human player to buy a player from an AI team", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestTeam("AI Seller")
+        seller.userId = null
+        seller = teamRepository.put(seller)
+        let buyerUser = createTestUser()
+        let buyer = createTestTeam("Human Buyer", buyerUser)
+        createTestTeamLeagueSeason(buyer, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, seller, league, season)
+        giveTeamDiamonds(buyer, "1000")
+
+        let offer = service.createPlayerBuyOffer(buyerUser, player, "100")
+        assert.equal(offer.sellerUserId, null)
+        assert.equal(offer.buyerUserId, buyerUser._id)
+
+        service.acceptAndProcessTeamMarketOffer(seller, offer, new Date(season.startDate))
+
+        let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
+        assert.equal(current.teamId, buyer._id)
+        assert.equal(current.userId, buyerUser._id)
+
+    })
+
+    it("should allow a human seller to accept an AI team's highest bid", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let sellerUser = createTestUser()
+        let seller = createTestTeam("Human Seller", sellerUser)
+        let buyer = createTestTeam("AI Buyer")
+        buyer.userId = null
+        buyer = teamRepository.put(buyer)
+        let otherBuyer = createTestTeam("Human Buyer")
+
+        createTestTeamLeagueSeason(buyer, league, season)
+        createTestTeamLeagueSeason(otherBuyer, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, sellerUser, seller, league, season)
+        giveTeamDiamonds(buyer, "1000")
+        giveTeamDiamonds(otherBuyer, "1000")
+        let date = new Date(season.startDate)
+
+        let lowerBid = service.createPrivatePlayerBuyOffer(otherBuyer, seller, player, "100", date)
+        let higherBid = service.createPrivatePlayerBuyOffer(buyer, seller, player, "200", date)
+
+        let accepted = service.acceptHighestPlayerBuyOffer(sellerUser, player, lowerBid, date)
+        assert.equal(accepted._id, higherBid._id)
+        assert.equal(service.get(lowerBid._id).status, TeamMarketOfferStatus.CANCELLED)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, buyer._id)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, otherBuyer._id), "1000")
+
+    })
+
+    it("should cancel an AI team's offer when the player is released", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestTeam("AI Seller")
+        seller.userId = null
+        seller = teamRepository.put(seller)
+        let buyer = createTestTeam("AI Buyer")
+        buyer.userId = null
+        buyer = teamRepository.put(buyer)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, seller, league, season)
+        createTestTeamLeagueSeason(buyer, league, season)
+        giveTeamDiamonds(buyer, "1000")
+        giveTeamDiamonds(seller, playerService.getCostToDrop(player, TEST_GAMES, TEST_GAMES))
+        let date = new Date(season.startDate)
+
+        let offer = service.createPrivatePlayerBuyOffer(buyer, seller, player, "100", date)
+        service.dropPlayer(seller, player, season, date)
+
+        assert.equal(service.get(offer._id).status, TeamMarketOfferStatus.CANCELLED)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "1000")
+
+    })
+
+    it("should expire private buy offers after seven simulation days and refund escrow exactly once", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestUser()
+        let buyer = createTestUser()
+        let sellerTeam = createTestTeam("Seller", seller)
+        let buyerTeam = createTestTeam("Buyer", buyer)
+        createTestTeamLeagueSeason(buyerTeam, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, seller, sellerTeam, league, season)
+        let laterPlayer = createTestPlayer(Position.FIRST_BASE)
+        createTestPlayerLeagueSeason(laterPlayer, seller, sellerTeam, league, season)
+        giveTeamDiamonds(buyerTeam, "1000")
+
+        let date = new Date(season.startDate)
+        let expires = dayjs(date).add(7, "day").toDate()
+        let first = service.createPrivatePlayerBuyOffer(buyerTeam, sellerTeam, player, "100", date)
+        let later = service.createPrivatePlayerBuyOffer(buyerTeam, sellerTeam, laterPlayer, "200", dayjs(date).add(1, "day").toDate())
+        let listing = service.createPlayerSaleListing(seller, player, "300")
+
+        assert.equal(first.expires, expires.toISOString())
+        assert.equal(listing.expires, null)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id), "700")
+        assert.equal(service.cancelExpiredMarketOffers(new Date(expires.getTime() - 1)).length, 0)
+        assert.throws(() => service.acceptAndProcessTeamMarketOffer(sellerTeam, first, expires), /offer has expired/)
+
+        let cancelled = service.cancelExpiredMarketOffers(expires)
+
+        assert.deepEqual(cancelled.map(offer => offer._id), [first._id])
+        assert.equal(service.get(first._id).status, TeamMarketOfferStatus.CANCELLED)
+        assert.ok(service.get(first._id).settlementTransactionId)
+        assert.equal(service.get(later._id).status, TeamMarketOfferStatus.PENDING)
+        assert.equal(service.get(listing._id).status, TeamMarketOfferStatus.PENDING)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id), "800")
+        assert.equal(service.cancelExpiredMarketOffers(expires).length, 0)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id), "800")
+
+        service.cleanUpCancelledMarketOffers()
+
+        assert.equal(service.get(first._id), undefined)
+        assert.equal(service.get(later._id).status, TeamMarketOfferStatus.PENDING)
+        assert.equal(service.get(listing._id).status, TeamMarketOfferStatus.PENDING)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id), "800")
+
+    })
+
+    it("should preserve completed offers and cancelled offers without a recorded settlement", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let seller = createTestUser()
+        let buyer = createTestUser()
+        let sellerTeam = createTestTeam("Seller", seller)
+        let buyerTeam = createTestTeam("Buyer", buyer)
+        createTestTeamLeagueSeason(buyerTeam, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, seller, sellerTeam, league, season)
+        giveTeamDiamonds(buyerTeam, "1000")
+
+        let date = new Date(season.startDate)
+        let offer = service.createPrivatePlayerBuyOffer(buyerTeam, sellerTeam, player, "100", date)
+        let completed = service.acceptAndProcessTeamMarketOffer(sellerTeam, offer, date)
+        let unsettled = service.put({
+            ...completed,
+            _id: uuidv4(),
+            status: TeamMarketOfferStatus.CANCELLED,
+            settlementTransactionId: null
+        })
+
+        service.cancelExpiredMarketOffers(dayjs(date).add(8, "day").toDate())
+        service.cleanUpCancelledMarketOffers()
+
+        assert.equal(service.get(completed._id).status, TeamMarketOfferStatus.PROCESSED)
+        assert.equal(service.get(unsettled._id).status, TeamMarketOfferStatus.CANCELLED)
+
     })
 
     function createTestUser(): User {
@@ -2823,9 +3497,11 @@ describe("TeamTransactionService", () => {
 
     function createTestSeason(): Season {
 
+        simulationDate = new Date(2030, 0, ++seasonIndex)
+
         return seasonRepository.put({
             _id: uuidv4(),
-            startDate: new Date(2030, 0, ++seasonIndex).toISOString(),
+            startDate: simulationDate.toISOString(),
             endDate: new Date(2030, 0, seasonIndex + TEST_GAMES - 1).toISOString(),
             isComplete: false,
             isInitialized: true,
@@ -2847,7 +3523,7 @@ describe("TeamTransactionService", () => {
             mintKey: null,
             longTermRating: { rating: 1500, ratingDeviation: 350, volatility: 0.06 },
             seasonRating: { rating: 1500, ratingDeviation: 350, volatility: 0.06 },
-            developmentStrategy: { budgetPercent: 50 },
+            developmentStrategy: { budgetPercent: 25 },
             colors: { color1: "#000000", color2: "#ffffff" },
             lastGamePlayed: null,
             lastUpdated: null,
@@ -2959,6 +3635,7 @@ describe("TeamTransactionService", () => {
             askingPrice: team ? null : Number(BigInt(player.contract.years[0].salary)) / 1e18,
             primaryPosition: player.primaryPosition,
             overallRating: player.overallRating,
+            ratingHistory: playerLeagueSeasonService.createRatingHistory(player, 1),
             pitchRatings: player.pitchRatings,
             hittingRatings: player.hittingRatings,
             potentialOverallRating: player.potentialOverallRating,
@@ -2968,6 +3645,12 @@ describe("TeamTransactionService", () => {
             age: player.age,
             startDate: new Date(season.startDate).toISOString(),
             endDate: null,
+            seasonStats: {
+                //@ts-ignore
+                hitting: statService.mergeHitResultsToStatLine({}, {}),
+                //@ts-ignore
+                pitching: statService.mergePitchResultsToStatLine({}, {})
+            },
             stats: {
                 //@ts-ignore
                 hitting: statService.mergeHitResultsToStatLine({}, {}),

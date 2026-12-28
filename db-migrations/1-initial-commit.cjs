@@ -95,17 +95,11 @@ CREATE TABLE IF NOT EXISTS "web_session" (
 
 CREATE TABLE IF NOT EXISTS "game" (
     "_id" TEXT NOT NULL,
+    "seed" INTEGER DEFAULT NULL,
     "away" json DEFAULT NULL,
     "home" json DEFAULT NULL,
-    "count" json DEFAULT NULL,
     "score" json DEFAULT NULL,
-    "halfInnings" json DEFAULT NULL,
-    "playIndex" INTEGER NOT NULL,
-    "pitchEnvironmentTarget" json DEFAULT NULL,
-    "summary" json DEFAULT NULL,
-    "currentInning" INTEGER DEFAULT NULL,
     "isStarted" INTEGER DEFAULT NULL,
-    "isTopInning" INTEGER DEFAULT NULL,
     "isComplete" INTEGER DEFAULT NULL,
     "isFinished" INTEGER DEFAULT NULL,
     "seasonId" TEXT NOT NULL,
@@ -118,7 +112,6 @@ CREATE TABLE IF NOT EXISTS "game" (
     "currentSimDate" TEXT DEFAULT NULL,
     "startDate" TEXT DEFAULT NULL,
     "gameDate" TEXT DEFAULT NULL,
-    "substitutions" JSON DEFAULT NULL,
     "useDH" INTEGER DEFAULT 0,
     "lastUpdated" TEXT DEFAULT NULL,
     "dateCreated" TEXT DEFAULT NULL,
@@ -130,6 +123,16 @@ CREATE TABLE IF NOT EXISTS "game" (
     CONSTRAINT "game_ibfk_6" FOREIGN KEY ("seasonId") REFERENCES "season" ("_id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE INDEX IF NOT EXISTS "idx_game_season_league_standings"
+    ON "game" (
+        "seasonId",
+        "leagueId",
+        "winningTeamId",
+        "losingTeamId",
+        "isComplete"
+    );
+
+
 CREATE TABLE IF NOT EXISTS "game_team" (
     "gameId" TEXT NOT NULL,
     "teamId" TEXT NOT NULL,
@@ -138,16 +141,6 @@ CREATE TABLE IF NOT EXISTS "game_team" (
     PRIMARY KEY ("gameId","teamId"),
     CONSTRAINT "game_team_ibfk_1" FOREIGN KEY ("gameId") REFERENCES "game" ("_id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "game_team__ibfk_2" FOREIGN KEY ("teamId") REFERENCES "team" ("_id") ON DELETE CASCADE ON UPDATE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS "game_player" (
-    "gameId" TEXT NOT NULL,
-    "playerId" TEXT NOT NULL,
-    "createdAt" TEXT NOT NULL,
-    "updatedAt" TEXT NOT NULL,
-    PRIMARY KEY ("gameId","playerId"),
-    CONSTRAINT "game_player_ibfk_1" FOREIGN KEY ("gameId") REFERENCES "game" ("_id") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "game_player__ibfk_2" FOREIGN KEY ("playerId") REFERENCES "player" ("_id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS "image" (
@@ -250,8 +243,10 @@ CREATE TABLE IF NOT EXISTS "player_league_season" (
     "age" INTEGER NOT NULL,
     "startDate" TEXT DEFAULT NULL,
     "endDate" TEXT DEFAULT NULL,
+    "tradeStrategy" JSON DEFAULT NULL,
     "contractYear" json DEFAULT NULL,
     "askingPrice" REAL DEFAULT NULL,    
+    "ratingHistory" json NOT NULL,
     "overallRating" REAL NOT NULL,
     "pitchRatings" json NOT NULL,
     "hittingRatings" json NOT NULL,
@@ -259,6 +254,7 @@ CREATE TABLE IF NOT EXISTS "player_league_season" (
     "potentialPitchRatings" json NOT NULL,
     "potentialHittingRatings" json NOT NULL,
     "percentileRatings" JSON NULL DEFAULT NULL,
+    "seasonStats" json NOT NULL,
     "stats" json NOT NULL,
     "lastUpdated" TEXT DEFAULT NULL,
     "dateCreated" TEXT DEFAULT NULL,
@@ -489,131 +485,6 @@ CREATE TABLE IF NOT EXISTS "team_mint_pass" (
     PRIMARY KEY ("_id")
 );
 
-CREATE TABLE IF NOT EXISTS "game_hit_result" (
-    "gameId" TEXT NOT NULL,
-    "teamId" TEXT NOT NULL,
-    "playerId" TEXT NOT NULL,
-    "age" INTEGER NOT NULL,
-    "teamWins" INTEGER NOT NULL,
-    "teamLosses" INTEGER NOT NULL,
-    "pa" INTEGER NOT NULL,
-    "atBats" INTEGER NOT NULL,
-    "hits" INTEGER NOT NULL,
-    "singles" INTEGER NOT NULL,
-    "doubles" INTEGER NOT NULL,
-    "triples" INTEGER NOT NULL,
-    "homeRuns" INTEGER NOT NULL,
-    "runs" INTEGER NOT NULL,
-    "rbi" INTEGER NOT NULL,
-    "bb" INTEGER NOT NULL,
-    "sbAttempts" INTEGER NOT NULL,
-    "sb" INTEGER NOT NULL,
-    "cs" INTEGER NOT NULL,
-    "hbp" INTEGER NOT NULL,
-    "so" INTEGER NOT NULL,
-    "lob" INTEGER NOT NULL,
-    "sacBunts" INTEGER NOT NULL,
-    "sacFlys" INTEGER NOT NULL,
-    "groundOuts" INTEGER NOT NULL,
-    "flyOuts" INTEGER NOT NULL,
-    "lineOuts" INTEGER NOT NULL,
-    "outs" INTEGER NOT NULL,
-    "groundBalls" INTEGER NOT NULL,
-    "lineDrives" INTEGER NOT NULL,
-    "flyBalls" INTEGER NOT NULL,
-    "gidp" INTEGER NOT NULL,
-    "po" INTEGER NOT NULL,
-    "assists" INTEGER NOT NULL,
-    "outfieldAssists" INTEGER NOT NULL,
-    "csDefense" INTEGER NOT NULL,
-    "doublePlays" INTEGER NOT NULL,
-    "e" INTEGER NOT NULL,
-    "passedBalls" INTEGER NOT NULL,
-    "wpa" REAL DEFAULT NULL,
-    "pitches" INTEGER NOT NULL,
-    "balls" INTEGER NOT NULL,
-    "strikes" INTEGER NOT NULL,
-    "fouls" INTEGER NOT NULL,
-    "inZone" INTEGER NOT NULL,
-    "swings" INTEGER NOT NULL,
-    "swingAtBalls" INTEGER NOT NULL,
-    "swingAtStrikes" INTEGER NOT NULL,
-    "ballsInPlay" INTEGER NOT NULL,
-    "inZoneContact" INTEGER NOT NULL,
-    "outZoneContact" INTEGER NOT NULL,
-    "totalPitchQuality" INTEGER NOT NULL,
-    "totalPitchPowerQuality" INTEGER NOT NULL,
-    "totalPitchLocationQuality" INTEGER NOT NULL,
-    "totalPitchMovementQuality" INTEGER NOT NULL,
-    "overallRatingBefore" REAL DEFAULT NULL,
-    "overallRatingAfter" REAL DEFAULT NULL,
-    "careerStats" json DEFAULT NULL,
-    "startDate" TEXT DEFAULT NULL,
-    "lastUpdated" TEXT DEFAULT NULL,
-    "dateCreated" TEXT DEFAULT NULL,
-    PRIMARY KEY ("gameId","playerId")
-);
-
-CREATE TABLE IF NOT EXISTS "game_pitch_result" (
-    "gameId" TEXT NOT NULL,
-    "teamId" TEXT NOT NULL,
-    "playerId" TEXT NOT NULL,
-    "age" INTEGER NOT NULL,
-    "teamWins" INTEGER NOT NULL,
-    "teamLosses" INTEGER NOT NULL,
-    "starts" INTEGER NOT NULL,
-    "wins" INTEGER NOT NULL,
-    "losses" INTEGER NOT NULL,
-    "saves" INTEGER NOT NULL,
-    "bs" INTEGER NOT NULL,
-    "outs" INTEGER NOT NULL,
-    "er" INTEGER NOT NULL,
-    "so" INTEGER NOT NULL,
-    "hits" INTEGER NOT NULL,
-    "bb" INTEGER NOT NULL,
-    "sho" INTEGER NOT NULL,
-    "cg" INTEGER NOT NULL,
-    "hbp" INTEGER NOT NULL,
-    "singles" INTEGER NOT NULL,
-    "doubles" INTEGER NOT NULL,
-    "triples" INTEGER NOT NULL,
-    "battersFaced" INTEGER NOT NULL,
-    "atBats" INTEGER NOT NULL,
-    "runs" INTEGER NOT NULL,
-    "homeRuns" INTEGER NOT NULL,
-    "groundOuts" INTEGER NOT NULL,
-    "flyOuts" INTEGER NOT NULL,
-    "lineOuts" INTEGER NOT NULL,
-    "groundBalls" INTEGER NOT NULL,
-    "lineDrives" INTEGER NOT NULL,
-    "flyBalls" INTEGER NOT NULL,
-    "sacFlys" INTEGER NOT NULL,
-    "wpa" REAL DEFAULT NULL,
-    "wildPitches" INTEGER NOT NULL,
-    "pitches" INTEGER NOT NULL,
-    "strikes" INTEGER NOT NULL,
-    "balls" INTEGER NOT NULL,
-    "fouls" INTEGER NOT NULL,
-    "inZone" INTEGER NOT NULL,
-    "swings" INTEGER NOT NULL,
-    "swingAtBalls" INTEGER NOT NULL,
-    "swingAtStrikes" INTEGER NOT NULL,
-    "ballsInPlay" INTEGER NOT NULL,
-    "inZoneContact" INTEGER NOT NULL,
-    "outZoneContact" INTEGER NOT NULL,
-    "totalPitchQuality" INTEGER NOT NULL,
-    "totalPitchPowerQuality" INTEGER NOT NULL,
-    "totalPitchLocationQuality" INTEGER NOT NULL,
-    "totalPitchMovementQuality" INTEGER NOT NULL,
-    "overallRatingBefore" REAL DEFAULT NULL,
-    "overallRatingAfter" REAL DEFAULT NULL,
-    "careerStats" json DEFAULT NULL,
-    "startDate" TEXT DEFAULT NULL,
-    "lastUpdated" TEXT DEFAULT NULL,
-    "dateCreated" TEXT DEFAULT NULL,
-    PRIMARY KEY ("gameId","playerId")
-);
-
 CREATE TABLE IF NOT EXISTS "team_queue" (
     "_id" TEXT NOT NULL,
     "teamId" TEXT NOT NULL,
@@ -654,7 +525,7 @@ CREATE TABLE IF NOT EXISTS "notification" (
 CREATE TABLE IF NOT EXISTS "team_market_offer" (
     "_id" TEXT NOT NULL PRIMARY KEY,
     "buyerUserId" TEXT DEFAULT NULL,
-    "sellerUserId" TEXT NOT NULL,
+    "sellerUserId" TEXT DEFAULT NULL,
     "buyerPaymentTeamId" TEXT DEFAULT NULL,
     "sellerPaymentTeamId" TEXT NOT NULL,
     "salePlayerId" TEXT NOT NULL,
@@ -676,6 +547,11 @@ CREATE TABLE IF NOT EXISTS "team_market_offer" (
     UNIQUE (pendingSaleListingPlayerId),
     UNIQUE (pendingBuyOfferBuyerUserId, pendingBuyOfferPlayerId)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS "idx_team_market_offer_pending_buyer_team_player"
+    ON "team_market_offer" (buyerPaymentTeamId, salePlayerId)
+    WHERE status = 'PENDING' AND buyerPaymentTeamId IS NOT NULL;
+
 
 CREATE TABLE IF NOT EXISTS "ladder_challenge" (
     "_id" TEXT NOT NULL PRIMARY KEY,
@@ -715,12 +591,6 @@ CREATE INDEX IF NOT EXISTS "idx_game_team_game_team_gameId"
 
 CREATE INDEX IF NOT EXISTS "idx_game_team_game_team_teamId"
     ON "game_team" ("teamId");
-
-CREATE INDEX IF NOT EXISTS "idx_game_player_game_player_gameId"
-    ON "game_player" ("gameId");
-
-CREATE INDEX IF NOT EXISTS "idx_game_player_game_player_teamId"
-    ON "game_player" ("playerId");
 
 CREATE INDEX IF NOT EXISTS "idx_owner_diamondBalanceDecimal"
     ON "owner" (CAST(diamondBalanceDecimal AS REAL));
@@ -797,24 +667,6 @@ CREATE INDEX IF NOT EXISTS "idx_team_league_season_cityId"
 CREATE INDEX IF NOT EXISTS "idx_transaction_block-number-transaction-index"
     ON "transaction" ("blockNumber","transactionIndex");
 
-CREATE INDEX IF NOT EXISTS "idx_game_hit_result_playerId"
-    ON "game_hit_result" ("playerId");
-
-CREATE INDEX IF NOT EXISTS "idx_game_hit_result_startDate"
-    ON "game_hit_result" ("startDate");
-
-CREATE INDEX IF NOT EXISTS "idx_game_hit_result_playerId_startDate"
-    ON "game_hit_result" ("playerId", "startDate");
-
-CREATE INDEX IF NOT EXISTS "idx_game_pitch_result_playerId"
-    ON "game_pitch_result" ("playerId");
-
-CREATE INDEX IF NOT EXISTS "idx_game_pitch_result_startDate"
-    ON "game_pitch_result" ("startDate");
-
-CREATE INDEX IF NOT EXISTS "idx_game_pitch_result_playerId_startDate"
-    ON "game_pitch_result" ("playerId", "startDate");
-
 CREATE INDEX IF NOT EXISTS "idx_notification_pending"
     ON "notification" (status, channel, dateCreated);
 
@@ -846,46 +698,46 @@ CREATE INDEX IF NOT EXISTS "idx_cov_league_season_pos_team__age"
     ON "player_league_season" (leagueId, seasonId, primaryPosition, teamId, age);
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_ops"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.ops') AS REAL)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.ops') AS REAL)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_avg"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.avg') AS REAL)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.avg') AS REAL)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_obp"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.obp') AS REAL)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.obp') AS REAL)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_slg"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.slg') AS REAL)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.slg') AS REAL)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_homeRuns"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.homeRuns') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.homeRuns') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_runs"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.runs') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.runs') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_hits"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.hits') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.hits') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_hit_rbi"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.hitting.rbi') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.hitting.rbi') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_era"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CASE WHEN json_extract(stats, '$.pitching.era') IS NULL OR json_extract(stats, '$.pitching.era') IN ('Infinity', 'NaN', 'null') THEN 999.999 ELSE CAST(json_extract(stats, '$.pitching.era') AS REAL) END));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CASE WHEN json_extract(seasonStats, '$.pitching.era') IS NULL OR json_extract(seasonStats, '$.pitching.era') IN ('Infinity', 'NaN', 'null') THEN 999.999 ELSE CAST(json_extract(seasonStats, '$.pitching.era') AS REAL) END));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_wpa"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.pitching.wpa') AS REAL)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.pitching.wpa') AS REAL)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_so"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.pitching.so') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.pitching.so') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_bb"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.pitching.bb') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.pitching.bb') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_wins"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.pitching.wins') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.pitching.wins') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_sort_pit_outs"
-    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(stats, '$.pitching.outs') AS INTEGER)));
+    ON "player_league_season" (seasonId, primaryPosition, teamId, (CAST(json_extract(seasonStats, '$.pitching.outs') AS INTEGER)));
 
 CREATE INDEX IF NOT EXISTS "idx_block_number"
     ON "block" (number);

@@ -7,7 +7,8 @@ import { getContainer } from "../inversify.config.js"
 import { SchemaService } from "../../src/service/data/schema-service.js"
 import { PlayerLeagueSeasonRepository } from "../../src/repository/player-league-season-repository.js"
 import type { PlayerLeagueSeason, Player, Season, Team, League, User } from "../../src/repository/dtos.js"
-import type { ContractYear, PlayerContract, PlayerStatLines } from "../../src/service/enums.js"
+import { PlayerTradeStatus } from "../../src/service/enums.js"
+import type { ContractYear, PlayerContract, PlayerStatLines, PlayerTradeStrategy } from "../../src/service/enums.js"
 
 
 describe("PlayerLeagueSeasonRepository", () => {
@@ -40,6 +41,7 @@ describe("PlayerLeagueSeasonRepository", () => {
             endDate: null,
             contractYear: null,
             askingPrice: null,
+            ratingHistory: { overallRating: [[1, 60]], pitchRatings: { $present: [[1, true]], power: [[1, 50]] }, hittingRatings: { $present: [[1, true]], speed: [[1, 60]] } },
             overallRating: 60,
             pitchRatings: {
                 power: 50
@@ -55,6 +57,11 @@ describe("PlayerLeagueSeasonRepository", () => {
                 speed: 75
             },
             percentileRatings: null,
+            seasonStats: {
+                hitting: {
+                    hits: 15
+                }
+            } as PlayerStatLines,
             stats: {
                 hitting: {
                     hits: 5
@@ -118,6 +125,8 @@ describe("PlayerLeagueSeasonRepository", () => {
         const input = fixture()
         const saved = repository.put(input)
 
+        assert.deepEqual(saved.ratingHistory, input.ratingHistory)
+        assert.deepEqual(saved.seasonStats, input.seasonStats)
         assert.deepEqual(saved.stats, input.stats)
         assert.deepEqual(saved.pitchRatings, input.pitchRatings)
         assert.deepEqual(saved.hittingRatings, input.hittingRatings)
@@ -129,11 +138,14 @@ describe("PlayerLeagueSeasonRepository", () => {
         assert.equal(saved.percentileRatings, null)
         assert.equal(saved.contractYear, null)
         assert.equal(saved.askingPrice, null)
+        assert.equal(saved.tradeStrategy, null)
         assert.ok(saved.dateCreated)
         assert.ok(saved.lastUpdated)
 
         const fetched = repository.getById(saved._id!)!
 
+        assert.deepEqual(fetched.ratingHistory, input.ratingHistory)
+        assert.deepEqual(fetched.seasonStats, input.seasonStats)
         assert.deepEqual(fetched.stats, input.stats)
         assert.equal(fetched.player?.fullName, "Bob Smith")
         assert.equal(fetched.player?.displayName, "B. Smith")
@@ -142,6 +154,7 @@ describe("PlayerLeagueSeasonRepository", () => {
         assert.equal(fetched.player?.completeContracts, null)
         assert.equal(fetched.contractYear, null)
         assert.equal(fetched.askingPrice, null)
+        assert.equal(fetched.tradeStrategy, null)
         assert.equal(fetched.season?._id, season._id)
         assert.equal(fetched.team, null)
         assert.equal(fetched.league, null)
@@ -553,6 +566,13 @@ describe("PlayerLeagueSeasonRepository", () => {
             ...fixture(),
             seasonId: "missing"
         }), /FOREIGN KEY constraint failed/)
+    })
+
+    it("requires seasonStats", () => {
+        assert.throws(() => repository.put({
+            ...fixture(),
+            seasonStats: null as unknown as PlayerStatLines
+        }), /NOT NULL constraint failed/)
     })
 
     it("requires stats", () => {
@@ -1005,6 +1025,109 @@ describe("PlayerLeagueSeasonRepository", () => {
         assert.deepEqual(third, [])
     })
 
+    it("persists trade strategies for players on AI teams", () => {
+
+        const input = fixture()
+        input.teamId = team._id
+        input.leagueId = league._id
+
+        const strategy: PlayerTradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: "2000-02-01"
+        }
+
+        input.tradeStrategy = strategy
+
+        const saved = repository.put(input)
+        const fetched = repository.getById(saved._id)!
+
+        assert.deepEqual(saved.tradeStrategy, strategy)
+        assert.deepEqual(fetched.tradeStrategy, strategy)
+        assert.equal(fetched.userId, null)
+        assert.equal(fetched.teamId, team._id)
+    })
+
+    it("updates and clears a player's trade strategy", () => {
+
+        const input = fixture()
+        input.teamId = team._id
+        input.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: "2000-02-01"
+        }
+
+        const saved = repository.put(input)
+
+        saved.tradeStrategy = {
+            status: PlayerTradeStatus.RETAIN,
+            availableSince: null
+        }
+
+        repository.put(saved)
+
+        assert.deepEqual(repository.getById(saved._id)?.tradeStrategy, saved.tradeStrategy)
+
+        saved.tradeStrategy = null
+
+        repository.put(saved)
+
+        assert.equal(repository.getById(saved._id)?.tradeStrategy, null)
+    })
+
+    it("does not carry a former team's trade strategy into a new assignment", () => {
+
+        const first = fixture()
+        first.teamId = team._id
+        first.leagueId = league._id
+        first.endDate = "2000-02-10"
+        first.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: "2000-02-01"
+        }
+
+        repository.put(first)
+
+        const next = fixture("pls-2", 1)
+        next.teamId = otherTeam._id
+        next.leagueId = league._id
+        next.startDate = "2000-02-10"
+
+        repository.put(next)
+
+        const current = repository.getMostRecentByPlayerSeason(player, season)!
+
+        assert.equal(current._id, next._id)
+        assert.equal(current.tradeStrategy, null)
+        assert.deepEqual(repository.getById(first._id)?.tradeStrategy, first.tradeStrategy)
+    })
+
+    it("preserves the latest trade strategy during stale game field updates", () => {
+
+        const input = fixture()
+        input.teamId = team._id
+
+        const stale = repository.put(input)
+
+        const strategy: PlayerTradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: "2000-02-01"
+        }
+
+        repository.put({
+            ...stale,
+            tradeStrategy: strategy
+        })
+
+        stale.overallRating = 90
+
+        repository.updateGameFields([stale])
+
+        const fetched = repository.getById(stale._id)!
+
+        assert.equal(fetched.overallRating, 90)
+        assert.deepEqual(fetched.tradeStrategy, strategy)
+    })
+
     it("updates game fields in a batch", () => {
 
         const first = repository.put(fixture())
@@ -1012,12 +1135,16 @@ describe("PlayerLeagueSeasonRepository", () => {
         repository.updateGameFields([
             {
                 ...first,
-                overallRating: 90
+                overallRating: 90,
+                seasonStats: { hitting: { hits: 20 } } as PlayerStatLines,
+                stats: { hitting: { hits: 10 } } as PlayerStatLines
             },
             fixture("pls-2", 1)
         ])
 
         assert.equal(repository.getById("pls-1")?.overallRating, 90)
+        assert.equal(repository.getById("pls-1")?.seasonStats.hitting.hits, 20)
+        assert.equal(repository.getById("pls-1")?.stats.hitting.hits, 10)
         assert.ok(repository.getById("pls-2"))
 
         repository.updateGameFields([])

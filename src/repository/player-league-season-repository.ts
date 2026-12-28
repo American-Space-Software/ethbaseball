@@ -88,19 +88,19 @@ const SELECT_WITH_ASSOCIATIONS = `
 const INSERT_FIELDS = `
     _id, playerId, leagueId, seasonId, teamId, userId,
     seasonIndex, primaryPosition, age, startDate, endDate,
-    contractYear, askingPrice,
-    overallRating, pitchRatings, hittingRatings,
+    contractYear, askingPrice, tradeStrategy,
+    overallRating, pitchRatings, hittingRatings, ratingHistory,
     potentialOverallRating, potentialPitchRatings, potentialHittingRatings,
-    percentileRatings, stats, lastUpdated, dateCreated
+    percentileRatings, seasonStats, stats, lastUpdated, dateCreated
 `
 
 const INSERT_VALUES = `
     @_id, @playerId, @leagueId, @seasonId, @teamId, @userId,
     @seasonIndex, @primaryPosition, @age, @startDate, @endDate,
-    @contractYear, @askingPrice,
-    @overallRating, @pitchRatings, @hittingRatings,
+    @contractYear, @askingPrice, @tradeStrategy,
+    @overallRating, @pitchRatings, @hittingRatings, @ratingHistory,
     @potentialOverallRating, @potentialPitchRatings, @potentialHittingRatings,
-    @percentileRatings, @stats, @lastUpdated, @dateCreated
+    @percentileRatings, @seasonStats, @stats, @lastUpdated, @dateCreated
 `
 
 const UPDATE_FIELDS = `
@@ -116,13 +116,16 @@ const UPDATE_FIELDS = `
     endDate = excluded.endDate,
     contractYear = excluded.contractYear,
     askingPrice = excluded.askingPrice,
+    tradeStrategy = excluded.tradeStrategy,
     overallRating = excluded.overallRating,
     pitchRatings = excluded.pitchRatings,
     hittingRatings = excluded.hittingRatings,
+    ratingHistory = excluded.ratingHistory,
     potentialOverallRating = excluded.potentialOverallRating,
     potentialPitchRatings = excluded.potentialPitchRatings,
     potentialHittingRatings = excluded.potentialHittingRatings,
     percentileRatings = excluded.percentileRatings,
+    seasonStats = excluded.seasonStats,
     stats = excluded.stats,
     lastUpdated = excluded.lastUpdated
 `
@@ -132,10 +135,12 @@ const GAME_UPDATE_FIELDS = `
     overallRating = excluded.overallRating,
     pitchRatings = excluded.pitchRatings,
     hittingRatings = excluded.hittingRatings,
+    ratingHistory = excluded.ratingHistory,
     potentialOverallRating = excluded.potentialOverallRating,
     potentialPitchRatings = excluded.potentialPitchRatings,
     potentialHittingRatings = excluded.potentialHittingRatings,
     percentileRatings = excluded.percentileRatings,
+    seasonStats = excluded.seasonStats,
     stats = excluded.stats,
     lastUpdated = excluded.lastUpdated
 `
@@ -148,7 +153,7 @@ class PlayerLeagueSeasonRepository {
 
     public create(data: Create<PlayerLeagueSeason>): PlayerLeagueSeason {
         const _id = randomUUID()
-        const now = new Date().toISOString()
+        const now = new Date(new Date().toUTCString()).toISOString()
 
         return this.database.transaction(() => {
             if (this.getById(_id)) throw new Error("PlayerLeagueSeason already exists.")
@@ -168,13 +173,13 @@ class PlayerLeagueSeasonRepository {
             VALUES (${INSERT_VALUES})
             ON CONFLICT(_id) DO UPDATE SET ${UPDATE_FIELDS}
             RETURNING *
-        `).get(this.toRow(pls, new Date().toISOString())) as PlayerLeagueSeasonRow
+        `).get(this.toRow(pls, new Date(new Date().toUTCString()).toISOString())) as PlayerLeagueSeasonRow
 
         return this.map(row)
     }
 
     public updateGameFields(plss: PlayerLeagueSeason[]): void {
-        const now = new Date().toISOString()
+        const now = new Date(new Date().toUTCString()).toISOString()
 
         const statement = this.database.prepare(`
             INSERT INTO player_league_season (${INSERT_FIELDS})
@@ -310,19 +315,73 @@ class PlayerLeagueSeasonRepository {
         const rows = this.database.prepare(`
             SELECT pls._id
             FROM player_league_season pls
-            JOIN (
-                SELECT playerId, MAX(seasonIndex) AS maxSeasonIndex
-                FROM player_league_season
-                WHERE seasonId = :seasonId
-                GROUP BY playerId
-            ) latest
-                ON latest.playerId = pls.playerId
-                AND latest.maxSeasonIndex = pls.seasonIndex
             WHERE pls.seasonId = :seasonId
                 AND pls.teamId = :teamId
+                AND pls.seasonIndex = (
+                    SELECT MAX(latest.seasonIndex)
+                    FROM player_league_season latest
+                    WHERE latest.seasonId = pls.seasonId
+                        AND latest.playerId = pls.playerId
+                )
             ORDER BY pls.startDate DESC, pls.seasonIndex DESC
         `).all({
             teamId: team._id,
+            seasonId: season._id
+        }) as { _id: string }[]
+
+        const ids = rows.map(row => row._id)
+
+        return this.getOrderedByIds(ids, options)
+    }
+
+    public getByTeamsSeasonAtDate(teams: { _id: string }[], season: Season, date: Date, options: PaginationOptions = {}): PlayerLeagueSeason[] {
+        if (teams.length == 0) return []
+
+        const rows = this.database.prepare(`
+            SELECT pls._id
+            FROM player_league_season pls
+            WHERE pls.seasonId = :seasonId
+                AND pls.teamId IN (SELECT value FROM json_each(:teamIds))
+                AND julianday(pls.startDate) <= julianday(:date)
+                AND (
+                    pls.endDate IS NULL
+                    OR julianday(:date) < CASE
+                        WHEN length(pls.endDate) = 10 THEN julianday(pls.endDate, '+1 day')
+                        ELSE julianday(pls.endDate)
+                    END
+                )
+                AND pls.seasonIndex = (
+                    SELECT MAX(latest.seasonIndex)
+                    FROM player_league_season latest
+                    WHERE latest.seasonId = pls.seasonId
+                        AND latest.playerId = pls.playerId
+                        AND julianday(latest.startDate) <= julianday(:date)
+                )
+            ORDER BY pls.teamId, pls.playerId
+        `).all({
+            seasonId: season._id,
+            teamIds: JSON.stringify(teams.map(team => team._id)),
+            date: date.toISOString()
+        }) as { _id: string }[]
+
+        return this.getOrderedByIds(rows.map(row => row._id), options)
+    }
+
+    public getMostRecentByTeamsSeason(teams: Team[], season: Season, options: PaginationOptions = {}): PlayerLeagueSeason[] {
+        const rows = this.database.prepare(`
+            SELECT pls._id
+            FROM player_league_season pls
+            WHERE pls.seasonId = :seasonId
+                AND pls.teamId IN (SELECT value FROM json_each(:teamIds))
+                AND pls.seasonIndex = (
+                    SELECT MAX(latest.seasonIndex)
+                    FROM player_league_season latest
+                    WHERE latest.seasonId = pls.seasonId
+                        AND latest.playerId = pls.playerId
+                )
+            ORDER BY pls.startDate DESC, pls.seasonIndex DESC
+        `).all({
+            teamIds: JSON.stringify(teams.map(team => team._id)),
             seasonId: season._id
         }) as { _id: string }[]
 
@@ -676,6 +735,8 @@ class PlayerLeagueSeasonRepository {
             endDate: pls.endDate ?? null,
             contractYear: pls.contractYear == null ? null : JSON.stringify(pls.contractYear),
             askingPrice: pls.askingPrice ?? null,
+            tradeStrategy: pls.tradeStrategy == null ? null : JSON.stringify(pls.tradeStrategy),
+            ratingHistory: JSON.stringify(pls.ratingHistory),
             overallRating: pls.overallRating,
             pitchRatings: pls.pitchRatings == null ? null : JSON.stringify(pls.pitchRatings),
             hittingRatings: pls.hittingRatings == null ? null : JSON.stringify(pls.hittingRatings),
@@ -683,6 +744,7 @@ class PlayerLeagueSeasonRepository {
             potentialPitchRatings: pls.potentialPitchRatings == null ? null : JSON.stringify(pls.potentialPitchRatings),
             potentialHittingRatings: pls.potentialHittingRatings == null ? null : JSON.stringify(pls.potentialHittingRatings),
             percentileRatings: pls.percentileRatings == null ? null : JSON.stringify(pls.percentileRatings),
+            seasonStats: pls.seasonStats == null ? null : JSON.stringify(pls.seasonStats),
             stats: pls.stats == null ? null : JSON.stringify(pls.stats),
             lastUpdated: now,
             dateCreated: pls.dateCreated ?? now
@@ -705,6 +767,8 @@ class PlayerLeagueSeasonRepository {
             endDate: row.endDate,
             contractYear: row.contractYear == null ? null : JSON.parse(row.contractYear),
             askingPrice: row.askingPrice ?? null,
+            tradeStrategy: row.tradeStrategy == null ? null : JSON.parse(row.tradeStrategy),
+            ratingHistory: JSON.parse(row.ratingHistory),
             overallRating: row.overallRating,
             pitchRatings: JSON.parse(row.pitchRatings),
             hittingRatings: JSON.parse(row.hittingRatings),
@@ -712,6 +776,7 @@ class PlayerLeagueSeasonRepository {
             potentialPitchRatings: JSON.parse(row.potentialPitchRatings),
             potentialHittingRatings: JSON.parse(row.potentialHittingRatings),
             percentileRatings: row.percentileRatings == null ? null : JSON.parse(row.percentileRatings),
+            seasonStats: JSON.parse(row.seasonStats),
             stats: JSON.parse(row.stats),
             lastUpdated: row.lastUpdated,
             dateCreated: row.dateCreated

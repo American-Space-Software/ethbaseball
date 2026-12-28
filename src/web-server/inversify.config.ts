@@ -101,14 +101,12 @@ import { TeamLeagueSeasonService } from "../service/data/team-league-season-serv
 import { TeamLeagueSeasonRepository } from "../repository/team-league-season-repository.js";
 import { PlayerLeagueSeasonRepository } from "../repository/player-league-season-repository.js";
 import { PlayerLeagueSeasonService } from "../service/data/player-league-season-service.js";
-import { GamePlayerRepository } from "../repository/game-player-repository.js";
 import { DiamondMintPassService } from "../service/data/diamond-mint-pass-service.js";
 import { DiamondMintPassRepository } from "../repository/diamond-mint-pass-repository.js";
 import { ChatGPTService } from "../service/chatgpt-service.js";
 import { OffchainEventService } from "../service/data/offchain-event-service.js";
 import { OffchainEventRepository } from "../repository/offchain-event-repository.js";
-import { GameHitResultRepository } from "../repository/game-hit-result-repository.js";
-import { GamePitchResultRepository } from "../repository/game-pitch-result-repository.js";
+
 import { AirdropService } from "../service/airdrop-service.js";
 import { TeamMintPassRepository } from "../repository/team-mint-pass-repository.js";
 import { TeamMintPassService } from "../service/data/team-mint-pass-service.js";
@@ -129,6 +127,7 @@ import { NotificationRepository } from "../repository/notification-repository.js
 
 import { Universe, User, Team, League, Season } from "../repository/dtos.js";
 import { ScheduleService } from "../service/schedule-service.js";
+import { AITeamService } from "../service/ai-team-service.js";
 
 
 let _diamondsAddress:string
@@ -258,6 +257,8 @@ async function getContainer(command?:GetContainerCommand) {
     container.bind(FinanceService).toSelf().inSingletonScope()
     container.bind(SimSharedService).toSelf().inSingletonScope()
     container.bind(TeamMarketOfferService).toSelf().inSingletonScope()
+    container.bind(AITeamService).toSelf().inSingletonScope()
+
 
     container.bind(TeamLeagueSeasonService).toSelf().inSingletonScope()
     container.bind(PlayerLeagueSeasonService).toSelf().inSingletonScope()
@@ -293,7 +294,6 @@ async function getContainer(command?:GetContainerCommand) {
     container.bind<ProcessedTransactionRepository>("ProcessedTransactionRepository").to(ProcessedTransactionRepository).inSingletonScope()
     container.bind<TransactionRepository>("TransactionRepository").to(TransactionRepository).inSingletonScope()
     container.bind<GameTeamRepository>("GameTeamRepository").to(GameTeamRepository).inSingletonScope()
-    container.bind<GamePlayerRepository>("GamePlayerRepository").to(GamePlayerRepository).inSingletonScope()
 
     container.bind<SignatureTokenRepository>("SignatureTokenRepository").to(SignatureTokenRepository).inSingletonScope()
     container.bind<SeasonRepository>("SeasonRepository").to(SeasonRepository).inSingletonScope()
@@ -304,8 +304,7 @@ async function getContainer(command?:GetContainerCommand) {
 
     container.bind<OffchainEventRepository>("OffchainEventRepository").to(OffchainEventRepository).inSingletonScope()
 
-    container.bind<GameHitResultRepository>("GameHitResultRepository").to(GameHitResultRepository).inSingletonScope()
-    container.bind<GamePitchResultRepository>("GamePitchResultRepository").to(GamePitchResultRepository).inSingletonScope()
+
     container.bind<TeamQueueRepository>("TeamQueueRepository").to(TeamQueueRepository).inSingletonScope()
     container.bind<LadderChallengeRepository>("LadderChallengeRepository").to(LadderChallengeRepository).inSingletonScope()
 

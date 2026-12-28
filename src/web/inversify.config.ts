@@ -300,8 +300,6 @@ async function getContainer(env, footerRoutes, leagues) {
     container.bind(LineupService).toSelf().inSingletonScope()
     container.bind(OffChainEventWebService).toSelf().inSingletonScope()
     container.bind(QuillWebService).toSelf().inSingletonScope()
-
-
     return container
 }
 
