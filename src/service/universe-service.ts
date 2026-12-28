@@ -1,5 +1,5 @@
 import { inject, injectable } from "inversify";
-import { Universe, Image, City, Team, Stadium, League, Season, TeamLeagueSeason, User } from "../repository/dtos.js";
+import { Universe, Image, City, Team, Stadium, League, Season, TeamLeagueSeason } from "../repository/dtos.js";
 import { SchemaService } from "./data/schema-service.js";
 
 import { UniverseRepository } from "../repository/universe-repository.js";
@@ -24,7 +24,7 @@ import { StadiumService } from "./data/stadium-service.js";
 import { LeagueService } from "./data/league-service.js";
 import { SeasonService } from "./data/season-service.js";
 
-import { LadderService } from "./ladder-service.js";
+import { UniverseGeneratorService } from "./universe-generator-service.js";
 import { ScheduleService } from "./schedule-service.js";
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js";
 import dayjs from "dayjs";
@@ -32,8 +32,6 @@ import dayjs from "dayjs";
 import { FinanceService, MAX_DEVELOPMENT_BUDGET_PERCENT } from "./finance-service.js";
 import { FinanceSeason, GLICKO_SETTINGS, TEAMS_PER_TIER } from "./enums.js";
 import { Rolls }  from 'baseball-sim-engine';
-import { TeamTransactionService } from "./data/team-transaction-service.js";
-import { UserService } from "./data/user-service.js";
 
 const BASE_DIAMOND_REWARD = "100000000000000000000" //100 EBLD
 
@@ -59,11 +57,9 @@ class UniverseService {
         private leagueService:LeagueService,
         private seasonService:SeasonService,
         private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private teamTransactionService:TeamTransactionService,
-        private ladderService:LadderService,
+        private universeGeneratorService:UniverseGeneratorService,
         private scheduleService:ScheduleService,
         private financeService:FinanceService,
-        private userService:UserService,
         @inject("universe") private _universe:Function,
         @inject("config") private _config:Function
     ) {}
@@ -294,7 +290,6 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
             for (let t of teams) {
 
-                let botUser:User = this.userService.getOrCreateBotUser()
 
                 let financeSeason:FinanceSeason = this.financeService.getDefaultFinanceSeason(games)
                 let tls:TeamLeagueSeason = this.teamLeagueSeasonService.initNew(t.team, league, season, t.city, t.stadium, financeSeason)
@@ -304,7 +299,6 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
                 tls = this.teamLeagueSeasonService.put(tls)
 
-                this.teamTransactionService.fillAndValidateRoster(botUser, t.team, tls, [], season, new Date(universe.currentDate!), true)
 
             }
 
@@ -338,7 +332,6 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
                 for (let t of leagueInfo.teams) {
 
-                    let botUser:User = this.userService.getOrCreateBotUser()
                 
                     let city = cities.find( c => c.name == t.city.name && c.state == t.city.state)
 
@@ -399,8 +392,6 @@ Join us at [https://playebl.com](https://playebl.com)`,
 
                     tls = this.teamLeagueSeasonService.put(tls)
 
-
-                    this.teamTransactionService.fillAndValidateRoster(botUser, team, tls, [], season, new Date(universe.currentDate!), true)
 
                 }
 
@@ -478,16 +469,9 @@ Join us at [https://playebl.com](https://playebl.com)`,
                   this.runLeagueGenerator(universe, season, 1, "The Apex League", TEAMS_PER_TIER)
                   this.runLeagueGenerator(universe, season, 2, "The Second League", TEAMS_PER_TIER)
                   this.runLeagueGenerator(universe, season, 3, "The Third League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 4, "The Fourth League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 5, "The Fifth League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 6, "The Sixth League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 7, "The Seventh League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 8, "The Eighth League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 9, "The Ninth League", TEAMS_PER_TIER)
-                  this.runLeagueGenerator(universe, season, 10, "The Tenth League", TEAMS_PER_TIER)
               }
 
-              this.ladderService.generatePlayerPool(season)
+              this.universeGeneratorService.initializePlayerPopulation(season, new Date(universe.currentDate!))
 
               season.isInitialized = true
               this.seasonService.put(season)

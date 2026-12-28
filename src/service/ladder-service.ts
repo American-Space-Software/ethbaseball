@@ -6,7 +6,7 @@ import { PlayerService } from "./data/player-service.js"
 
 import { GameService } from "./data/game-service.js"
 
-import {  MINIMUM_PLAYER_POOL, Rating, ContractType, TeamSeasonId, PLAYER_LEAGUE_AVERAGE_RATING, GLICKO_SETTINGS, PLAYER_RETIREMENT_AGE, FinanceSeason, WIN_EXPECTANCY_CHART, Lineup, DEFAULT_MAX_PITCH_COUNT, NotificationEntityType, NotificationEventType, NotificationChannel, NotificationStatus, ContractYear } from "./enums.js"
+import {  Rating, ContractType, TeamSeasonId, PLAYER_LEAGUE_AVERAGE_RATING, GLICKO_SETTINGS, PLAYER_RETIREMENT_AGE, FinanceSeason, WIN_EXPECTANCY_CHART, Lineup, DEFAULT_MAX_PITCH_COUNT, NotificationEntityType, NotificationEventType, NotificationChannel, NotificationStatus, ContractYear } from "./enums.js"
 
 import { TeamService } from "./data/team-service.js"
 
@@ -27,12 +27,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { SeedService } from "./data/seed-service.js"
 import { UniverseRepository } from "../repository/universe-repository.js"
 import { StatService } from "./stat-service.js"
-import { faker } from '@faker-js/faker'
 import { OffchainEventService } from "./data/offchain-event-service.js"
 import { ethers } from "ethers"
 import { ScheduleService } from "./schedule-service.js"
 import { TeamTransactionService } from "./data/team-transaction-service.js"
 import { AITeamService } from "./ai-team-service.js"
+import { UniverseGeneratorService } from "./universe-generator-service.js"
 
 import { Game as SimGame, GamePlayer, HitResultCount, PitchResultCount, Position, HomeAway, RotationPitcher, Lineup as SimLineup, PitchingRoleType }  from 'baseball-sim-engine';
 import { SimSharedService, WPAReward } from "./shared/sim-shared-service.js"
@@ -40,6 +40,8 @@ import { PlayerSharedService } from "./shared/player-shared-service.js"
 import { NotificationService } from "./data/notification-service.js"
 import { NotificationRepository } from "../repository/notification-repository.js"
 
+
+const OFFSEASON_DAYS = 30
 
 @injectable()
 class LadderService {
@@ -69,12 +71,15 @@ class LadderService {
         private simSharedService:SimSharedService,
         private playerSharedService:PlayerSharedService,
         private teamTransactionService:TeamTransactionService,
-        private aiTeamService:AITeamService
+        private aiTeamService:AITeamService,
+        private universeGeneratorService:UniverseGeneratorService
     ) {}
 
 
     private simulateDay(date:Date, leagues:League[], season:Season): { allGameIds:string[], startedGameIds:string[] } {
-        const games = this.gameService.getByIds(leagues.flatMap(league => this.gameService.getUnfinishedByDateAndLeagueIds(date, league)))
+        const scheduledIds = leagues.flatMap(league => this.gameService.getUnfinishedByDateAndLeagueIds(date, league))
+        if (!scheduledIds.length) return { allGameIds: [], startedGameIds: [] }
+        const games = this.gameService.getByIds(scheduledIds)
         const teams = this.teamService.getByIds([...new Set(games.flatMap(game => [game.home._id, game.away._id]))])
         const tlss = this.teamLeagueSeasonService.listBySeason(season)
         const plss = this.playerLeagueSeasonService.getMostRecentByTeamsSeason(teams, season)
@@ -277,14 +282,14 @@ class LadderService {
         return !dayjs().isBefore(startTimeEt)
     }
 
-    public scheduleSeason(season: Season, leagues: League[]): Game[] {
+    public scheduleSeason(season: Season, leagues: League[], scheduleStartDate:Date = new Date(season.startDate)): Game[] {
 
         const games:Game[] = []
 
         this.schemaService.transaction(() => {
             for (const league of leagues) {
                 const tlss = this.teamLeagueSeasonService.listByLeagueAndSeason(league, season)
-                games.push(...this.scheduleService.scheduleLeague(tlss, league, season))
+                games.push(...this.scheduleService.scheduleLeague(tlss, league, season, scheduleStartDate))
             }
         })
 
@@ -503,6 +508,10 @@ class LadderService {
         const plss: PlayerLeagueSeason[] = context ? context.rosters.get(theTeam._id) : this.playerLeagueSeasonService.getMostRecentByTeamSeason(theTeam, season)
 
         const plssPlain = plss.map(pls => pls)
+
+        if (!tls.hasValidLineup) {
+            throw new Error(`Invalid lineup for team ${theTeam.name} (${theTeam._id}) in season ${season._id}. Missing roster positions: ${this.teamService.listRequiredRosterSpots(plssPlain).join(", ")}`)
+        }
 
         const startingPitcher: RotationPitcher = this.teamService.getStartingPitcherFromPLS( tls.lineups[0].rotation, plssPlain )
 
@@ -1004,7 +1013,7 @@ class LadderService {
         const nextStart = this.getScheduleDate(season.endDate)
         nextStart.setUTCDate(nextStart.getUTCDate() + 1)
         const nextEnd = new Date(nextStart.getTime())
-        nextEnd.setUTCDate(nextEnd.getUTCDate() + seasonLength - 1)
+        nextEnd.setUTCDate(nextEnd.getUTCDate() + OFFSEASON_DAYS + seasonLength - 1)
 
         let nextSeasonStartDate = nextStart.toISOString().slice(0, 10)
 
@@ -1055,9 +1064,6 @@ class LadderService {
 
         }
 
-        const previousSeasonPLSS = Array.from(currentPLSSByTeamId.values()).flat()
-        const contractAveragesByLeague = new Map(leagues.map(league => [league._id, this.getLeagueContractAverages(league, previousSeasonPLSS)]))
-
         for (let teamId of rolloverTeamIds) {
 
             let team: Team = this.teamService.get(teamId)
@@ -1085,15 +1091,18 @@ class LadderService {
                 nextSeason,
                 nextLeague,
                 currentPLSSByTeamId.get(teamId) || [],
-                scheduleLengthByLeagueId.get(nextLeague._id)!,
-                contractAveragesByLeague.get(nextLeague._id)!
+                scheduleLengthByLeagueId.get(nextLeague._id)!
             )
 
         }
 
         this.rolloverFreeAgentsToNextSeason(freeAgentPLSS, nextSeason)
 
-        this.scheduleSeason(nextSeason, leagues)
+        this.universeGeneratorService.replenishRookieProspects(nextSeason, new Date(nextSeason.startDate))
+
+        const firstGameDate = new Date(nextStart)
+        firstGameDate.setUTCDate(firstGameDate.getUTCDate() + OFFSEASON_DAYS)
+        this.scheduleSeason(nextSeason, leagues, firstGameDate)
 
         season.isComplete = true
         this.seasonService.put(season)
@@ -1104,17 +1113,7 @@ class LadderService {
 
     }
 
-    private getLeagueContractAverages(league:League, plss:PlayerLeagueSeason[]): { rating:number, salary:bigint } {
-        const leaguePLSS = plss.filter(pls => pls.teamId && pls.leagueId == league._id && pls.contractYear?.salary != null)
-        if (leaguePLSS.length == 0) {
-            return { rating: PLAYER_LEAGUE_AVERAGE_RATING, salary: this.playerService.getRookieSalary(league.rank) }
-        }
-        const rating = leaguePLSS.reduce((total, pls) => total + pls.overallRating, 0) / leaguePLSS.length
-        const salary = leaguePLSS.reduce((total, pls) => total + BigInt(pls.contractYear.salary), 0n) / BigInt(leaguePLSS.length)
-        return { rating: rating, salary: salary }
-    }
-
-    rolloverTeamToNextSeason(team: Team, season: Season, nextSeason: Season, nextLeague: League, currentPLSS: PlayerLeagueSeason[], games: number, contractAverages?:{ rating:number, salary:bigint }): { tls: TeamLeagueSeason, plss: PlayerLeagueSeason[] } {
+    rolloverTeamToNextSeason(team: Team, season: Season, nextSeason: Season, nextLeague: League, currentPLSS: PlayerLeagueSeason[], games: number): { tls: TeamLeagueSeason, plss: PlayerLeagueSeason[] } {
 
         return this.schemaService.transaction(() => {
             let teamSeasonId: TeamSeasonId = {
@@ -1132,8 +1131,6 @@ class LadderService {
 
             let nextPLSS: PlayerLeagueSeason[] = []
 
-            const averages = contractAverages ?? this.getLeagueContractAverages(nextLeague, this.playerLeagueSeasonService.getMostRecentBySeason(season))
-
             for (let pls of currentPLSS) {
                 let player: Player = this.playerService.get(pls.playerId)
 
@@ -1149,9 +1146,7 @@ class LadderService {
                     pls,
                     player,
                     nextSeason,
-                    nextLeague._id,
-                    averages.rating,
-                    averages.salary
+                    nextLeague._id
                 )
 
                 if (!nextPLS || !nextPLS.teamId) {
@@ -1281,18 +1276,17 @@ class LadderService {
 
     private removeExpiredPlayerFromRoster(tls:TeamLeagueSeason, playerId:string): void {
 
+        this.teamTransactionService.removePlayerFromLineups(tls.lineups, playerId)
+
         for (let lineup of tls.lineups) {
-            lineup.order = lineup.order.map(p => p?._id == playerId ? { position: p.position } : p)
-            lineup.rotation = lineup.rotation.map(p => p?._id == playerId ? {} : p)
-            lineup.availableHitters = (lineup.availableHitters ?? []).filter(p => p?._id != playerId)
-            lineup.availablePitchers = (lineup.availablePitchers ?? []).filter(p => p?.playerId != playerId)
             lineup.valid = false
         }
 
         tls.hasValidLineup = false
+
     }
 
-    private createPlayerLeagueSeasonForNextSeason(pls: PlayerLeagueSeason, player: Player, nextSeason: Season, leagueId: string, leagueAverageRating?:number, leagueAverageSalary?:bigint): PlayerLeagueSeason {
+    private createPlayerLeagueSeasonForNextSeason(pls: PlayerLeagueSeason, player: Player, nextSeason: Season, leagueId: string): PlayerLeagueSeason {
 
         if (player.isRetired) return undefined
 
@@ -1340,23 +1334,14 @@ class LadderService {
                 nextYear.startDate = nextStartDate
                 nextYear.endDate = nextEndDate
 
-                const rookieSalary = this.playerService.getRookieSalary(league.rank)
-                if (nextYear.isPreArbitration) {
-                    nextYear.salary = rookieSalary.toString()
-                } else if (nextYear.isArbitration) {
-                    if (leagueAverageRating == null || leagueAverageSalary == null) throw new Error("Missing league arbitration averages.")
-                    const salary = this.playerService.getArbitrationSalary(player.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary)
-                    nextYear.salary = salary.toString()
-                }
-
-                if (nextYear.salary == null) throw new Error("Next contract year does not have a salary.")
+                nextYear.salary = this.playerService.getContractYearSalary(player, nextYear, league.rank).toString()
                 contractYear = { ...nextYear }
             }
         } else if (userId || player.contract?.startDate) {
             throw new Error(`Player ${player._id} has a signed contract without a team.`)
         }
 
-        pls.endDate = previousSeason.endDate
+        pls.endDate = new Date(nextSeason.startDate).toISOString()
         this.playerLeagueSeasonService.put(pls)
 
         if (player.isRetired) {
@@ -1370,7 +1355,12 @@ class LadderService {
             userId = null
             player.lastTeamChange = player.lastTeamChange ?? pls.startDate
             const daysFreeAgent = this.playerService.getDaysFreeAgent(player, pls.startDate, new Date(nextSeason.startDate))
-            this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age))
+            // Unsigned prospects retain their remaining years of team control.
+            if (player.contract?.isRookie && !player.contract.startDate) {
+                player.contract.years[0].salary = this.playerService.getControlledPlayerSalary(player, 1).toString()
+            } else {
+                this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age))
+            }
             askingPrice = Number(ethers.formatUnits(player.contract.years[0].salary, "ether"))
         }
 
@@ -1535,82 +1525,6 @@ class LadderService {
 
     }
 
-    
-
-
-    //This should probably move
-    generatePlayerPool(season:Season) {
-
-        let created = 0
-        let preparedPlayers: Player[] = []
-
-        while (created < MINIMUM_PLAYER_POOL ) {
-
-            let players = this.playerService.scoutTeam(dayjs(season.startDate).format("YYYY-MM-DD"))
-
-            for (let player of players) {
-
-                player.age = faker.helpers.weightedArrayElement([
-                    { weight: 25, value: 24 }, 
-                    { weight: 18, value: 25 },
-                    { weight: 15, value: 26 },
-                    { weight: 12, value: 27 },
-                    { weight: 10, value: 28 },
-                    { weight: 7, value: 29 },
-                    { weight: 5, value: 30 },
-                    { weight: 3, value: 31 },
-                    { weight: 2, value: 32 },
-                    { weight: 1, value: 33 },
-                    { weight: 1, value: 34 },
-                    { weight: 0.5, value: 35 },
-                    { weight: 0.5, value: 36 }
-                ])
-
-
-                player.overallRating = faker.helpers.weightedArrayElement([
-                    { weight: 30, value: 60 }, 
-                    { weight: 20, value: 65 },
-                    { weight: 15, value: 70 },
-                    { weight: 12, value: 75 },
-                    { weight: 10, value: 80 },
-                    { weight: 6, value: 85 },
-                    { weight: 5, value: 90 },
-                    { weight: 2, value: 95 },
-                ])
-
-
-                this.playerService.updateHittingPitchingRatings( player)
-
-                
-                //Random contract years
-                let years = faker.helpers.weightedArrayElement([
-                    { weight: 20, value: 2 }, 
-                    { weight: 20, value: 3 },
-                    { weight: 20, value: 4 },
-                    { weight: 20, value: 5 },
-                    { weight: 20, value: 6 }
-                ])
-
-
-                this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, 0, years)
-                player.lastTeamChange = season.startDate
-
-                preparedPlayers.push(player)                
-
-                created++
-
-            }
-        }
-
-
-        this.schemaService.transaction(() => {
-            for (let player of preparedPlayers) {
-                this.playerService.put(player)
-                this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1)
-            }
-        })
-
-    }
 
 }
 

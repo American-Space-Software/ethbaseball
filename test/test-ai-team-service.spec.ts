@@ -69,11 +69,18 @@ describe("AITeamService", () => {
         tls = createTeamLeagueSeason(team)
         buyerTLS = createTeamLeagueSeason(buyer)
 
+        for (const record of [tls, buyerTLS]) {
+            record.financeSeason.revenue.projectedRemaining.total = money(100000000).toString()
+            record.financeSeason.revenue.projectedTotal.total = money(100000000).toString()
+            record.financeSeason.profit.projectedRemaining.total = money(100000000).toString()
+        }
+
         roster = []
         buyerRoster = []
         freeAgents = []
         pending = []
 
+        teamService.listRequiredRosterSpots = () => []
         teamService.get = id => id == team._id ? team : id == buyer._id ? buyer : undefined
         teamLeagueSeasonService.getByTeamSeason = current => current._id == team._id ? tls : buyerTLS
         playerLeagueSeasonService.getMostRecentByTeamSeason = current => current._id == team._id ? roster : buyerRoster
@@ -93,46 +100,67 @@ describe("AITeamService", () => {
     })
 
     it("should spend no more than 25 percent of projected revenue on development", () => {
-
-        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
-
-        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 25)
-
+        setOperatingProjection(1000000, 500000)
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season), 25)
     })
 
-    it("should reduce development spending when the projected balance cannot support the full budget", () => {
-
-        offchainEventService.getBalanceForTeamId = () => money(100000).toString()
-        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
-        tls.financeSeason.expenses.projectedRemaining.playerDevelopment = money(50000).toString()
-        tls.financeSeason.profit.projectedRemaining.total = money(-30000).toString()
-
-        // Removing the existing development expense leaves 120,000 available.
-        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 12)
-
+    it("should not use cash reserves to fund player development", () => {
+        setOperatingProjection(1000000, 150000, 50000)
+        // 150,000 profit plus existing 50,000 expense, less 100,000 operating reserve.
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season), 10)
     })
 
     it("should reserve payroll for outstanding trade offers before allocating development spending", () => {
-
-        offchainEventService.getBalanceForTeamId = () => money(200000).toString()
-        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
-
+        setOperatingProjection(1000000, 300000)
         let pendingPlayer = createContractedPlayer("target", buyer, money(100000))
-
-        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, [pendingPlayer]), 10)
-
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season, [pendingPlayer]), 10)
     })
 
-    it("should stop development spending when the team cannot afford any", () => {
-
-        offchainEventService.getBalanceForTeamId = () => money(10000).toString()
-        tls.financeSeason.revenue.projectedRemaining.total = money(1000000).toString()
-        tls.financeSeason.expenses.projectedRemaining.playerDevelopment = money(50000).toString()
-        tls.financeSeason.profit.projectedRemaining.total = money(-70000).toString()
-
-        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls), 0)
-
+    it("should reserve minimum payroll for required roster spots before development", () => {
+        setOperatingProjection(1000000, 700000)
+        teamService.listRequiredRosterSpots = () => [Position.CATCHER]
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season), 10)
     })
+
+    it("should stop development spending when operating revenue cannot support it", () => {
+        setOperatingProjection(1000000, -70000, 50000)
+        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season), 0)
+    })
+
+    it("should prefer a sustainable signing over a cheap player about to enter expensive arbitration", () => {
+        setOperatingProjection(2000000, 1500000)
+        let soonArbitration = createFreeAgent("soon-arbitration", PLAYER_LEAGUE_AVERAGE_RATING)
+        let prospect = createFreeAgent("prospect", PLAYER_LEAGUE_AVERAGE_RATING - 20)
+        playerService.createRookieContract(soonArbitration.player)
+        soonArbitration.player.contract.years = soonArbitration.player.contract.years.slice(2)
+        playerService.createRookieContract(prospect.player)
+        freeAgents = [soonArbitration, prospect]
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, prospect.playerId)
+    })
+
+    it("should prevent discretionary upgrades even when the team has substantial cash", () => {
+        setOperatingProjection(1000000, 0)
+        let outgoing = createContractedPlayer("outgoing", team, money(MIN_AAV_CONTRACT))
+        let incoming = createFreeAgent("incoming", PLAYER_LEAGUE_AVERAGE_RATING + 5)
+        freeAgents = [incoming]
+        assert.equal(service["findReplacement"](team, tls, outgoing, season, date), undefined)
+    })
+
+    it("should use the cheapest affordable option when a required roster vacancy needs cash reserves", () => {
+        setOperatingProjection(1000000, 0)
+        let expensive = createFreeAgent("expensive", PLAYER_LEAGUE_AVERAGE_RATING + 1)
+        let cheap = createFreeAgent("cheap", PLAYER_LEAGUE_AVERAGE_RATING - 10)
+        freeAgents = [expensive, cheap]
+        playerService.getAskingPrice = pls => pls == expensive ? money(2000000).toString() : money(500000).toString()
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, cheap.playerId)
+    })
+
+    function setOperatingProjection(revenue:number, profit:number, development:number = 0): void {
+        tls.financeSeason.revenue.projectedRemaining.total = money(revenue).toString()
+        tls.financeSeason.revenue.projectedTotal.total = money(revenue).toString()
+        tls.financeSeason.profit.projectedRemaining.total = money(profit).toString()
+        tls.financeSeason.expenses.projectedRemaining.playerDevelopment = money(development).toString()
+    }
 
     it("should select the highest rated affordable free agent for a vacancy", () => {
 
@@ -146,6 +174,35 @@ describe("AITeamService", () => {
 
         // The signing fee and remaining payroll both have to fit.
         assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, affordable.playerId)
+
+    })
+
+    it("should quote the same free agent independently in each league", () => {
+
+        let candidate = createFreeAgent("candidate", PLAYER_LEAGUE_AVERAGE_RATING)
+        freeAgents = [candidate]
+        let market = service.loadFreeAgentMarket(season)
+        buyerTLS.league.rank = 3
+
+        let first = service["getMarketQuote"](candidate, tls, date, market)
+        let third = service["getMarketQuote"](candidate, buyerTLS, date, market)
+        assert.equal(first.salary, money(AVG_AAV_CONTRACT))
+        assert.equal(third.salary, first.salary / 4n)
+        assert.equal(third.signingCost, first.signingCost / 4n)
+        assert.equal(service["getMarketQuote"](candidate, tls, date, market).salary, first.salary)
+
+    })
+
+    it("should leave enough payroll to finish the initial draft", () => {
+
+        let veteran = createFreeAgent("veteran", PLAYER_LEAGUE_AVERAGE_RATING)
+        let rookie = createFreeAgent("rookie", PLAYER_LEAGUE_AVERAGE_RATING - 20)
+        playerService.createRookieContract(rookie.player)
+        freeAgents = [veteran, rookie]
+        setOperatingProjection(15000000, 11000000)
+
+        let selected = service["findFreeAgent"](team, tls, Position.CATCHER, season, date, undefined, 0n, undefined, money(2000000))
+        assert.equal(selected?.playerId, rookie.playerId)
 
     })
 
@@ -321,7 +378,7 @@ describe("AITeamService", () => {
 
         offchainEventService.getBalanceForTeamId = () => "0"
 
-        assert.equal(service["determineTradeOfferAmount"](buyer, buyerTLS, target, date), 0n)
+        assert.equal(service["determineTradeOfferAmount"](buyer, buyerTLS, target, date, buyerRoster), 0n)
 
     })
 
@@ -563,6 +620,7 @@ describe("AITeamService", () => {
             _id: current._id + "-season",
             teamId: current._id,
             seasonId: season._id,
+            league: { _id: "league", rank: 1 },
             financeSeason: financeService.getDefaultFinanceSeason(162)
         } as TeamLeagueSeason
 

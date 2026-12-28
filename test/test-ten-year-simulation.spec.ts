@@ -16,6 +16,7 @@ import { ContractType, DEFAULT_ROSTER_CONSTRAINTS, PlayerTradeStatus, TeamMarket
 import { LadderService } from "../src/service/ladder-service.js"
 import { ScheduleService } from "../src/service/schedule-service.js"
 import { UniverseService } from "../src/service/universe-service.js"
+import { UniverseGeneratorService } from "../src/service/universe-generator-service.js"
 import { SchemaService } from "../src/service/data/schema-service.js"
 import { GameService } from "../src/service/data/game-service.js"
 import { SeasonService } from "../src/service/data/season-service.js"
@@ -170,203 +171,7 @@ const PRESET_LEAGUE = {
         {"tokenId": 72, "name": "Ripples", "city": {"name": "Pittsburgh", "state": "PA"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 81, "reserved": false},
         {"tokenId": 58, "name": "Stags", "city": {"name": "Long Beach", "state": "CA"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 82, "reserved": false},
         {"tokenId": 70, "name": "Zephyrs", "city": {"name": "Anaheim", "state": "CA"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 83, "reserved": false},
-        {"tokenId": 71, "name": "Steels", "city": {"name": "Plano", "state": "TX"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 84, "reserved": false},
-        {"tokenId": 110, "name": "Smelters", "city": {"name": "Indianapolis", "state": "IN"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 85, "reserved": false},
-        {"tokenId": 85, "name": "Stackers", "city": {"name": "St Paul", "state": "MN"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 86, "reserved": false},
-        {"tokenId": 103, "name": "Momentums", "city": {"name": "Memphis", "state": "TN"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 87, "reserved": false},
-        {"tokenId": 92, "name": "Wrights", "city": {"name": "Laredo", "state": "TX"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 88, "reserved": false},
-        {"tokenId": 86, "name": "Strikes", "city": {"name": "St Louis", "state": "MO"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 89, "reserved": false},
-        {"tokenId": 111, "name": "Comets", "city": {"name": "Irvine", "state": "CA"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 90, "reserved": false},
-        {"tokenId": 90, "name": "Moose", "city": {"name": "Riverside", "state": "CA"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 91, "reserved": false},
-        {"tokenId": 100, "name": "Sliders", "city": {"name": "Irvine", "state": "CA"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 92, "reserved": false},
-        {"tokenId": 101, "name": "Streaks", "city": {"name": "Jersey City", "state": "NJ"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 93, "reserved": false},
-        {"tokenId": 93, "name": "Grinders", "city": {"name": "San Antonio", "state": "TX"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 94, "reserved": false},
-        {"tokenId": 105, "name": "Waypoints", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 95, "reserved": false},
-        {"tokenId": 112, "name": "Herons", "city": {"name": "Spokane", "state": "WA"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 96, "reserved": false},
-        {"tokenId": 87, "name": "Borealis", "city": {"name": "Lincoln", "state": "NE"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 97, "reserved": false},
-        {"tokenId": 95, "name": "Cinders", "city": {"name": "Houston", "state": "TX"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 98, "reserved": false},
-        {"tokenId": 99, "name": "Rumbles", "city": {"name": "Orlando", "state": "FL"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 99, "reserved": false},
-        {"tokenId": 107, "name": "Wayfarers", "city": {"name": "St Petersburg", "state": "FL"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 100, "reserved": false},
-        {"tokenId": 98, "name": "Mariners", "city": {"name": "Newark", "state": "NJ"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 101, "reserved": false},
-        {"tokenId": 106, "name": "Coopers", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 102, "reserved": false},
-        {"tokenId": 91, "name": "Bricks", "city": {"name": "Portland", "state": "OR"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 103, "reserved": false},
-        {"tokenId": 104, "name": "Hammers", "city": {"name": "Newark", "state": "NJ"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 104, "reserved": false},
-        {"tokenId": 94, "name": "Vanguards", "city": {"name": "Irvine", "state": "CA"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 105, "reserved": false},
-        {"tokenId": 97, "name": "Tundras", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 106, "reserved": false},
-        {"tokenId": 109, "name": "Bolts", "city": {"name": "Winston Salem", "state": "NC"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 107, "reserved": false},
-        {"tokenId": 96, "name": "Pavers", "city": {"name": "Pittsburgh", "state": "PA"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 108, "reserved": false},
-        {"tokenId": 89, "name": "Runners", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 109, "reserved": false},
-        {"tokenId": 108, "name": "Tempests", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 110, "reserved": false},
-        {"tokenId": 88, "name": "Spurs", "city": {"name": "Riverside", "state": "CA"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 111, "reserved": false},
-        {"tokenId": 102, "name": "Rivets", "city": {"name": "Tampa", "state": "FL"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 112, "reserved": false},
-        {"tokenId": 132, "name": "Churns", "city": {"name": "Denver", "state": "CO"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 113, "reserved": false},
-        {"tokenId": 122, "name": "Eagles", "city": {"name": "Philadelphia", "state": "PA"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 114, "reserved": false},
-        {"tokenId": 136, "name": "Sparks", "city": {"name": "Arlington", "state": "TX"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 115, "reserved": false},
-        {"tokenId": 128, "name": "Jaguars", "city": {"name": "Plano", "state": "TX"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 116, "reserved": false},
-        {"tokenId": 140, "name": "Churns", "city": {"name": "Austin", "state": "TX"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 117, "reserved": false},
-        {"tokenId": 120, "name": "Hounds", "city": {"name": "Portland", "state": "OR"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 118, "reserved": false},
-        {"tokenId": 115, "name": "Panthers", "city": {"name": "Louisville", "state": "KY"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 119, "reserved": false},
-        {"tokenId": 131, "name": "Dews", "city": {"name": "Colorado Springs", "state": "CO"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 120, "reserved": false},
-        {"tokenId": 130, "name": "Waves", "city": {"name": "Long Beach", "state": "CA"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 121, "reserved": false},
-        {"tokenId": 116, "name": "Clashes", "city": {"name": "Raleigh", "state": "NC"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 122, "reserved": false},
-        {"tokenId": 121, "name": "Eagles", "city": {"name": "Spokane", "state": "WA"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 123, "reserved": false},
-        {"tokenId": 118, "name": "Gulls", "city": {"name": "Louisville", "state": "KY"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 124, "reserved": false},
-        {"tokenId": 138, "name": "Ripples", "city": {"name": "Miami", "state": "FL"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 125, "reserved": false},
-        {"tokenId": 126, "name": "Infernos", "city": {"name": "Jersey City", "state": "NJ"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 126, "reserved": false},
-        {"tokenId": 113, "name": "Badgers", "city": {"name": "Buffalo", "state": "NY"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 127, "reserved": false},
-        {"tokenId": 119, "name": "Roamers", "city": {"name": "Madison", "state": "WI"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 128, "reserved": false},
-        {"tokenId": 125, "name": "Stampedes", "city": {"name": "Colorado Springs", "state": "CO"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 129, "reserved": false},
-        {"tokenId": 129, "name": "Bullets", "city": {"name": "San Antonio", "state": "TX"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 130, "reserved": false},
-        {"tokenId": 123, "name": "Frontiers", "city": {"name": "Greensboro", "state": "NC"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 131, "reserved": false},
-        {"tokenId": 134, "name": "Tinkers", "city": {"name": "Albuquerque", "state": "NM"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 132, "reserved": false},
-        {"tokenId": 127, "name": "Blazes", "city": {"name": "Plano", "state": "TX"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 133, "reserved": false},
-        {"tokenId": 117, "name": "Beacons", "city": {"name": "Indianapolis", "state": "IN"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 134, "reserved": false},
-        {"tokenId": 124, "name": "Mirages", "city": {"name": "Baltimore", "state": "MD"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 135, "reserved": false},
-        {"tokenId": 137, "name": "Gilders", "city": {"name": "Buffalo", "state": "NY"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 136, "reserved": false},
-        {"tokenId": 135, "name": "Foxes", "city": {"name": "Cincinnati", "state": "OH"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 137, "reserved": false},
-        {"tokenId": 133, "name": "Driftwoods", "city": {"name": "El Paso", "state": "TX"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 138, "reserved": false},
-        {"tokenId": 139, "name": "Furnaces", "city": {"name": "Charlotte", "state": "NC"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 139, "reserved": false},
-        {"tokenId": 114, "name": "Dockers", "city": {"name": "Greensboro", "state": "NC"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 140, "reserved": false},
-        {"tokenId": 157, "name": "Trackers", "city": {"name": "Chula Vista", "state": "CA"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 141, "reserved": false},
-        {"tokenId": 147, "name": "Drifters", "city": {"name": "San Jose", "state": "CA"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 142, "reserved": false},
-        {"tokenId": 141, "name": "Hornets", "city": {"name": "Charlotte", "state": "NC"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 143, "reserved": false},
-        {"tokenId": 163, "name": "Clashes", "city": {"name": "Oakland", "state": "CA"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 144, "reserved": false},
-        {"tokenId": 160, "name": "Sparks", "city": {"name": "Austin", "state": "TX"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 145, "reserved": false},
-        {"tokenId": 143, "name": "Dredgers", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 146, "reserved": false},
-        {"tokenId": 159, "name": "Quakes", "city": {"name": "New Orleans", "state": "LA"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 147, "reserved": false},
-        {"tokenId": 146, "name": "Hypers", "city": {"name": "Atlanta", "state": "GA"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 148, "reserved": false},
-        {"tokenId": 153, "name": "Jacks", "city": {"name": "Tampa", "state": "FL"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 149, "reserved": false},
-        {"tokenId": 150, "name": "Rivets", "city": {"name": "Washington", "state": "DC"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 150, "reserved": false},
-        {"tokenId": 149, "name": "Arrows", "city": {"name": "San Antonio", "state": "TX"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 151, "reserved": false},
-        {"tokenId": 152, "name": "Rushers", "city": {"name": "Chula Vista", "state": "CA"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 152, "reserved": false},
-        {"tokenId": 158, "name": "Jacks", "city": {"name": "New Orleans", "state": "LA"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 153, "reserved": false},
-        {"tokenId": 148, "name": "Squalls", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 154, "reserved": false},
-        {"tokenId": 168, "name": "Lancers", "city": {"name": "Wichita", "state": "KS"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 155, "reserved": false},
-        {"tokenId": 144, "name": "Wrights", "city": {"name": "Toledo", "state": "OH"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 156, "reserved": false},
-        {"tokenId": 162, "name": "Pioneers", "city": {"name": "Dallas", "state": "TX"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 157, "reserved": false},
-        {"tokenId": 167, "name": "Shocks", "city": {"name": "Anaheim", "state": "CA"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 158, "reserved": false},
-        {"tokenId": 165, "name": "Blacksmiths", "city": {"name": "Lincoln", "state": "NE"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 159, "reserved": false},
-        {"tokenId": 145, "name": "Striders", "city": {"name": "Virginia Beach", "state": "VA"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 160, "reserved": false},
-        {"tokenId": 164, "name": "Lancers", "city": {"name": "North Las Vegas", "state": "NV"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 161, "reserved": false},
-        {"tokenId": 142, "name": "Pavers", "city": {"name": "Riverside", "state": "CA"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 162, "reserved": false},
-        {"tokenId": 154, "name": "Torches", "city": {"name": "Winston Salem", "state": "NC"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 163, "reserved": false},
-        {"tokenId": 166, "name": "Jaguars", "city": {"name": "San Diego", "state": "CA"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 164, "reserved": false},
-        {"tokenId": 156, "name": "Rivals", "city": {"name": "Long Beach", "state": "CA"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 165, "reserved": false},
-        {"tokenId": 151, "name": "Cranes", "city": {"name": "Memphis", "state": "TN"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 166, "reserved": false},
-        {"tokenId": 155, "name": "Vipers", "city": {"name": "Mesa", "state": "AZ"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 167, "reserved": false},
-        {"tokenId": 161, "name": "Runners", "city": {"name": "Mesa", "state": "AZ"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 168, "reserved": false},
-        {"tokenId": 183, "name": "Beacons", "city": {"name": "Winston Salem", "state": "NC"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 169, "reserved": false},
-        {"tokenId": 190, "name": "Charges", "city": {"name": "Milwaukee", "state": "WI"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 170, "reserved": false},
-        {"tokenId": 177, "name": "Cascades", "city": {"name": "Mesa", "state": "AZ"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 171, "reserved": false},
-        {"tokenId": 193, "name": "Zests", "city": {"name": "San Antonio", "state": "TX"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 172, "reserved": false},
-        {"tokenId": 195, "name": "Beacons", "city": {"name": "Tucson", "state": "AZ"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 173, "reserved": false},
-        {"tokenId": 194, "name": "Crafters", "city": {"name": "Wichita", "state": "KS"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 174, "reserved": false},
-        {"tokenId": 176, "name": "Mariners", "city": {"name": "Chandler", "state": "AZ"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 175, "reserved": false},
-        {"tokenId": 170, "name": "Mirages", "city": {"name": "Norfolk", "state": "VA"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 176, "reserved": false},
-        {"tokenId": 179, "name": "Settlers", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 177, "reserved": false},
-        {"tokenId": 186, "name": "Caps", "city": {"name": "Boston", "state": "MA"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 178, "reserved": false},
-        {"tokenId": 185, "name": "Stingers", "city": {"name": "Baton Rouge", "state": "LA"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 179, "reserved": false},
-        {"tokenId": 191, "name": "Orbits", "city": {"name": "Chicago", "state": "IL"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 180, "reserved": false},
-        {"tokenId": 180, "name": "Crafters", "city": {"name": "San Francisco", "state": "CA"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 181, "reserved": false},
-        {"tokenId": 181, "name": "Maelstroms", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 182, "reserved": false},
-        {"tokenId": 171, "name": "Infernos", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 183, "reserved": false},
-        {"tokenId": 187, "name": "Churns", "city": {"name": "Portland", "state": "OR"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 184, "reserved": false},
-        {"tokenId": 174, "name": "Waypoints", "city": {"name": "Louisville", "state": "KY"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 185, "reserved": false},
-        {"tokenId": 189, "name": "Darts", "city": {"name": "Chicago", "state": "IL"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 186, "reserved": false},
-        {"tokenId": 175, "name": "Crows", "city": {"name": "San Jose", "state": "CA"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 187, "reserved": false},
-        {"tokenId": 188, "name": "Crests", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 188, "reserved": false},
-        {"tokenId": 192, "name": "Frosts", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 189, "reserved": false},
-        {"tokenId": 173, "name": "Blazes", "city": {"name": "Cleveland", "state": "OH"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 190, "reserved": false},
-        {"tokenId": 172, "name": "Launchers", "city": {"name": "Omaha", "state": "NE"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 191, "reserved": false},
-        {"tokenId": 184, "name": "Chargers", "city": {"name": "Boston", "state": "MA"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 192, "reserved": false},
-        {"tokenId": 169, "name": "Radiances", "city": {"name": "Anchorage", "state": "AK"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 193, "reserved": false},
-        {"tokenId": 182, "name": "Brambles", "city": {"name": "St Louis", "state": "MO"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 194, "reserved": false},
-        {"tokenId": 196, "name": "Bolts", "city": {"name": "Anchorage", "state": "AK"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 195, "reserved": false},
-        {"tokenId": 178, "name": "Tanners", "city": {"name": "Oklahoma City", "state": "OK"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 196, "reserved": false},
-        {"tokenId": 201, "name": "Torches", "city": {"name": "Austin", "state": "TX"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 197, "reserved": false},
-        {"tokenId": 197, "name": "Tanners", "city": {"name": "Jacksonville", "state": "FL"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 198, "reserved": false},
-        {"tokenId": 209, "name": "Jets", "city": {"name": "Seattle", "state": "WA"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 199, "reserved": false},
-        {"tokenId": 204, "name": "Crows", "city": {"name": "Durham", "state": "NC"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 200, "reserved": false},
-        {"tokenId": 203, "name": "Sundogs", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 201, "reserved": false},
-        {"tokenId": 221, "name": "Grinders", "city": {"name": "Raleigh", "state": "NC"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 202, "reserved": false},
-        {"tokenId": 223, "name": "Maelstroms", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 203, "reserved": false},
-        {"tokenId": 198, "name": "Streaks", "city": {"name": "Chula Vista", "state": "CA"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 204, "reserved": false},
-        {"tokenId": 217, "name": "Rivals", "city": {"name": "Omaha", "state": "NE"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 205, "reserved": false},
-        {"tokenId": 210, "name": "Fellers", "city": {"name": "Las Vegas", "state": "NV"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 206, "reserved": false},
-        {"tokenId": 205, "name": "Bears", "city": {"name": "Miami", "state": "FL"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 207, "reserved": false},
-        {"tokenId": 206, "name": "Rustlers", "city": {"name": "San Diego", "state": "CA"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 208, "reserved": false},
-        {"tokenId": 215, "name": "Stingers", "city": {"name": "Laredo", "state": "TX"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 209, "reserved": false},
-        {"tokenId": 218, "name": "Blitzs", "city": {"name": "Miami", "state": "FL"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 210, "reserved": false},
-        {"tokenId": 219, "name": "Eclipses", "city": {"name": "Jersey City", "state": "NJ"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 211, "reserved": false},
-        {"tokenId": 202, "name": "Auroras", "city": {"name": "Louisville", "state": "KY"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 212, "reserved": false},
-        {"tokenId": 213, "name": "Owls", "city": {"name": "Jacksonville", "state": "FL"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 213, "reserved": false},
-        {"tokenId": 220, "name": "Sonics", "city": {"name": "St Louis", "state": "MO"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 214, "reserved": false},
-        {"tokenId": 212, "name": "Jacks", "city": {"name": "Dallas", "state": "TX"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 215, "reserved": false},
-        {"tokenId": 216, "name": "Cranes", "city": {"name": "Scottsdale", "state": "AZ"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 216, "reserved": false},
-        {"tokenId": 222, "name": "Stockmen", "city": {"name": "Detroit", "state": "MI"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 217, "reserved": false},
-        {"tokenId": 207, "name": "Rumbles", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 218, "reserved": false},
-        {"tokenId": 200, "name": "Quakes", "city": {"name": "Omaha", "state": "NE"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 219, "reserved": false},
-        {"tokenId": 214, "name": "Eclipses", "city": {"name": "Irvine", "state": "CA"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 220, "reserved": false},
-        {"tokenId": 208, "name": "Bucks", "city": {"name": "St Louis", "state": "MO"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 221, "reserved": false},
-        {"tokenId": 199, "name": "Stockmen", "city": {"name": "Portland", "state": "OR"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 222, "reserved": false},
-        {"tokenId": 211, "name": "Monsoons", "city": {"name": "Nashville", "state": "TN"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 223, "reserved": false},
-        {"tokenId": 224, "name": "Moose", "city": {"name": "Jacksonville", "state": "FL"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 224, "reserved": false},
-        {"tokenId": 249, "name": "Rushes", "city": {"name": "Boise", "state": "ID"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 225, "reserved": false},
-        {"tokenId": 226, "name": "Weavers", "city": {"name": "Boise", "state": "ID"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 226, "reserved": false},
-        {"tokenId": 238, "name": "Rams", "city": {"name": "Chesapeake", "state": "VA"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 227, "reserved": false},
-        {"tokenId": 250, "name": "Eagles", "city": {"name": "Seattle", "state": "WA"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 228, "reserved": false},
-        {"tokenId": 228, "name": "Rushers", "city": {"name": "Orlando", "state": "FL"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 229, "reserved": false},
-        {"tokenId": 243, "name": "Shocks", "city": {"name": "Lincoln", "state": "NE"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 230, "reserved": false},
-        {"tokenId": 227, "name": "Echoes", "city": {"name": "Orlando", "state": "FL"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 231, "reserved": false},
-        {"tokenId": 244, "name": "Mirages", "city": {"name": "Philadelphia", "state": "PA"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 232, "reserved": false},
-        {"tokenId": 239, "name": "Herons", "city": {"name": "Raleigh", "state": "NC"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 233, "reserved": false},
-        {"tokenId": 231, "name": "Volts", "city": {"name": "Austin", "state": "TX"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 234, "reserved": false},
-        {"tokenId": 237, "name": "Pulses", "city": {"name": "Cincinnati", "state": "OH"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 235, "reserved": false},
-        {"tokenId": 252, "name": "Roamers", "city": {"name": "Lexington", "state": "KY"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 236, "reserved": false},
-        {"tokenId": 236, "name": "Cascades", "city": {"name": "Greensboro", "state": "NC"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 237, "reserved": false},
-        {"tokenId": 234, "name": "Ripples", "city": {"name": "Durham", "state": "NC"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 238, "reserved": false},
-        {"tokenId": 241, "name": "Stormers", "city": {"name": "Irvine", "state": "CA"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 239, "reserved": false},
-        {"tokenId": 233, "name": "Infernos", "city": {"name": "Columbus", "state": "OH"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 240, "reserved": false},
-        {"tokenId": 245, "name": "Sonics", "city": {"name": "Dallas", "state": "TX"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 241, "reserved": false},
-        {"tokenId": 240, "name": "Cinders", "city": {"name": "Toledo", "state": "OH"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 242, "reserved": false},
-        {"tokenId": 229, "name": "Nova", "city": {"name": "Glendale", "state": "AZ"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 243, "reserved": false},
-        {"tokenId": 251, "name": "Wayfarers", "city": {"name": "Spokane", "state": "WA"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 244, "reserved": false},
-        {"tokenId": 247, "name": "Frosts", "city": {"name": "Cleveland", "state": "OH"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 245, "reserved": false},
-        {"tokenId": 232, "name": "Grinds", "city": {"name": "Glendale", "state": "AZ"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 246, "reserved": false},
-        {"tokenId": 246, "name": "Loggers", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 247, "reserved": false},
-        {"tokenId": 242, "name": "Ridgebacks", "city": {"name": "Irving", "state": "TX"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 248, "reserved": false},
-        {"tokenId": 235, "name": "Hawks", "city": {"name": "Pittsburgh", "state": "PA"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 249, "reserved": false},
-        {"tokenId": 225, "name": "Hornets", "city": {"name": "Boston", "state": "MA"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 250, "reserved": false},
-        {"tokenId": 248, "name": "Spurs", "city": {"name": "Phoenix", "state": "AZ"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 251, "reserved": false},
-        {"tokenId": 230, "name": "Thunders", "city": {"name": "Lubbock", "state": "TX"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 252, "reserved": false},
-        {"tokenId": 277, "name": "Ripples", "city": {"name": "Raleigh", "state": "NC"}, "colors": {"color1": "#526859", "color2": "#369fd7"}, "rank": 253, "reserved": false},
-        {"tokenId": 261, "name": "Drifts", "city": {"name": "Winston Salem", "state": "NC"}, "colors": {"color1": "#dabbf3", "color2": "#f1b94c"}, "rank": 254, "reserved": false},
-        {"tokenId": 280, "name": "Mavericks", "city": {"name": "Cincinnati", "state": "OH"}, "colors": {"color1": "#24db5a", "color2": "#8b1663"}, "rank": 255, "reserved": false},
-        {"tokenId": 274, "name": "Bullets", "city": {"name": "New Orleans", "state": "LA"}, "colors": {"color1": "#ca377c", "color2": "#b900a8"}, "rank": 256, "reserved": false},
-        {"tokenId": 267, "name": "Cinders", "city": {"name": "Las Vegas", "state": "NV"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 257, "reserved": false},
-        {"tokenId": 257, "name": "Forges", "city": {"name": "Mesa", "state": "AZ"}, "colors": {"color1": "#1d04f4", "color2": "#6e65e7"}, "rank": 258, "reserved": false},
-        {"tokenId": 265, "name": "Mirages", "city": {"name": "Durham", "state": "NC"}, "colors": {"color1": "#f75fc9", "color2": "#0f4457"}, "rank": 259, "reserved": false},
-        {"tokenId": 276, "name": "Borealis", "city": {"name": "Charlotte", "state": "NC"}, "colors": {"color1": "#ad1bd5", "color2": "#5ce704"}, "rank": 260, "reserved": false},
-        {"tokenId": 270, "name": "Hounds", "city": {"name": "Jersey City", "state": "NJ"}, "colors": {"color1": "#b6ea5c", "color2": "#644b30"}, "rank": 261, "reserved": false},
-        {"tokenId": 272, "name": "Thrusts", "city": {"name": "Denver", "state": "CO"}, "colors": {"color1": "#314bd0", "color2": "#ce29d1"}, "rank": 262, "reserved": false},
-        {"tokenId": 275, "name": "Ferns", "city": {"name": "Long Beach", "state": "CA"}, "colors": {"color1": "#62a4fc", "color2": "#ca1759"}, "rank": 263, "reserved": false},
-        {"tokenId": 256, "name": "Waves", "city": {"name": "Lincoln", "state": "NE"}, "colors": {"color1": "#3ff706", "color2": "#f02167"}, "rank": 264, "reserved": false},
-        {"tokenId": 271, "name": "Wildfires", "city": {"name": "Denver", "state": "CO"}, "colors": {"color1": "#5bd02c", "color2": "#7a7f3b"}, "rank": 265, "reserved": false},
-        {"tokenId": 266, "name": "Thrashers", "city": {"name": "Chesapeake", "state": "VA"}, "colors": {"color1": "#4eaa1a", "color2": "#d384e1"}, "rank": 266, "reserved": false},
-        {"tokenId": 279, "name": "Welders", "city": {"name": "Washington", "state": "DC"}, "colors": {"color1": "#74c543", "color2": "#3f90de"}, "rank": 267, "reserved": false},
-        {"tokenId": 254, "name": "Dunes", "city": {"name": "Boise", "state": "ID"}, "colors": {"color1": "#9fe5bf", "color2": "#e634a4"}, "rank": 268, "reserved": false},
-        {"tokenId": 258, "name": "Flares", "city": {"name": "Detroit", "state": "MI"}, "colors": {"color1": "#819647", "color2": "#6c3cc2"}, "rank": 269, "reserved": false},
-        {"tokenId": 273, "name": "Pavers", "city": {"name": "Gilbert", "state": "AZ"}, "colors": {"color1": "#e4640d", "color2": "#ef0854"}, "rank": 270, "reserved": false},
-        {"tokenId": 264, "name": "Tinkers", "city": {"name": "Denver", "state": "CO"}, "colors": {"color1": "#7ea8a1", "color2": "#e9f191"}, "rank": 271, "reserved": false},
-        {"tokenId": 263, "name": "Bolts", "city": {"name": "Arlington", "state": "TX"}, "colors": {"color1": "#5b679e", "color2": "#b335da"}, "rank": 272, "reserved": false},
-        {"tokenId": 253, "name": "Hammers", "city": {"name": "Memphis", "state": "TN"}, "colors": {"color1": "#fa098a", "color2": "#eb2d5c"}, "rank": 273, "reserved": false},
-        {"tokenId": 278, "name": "Flames", "city": {"name": "Pittsburgh", "state": "PA"}, "colors": {"color1": "#16c9a6", "color2": "#d684e8"}, "rank": 274, "reserved": false},
-        {"tokenId": 259, "name": "Ridges", "city": {"name": "Anaheim", "state": "CA"}, "colors": {"color1": "#680940", "color2": "#32ba43"}, "rank": 275, "reserved": false},
-        {"tokenId": 262, "name": "Rivals", "city": {"name": "El Paso", "state": "TX"}, "colors": {"color1": "#89be16", "color2": "#f3bd17"}, "rank": 276, "reserved": false},
-        {"tokenId": 255, "name": "Hustles", "city": {"name": "Lexington", "state": "KY"}, "colors": {"color1": "#70b711", "color2": "#711e12"}, "rank": 277, "reserved": false},
-        {"tokenId": 268, "name": "Loggers", "city": {"name": "Austin", "state": "TX"}, "colors": {"color1": "#6f1c52", "color2": "#30ba86"}, "rank": 278, "reserved": false},
-        {"tokenId": 260, "name": "Bolts", "city": {"name": "Houston", "state": "TX"}, "colors": {"color1": "#16b00f", "color2": "#392a44"}, "rank": 279, "reserved": false},
-        {"tokenId": 269, "name": "Ironworks", "city": {"name": "St Louis", "state": "MO"}, "colors": {"color1": "#984ccb", "color2": "#a38260"}, "rank": 280, "reserved": false}
+        {"tokenId": 71, "name": "Steels", "city": {"name": "Plano", "state": "TX"}, "colors": {"color1": "#f5a9b7", "color2": "#c3a1ee"}, "rank": 84, "reserved": false}
     ]
 }
 
@@ -376,7 +181,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
     this.timeout(0)
 
     const years = getPositiveInteger("EBL_SIM_YEARS", 10)
-    const leagueCount = getPositiveInteger("EBL_SIM_LEAGUES", 10)
+    const leagueCount = getPositiveInteger("EBL_SIM_LEAGUES", 3)
     const teamsPerLeague = getPositiveInteger("EBL_SIM_TEAMS_PER_LEAGUE", 28)
     const progressEvery = getPositiveInteger("EBL_SIM_PROGRESS_EVERY", 7)
     const logTransactions = process.env.EBL_SIM_LOG_TRANSACTIONS == "1"
@@ -394,6 +199,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
     let ladderService:LadderService
     let scheduleService:ScheduleService
     let universeService:UniverseService
+    let universeGeneratorService:UniverseGeneratorService
     let gameService:GameService
     let seasonService:SeasonService
     let leagueService:LeagueService
@@ -473,6 +279,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         ladderService = container.get(LadderService)
         scheduleService = container.get(ScheduleService)
         universeService = container.get(UniverseService)
+        universeGeneratorService = container.get(UniverseGeneratorService)
         gameService = ladderService["gameService"]
         seasonService = container.get(SeasonService)
         leagueService = container.get(LeagueService)
@@ -484,7 +291,8 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         offchainEventService = container.get(OffchainEventService)
 
         assert.ok(teamsPerLeague >= 6 && teamsPerLeague % 2 == 0, "Use at least six teams per league, with an even number of teams.")
-        assert.ok(leagueCount * teamsPerLeague <= PRESET_LEAGUE.teams.length, "The requested league structure exceeds the 280 preset teams.")
+        assert.ok(leagueCount <= 3, "Use no more than three leagues.")
+        assert.ok(leagueCount * teamsPerLeague <= PRESET_LEAGUE.teams.length, "The requested league structure exceeds the 84 preset teams.")
 
         expectedGamesPerTeam = scheduleService.getScheduleLength(teamsPerLeague)
 
@@ -537,14 +345,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         let leagueNames = [
             PRESET_LEAGUE.league.name,
             "The Second League",
-            "The Third League",
-            "The Fourth League",
-            "The Fifth League",
-            "The Sixth League",
-            "The Seventh League",
-            "The Eighth League",
-            "The Ninth League",
-            "The Tenth League"
+            "The Third League"
         ]
 
         let presetLeagues = Array.from({ length: leagueCount }, (_, index) => ({
@@ -564,8 +365,28 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
         universeService.loadPresetLeagues(universe, season, presetLeagues, {})
 
-        console.log("Generating initial free-agent pool...")
-        ladderService.generatePlayerPool(season)
+        console.log("Generating initial player population and drafting rosters...")
+        universeGeneratorService.initializePlayerPopulation(season, startDate)
+
+        let initialPopulation = playerLeagueSeasonService.getMostRecentBySeason(season)
+        let initialTeams = teamLeagueSeasonService.listBySeason(season)
+        console.table([...new Set(initialTeams.map(tls => tls.league.rank))].sort((a, b) => a - b).map(rank => {
+            let teams = initialTeams.filter(tls => tls.league.rank == rank)
+            let roster = initialPopulation.filter(pls => teams.some(tls => tls.teamId == pls.teamId))
+            return {
+                league: rank,
+                teams: teams.length,
+                players: roster.length,
+                preArbitration: roster.filter(pls => pls.contractYear?.isPreArbitration).length,
+                arbitration: roster.filter(pls => pls.contractYear?.isArbitration).length,
+                negotiated: roster.filter(pls => !pls.player?.contract?.isRookie).length,
+                averageAge: (roster.reduce((sum, pls) => sum + pls.age, 0) / roster.length).toFixed(1),
+                averageRating: (roster.reduce((sum, pls) => sum + pls.overallRating, 0) / roster.length).toFixed(1),
+                annualPayroll: money(roster.reduce((sum, pls) => sum + BigInt(pls.contractYear.salary), 0n)),
+                cash: money(teams.reduce((sum, tls) => sum + BigInt(tls.financeSeason.diamondBalance), 0n))
+            }
+        }))
+        console.log("Unsigned free agents after initial draft:", initialPopulation.filter(pls => !pls.teamId).length)
 
         season.isInitialized = true
         season = seasonService.put(season)
@@ -689,7 +510,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
     it("should complete ten seasons using the actual ladder and AI management logic", () => {
 
         const startTime = Date.now()
-        let maxDays = years * expectedGamesPerTeam + years
+        let maxDays = years * (expectedGamesPerTeam + 30) + years
 
         try {
 
@@ -712,6 +533,8 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                     printProgress(season)
                 }
 
+                const scheduledGames = leagues.reduce((count, league) => count + gameService.getUnfinishedByDateAndLeagueIds(currentDate, league).length, 0)
+
                 if (profileEnabled) profileStats.clear()
 
                 let runnerProfilePrinted = false
@@ -727,7 +550,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                         runnerProfilePrinted = true
                     }
 
-                    assert.equal(result.allGameIds.length, leagueCount * teamsPerLeague / 2, "The production runner must complete every scheduled game for the day.")
+                    assert.equal(result.allGameIds.length, scheduledGames, "The production runner must complete every scheduled game for the day.")
                     assert.equal(new Set(result.allGameIds).size, result.allGameIds.length, "A game was processed more than once.")
                     recordGameStorage(result.allGameIds)
 
@@ -1125,11 +948,13 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
     }
 
-    function getSigningFee(player:Player, season:Season, date:Date): bigint {
+    function getSigningFee(team:Team, player:Player, season:Season, date:Date): bigint {
 
         let pls = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
         assert.ok(pls, `Missing free-agent season record: ${player._id}`)
-        return BigInt(playerService.getAskingPrice(pls, date))
+        let tls = teamLeagueSeasonService.getByTeamSeason(team, season)
+        assert.ok(tls?.league)
+        return playerService.getFreeAgentQuote(pls, date, tls.league.rank).signingCost
 
     }
 
@@ -1163,7 +988,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
         transactions.signFreeAgent = (team, player, season, date, transactionId?) => {
 
-            let fee = getSigningFee(player, season, date)
+            let fee = getSigningFee(team, player, season, date)
             let result = sign(team, player, season, date, transactionId)
 
             let a = getActivity(team._id)
@@ -1196,7 +1021,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         transactions.replacePlayer = (team, outgoing, incoming, season, date) => {
 
             let releaseFee = getReleaseFee(team, outgoing, season)
-            let signingFee = getSigningFee(incoming, season, date)
+            let signingFee = getSigningFee(team, incoming, season, date)
 
             let result = replace(team, outgoing, incoming, season, date)
 

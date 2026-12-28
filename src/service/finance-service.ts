@@ -6,6 +6,7 @@ import { PlayerChange } from "baseball-sim-engine";
 import { ethers } from "ethers";
 
 const MAX_DEVELOPMENT_BUDGET_PERCENT = 25
+const AI_OPERATING_RESERVE_PERCENT = 10n
 
 const MIN_TICKET_PRICE = 1
 const AVG_TICKET_PRICE = 10
@@ -419,16 +420,63 @@ class FinanceService {
             return false
         }
 
-        const gamesRemaining = finance.totalGamesRemaining
-        const gamesPerSeason = finance.totalGamesPlayed + gamesRemaining
-
-        const remainingPayrollChange = gamesRemaining > 0
-            ? (annualPayrollChange / BigInt(gamesPerSeason)) * BigInt(gamesRemaining)
-            : 0n
+        const remainingPayrollChange = this.getRemainingPayrollChange(finance, annualPayrollChange)
 
         const projectedBalance = this.getProjectedEndOfSeasonBalance(finance, availableFunds)
 
         return projectedBalance - immediateCost - remainingPayrollChange >= 0n
+
+    }
+
+    public getRemainingPayrollChange(finance:FinanceSeason, annualPayrollChange:bigint): bigint {
+        const gamesRemaining = finance.totalGamesRemaining
+        const gamesPerSeason = finance.totalGamesPlayed + gamesRemaining
+        return gamesRemaining > 0 ? annualPayrollChange / BigInt(gamesPerSeason) * BigInt(gamesRemaining) : 0n
+    }
+
+    public getOperatingReserve(finance:FinanceSeason): bigint {
+        return BigInt(finance.revenue.projectedRemaining.total) * AI_OPERATING_RESERVE_PERCENT / 100n
+    }
+
+    public getCashReserve(finance:FinanceSeason): bigint {
+        return BigInt(finance.revenue.projectedTotal.total) * AI_OPERATING_RESERVE_PERCENT / 100n
+    }
+
+    public canAffordSustainableTransaction(finance:FinanceSeason, availableFunds:bigint, immediateCost:bigint, annualPayrollChange:bigint): boolean {
+
+        if (!this.canAffordTransaction(finance, availableFunds, immediateCost, annualPayrollChange)) return false
+
+        const remainingChange = this.getRemainingPayrollChange(finance, annualPayrollChange)
+        const operatingProfit = BigInt(finance.profit.projectedRemaining.total) - remainingChange
+
+        // A transaction must not spend the cash reserve or depend on it to pay recurring salaries.
+        if (operatingProfit < this.getOperatingReserve(finance)) return false
+
+        const cashReserve = this.getCashReserve(finance)
+        return availableFunds - immediateCost >= cashReserve &&
+            this.getProjectedEndOfSeasonBalance(finance, availableFunds) - immediateCost - remainingChange >= cashReserve
+
+    }
+
+    public canSupportNextSeasonPayroll(finance:FinanceSeason, annualPayroll:bigint): boolean {
+        const revenue = BigInt(finance.revenue.projectedTotal.total)
+        const stadium = BigInt(finance.expenses.projectedTotal.stadiumLease)
+        return annualPayroll + stadium + this.getCashReserve(finance) <= revenue
+    }
+
+    public getAffordableDevelopmentBudgetPercent(finance:FinanceSeason, availableFunds:bigint, reservedAnnualPayroll:bigint): number {
+
+        const revenue = BigInt(finance.revenue.projectedRemaining.total)
+        const development = BigInt(finance.expenses.projectedRemaining.playerDevelopment)
+        const reserved = this.getRemainingPayrollChange(finance, reservedAnnualPayroll)
+        const operatingAvailable = BigInt(finance.profit.projectedRemaining.total) + development - reserved - this.getOperatingReserve(finance)
+        const cashAvailable = this.getProjectedEndOfSeasonBalance(finance, availableFunds) + development - reserved - this.getCashReserve(finance)
+        const available = operatingAvailable < cashAvailable ? operatingAvailable : cashAvailable
+
+        for (let percent = MAX_DEVELOPMENT_BUDGET_PERCENT; percent > 0; percent--) {
+            if (this.calculateDevelopmentExpense(revenue, percent) <= available) return percent
+        }
+        return 0
 
     }
 

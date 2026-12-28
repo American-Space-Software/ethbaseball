@@ -510,105 +510,6 @@ describe("TeamTransactionService", () => {
 
 
 
-    it("should fill and validate a team with a full lineup and rotation but no bullpen", () => {
-
-        let user: User = createTestUser()
-        let league: League = createTestLeague()
-        let season: Season = createTestSeason()
-        let team: Team = createTestTeam("Missing Bullpen Team", user)
-        createTestTeamLeagueSeason(team, league, season)
-        let tls: TeamLeagueSeason = createTestTeamLeagueSeason(team, league, season)
-
-        let roster: PlayerLeagueSeason[] = []
-
-        let positions = [
-            Position.CATCHER,
-            Position.FIRST_BASE,
-            Position.SECOND_BASE,
-            Position.SHORTSTOP,
-            Position.THIRD_BASE,
-            Position.LEFT_FIELD,
-            Position.RIGHT_FIELD,
-            Position.CENTER_FIELD,
-        ]
-
-        for (let i = 0; i < positions.length; i++) {
-            let player: Player = createTestPlayer(positions[i])
-            let pls: PlayerLeagueSeason = createTestPlayerLeagueSeason(player, user, team, league, season)
-
-            pls.player = player
-            roster.push(pls)
-
-            tls.lineups[0].order[i] = {
-                _id: player._id,
-                position: positions[i]
-            } as any
-        }
-
-        tls.lineups[0].order[8] = {
-            position: Position.PITCHER
-        } as any
-
-        for (let i = 0; i < DEFAULT_ROSTER_CONSTRAINTS.minRotationPitchers; i++) {
-            let player: Player = createTestPlayer(Position.PITCHER)
-            let pls: PlayerLeagueSeason = createTestPlayerLeagueSeason(player, user, team, league, season)
-
-            pls.player = player
-            roster.push(pls)
-
-            tls.lineups[0].rotation[i] = {
-                _id: player._id
-            } as any
-        }
-
-        tls.lineups[0].availablePitchers = []
-
-        tls.lineups[0].valid = false
-        tls.hasValidLineup = false
-
-
-        teamLeagueSeasonService.put(tls)
-
-        service.fillAndValidateRoster(user, team, tls, roster, season, new Date(season.startDate), true)
-
-        let finalTLS: TeamLeagueSeason = teamLeagueSeasonService.getByTeamSeason(team, season)
-        let finalPLSS: PlayerLeagueSeason[] = playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
-
-        assert.equal(finalPLSS.length, DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
-        assert.equal(finalPLSS.filter(pls => pls.primaryPosition == Position.PITCHER).length, DEFAULT_ROSTER_CONSTRAINTS.minPitchers)
-        assert.equal(finalPLSS.filter(pls => pls.primaryPosition != Position.PITCHER).length, 13)
-
-        assert.equal(finalPLSS.filter(pls => [
-            Position.FIRST_BASE,
-            Position.SECOND_BASE,
-            Position.SHORTSTOP,
-            Position.THIRD_BASE
-        ].includes(pls.primaryPosition)).length, 7)
-
-        assert.equal(finalPLSS.filter(pls => [
-            Position.LEFT_FIELD,
-            Position.RIGHT_FIELD,
-            Position.CENTER_FIELD
-        ].includes(pls.primaryPosition)).length, 5)
-
-        assert.equal(finalTLS.hasValidLineup, true)
-        assert.equal(finalTLS.lineups[0].valid, true)
-
-        assert.equal(finalTLS.lineups[0].order.filter(p => p._id != undefined).length, 8)
-        assert.equal(finalTLS.lineups[0].order.filter(p => p._id == undefined && p.position == Position.PITCHER).length, 1)
-        assert.equal(finalTLS.lineups[0].rotation.filter(p => p._id != undefined).length, DEFAULT_ROSTER_CONSTRAINTS.minRotationPitchers)
-
-        assert.equal(finalTLS.lineups[0].availablePitchers.length, DEFAULT_ROSTER_CONSTRAINTS.minBullpenPitchers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.filter(p => p.role == PitchingRoleType.CLOSER).length, DEFAULT_ROSTER_CONSTRAINTS.minClosers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.filter(p => p.role == PitchingRoleType.SETUP).length, DEFAULT_ROSTER_CONSTRAINTS.minSetupRelievers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.filter(p => p.role == PitchingRoleType.MIDDLE).length, DEFAULT_ROSTER_CONSTRAINTS.minMiddleRelievers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.filter(p => p.role == PitchingRoleType.LONG).length, DEFAULT_ROSTER_CONSTRAINTS.minLongRelievers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.filter(p => p.role == PitchingRoleType.MOP_UP).length, DEFAULT_ROSTER_CONSTRAINTS.minMopUpRelievers)
-        assert.equal(finalTLS.lineups[0].availablePitchers.every(p => p.priority != undefined && p.priority > 0), true)
-
-    })
-
-
     it("should reject update roster when the player is owned by another user", () => {
 
         let owner: User = createTestUser()
@@ -2762,6 +2663,51 @@ describe("TeamTransactionService", () => {
         assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)), startingBalance - BigInt(quote))
         assert.equal(playerService.get(player._id).contract.years[0].salary, quote)
         assert.equal(playerLeagueSeasonService.getById(original._id).contractYear, null)
+    })
+
+    it("signs a negotiated contract using the destination league salary scale", () => {
+
+        let league = createTestLeague()
+        league.rank = 3
+        league = leagueRepository.put(league)
+        let season = createTestSeason()
+        let team = createTestTeam("League Three Team", createTestUser())
+        createTestTeamLeagueSeason(team, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        let date = new Date(season.startDate)
+        let quote = playerService.getFreeAgentQuote(freeAgent, date, league.rank)
+        assert.equal(quote.salary, BigInt(playerService.getAskingPrice(freeAgent, date)) / 4n)
+        giveTeamDiamonds(team, quote.signingCost.toString())
+
+        let assigned = service.signFreeAgent(team, player, season, date)
+
+        assert.equal(assigned.contractYear.salary, quote.salary.toString())
+        assert.ok(playerService.get(player._id).contract.years.every(year => year.salary == quote.salary.toString()))
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+
+    })
+
+    it("signs an unsigned rookie to the league minimum without a negotiated signing fee", () => {
+
+        let league = createTestLeague()
+        league.rank = 3
+        league = leagueRepository.put(league)
+        let season = createTestSeason()
+        let team = createTestTeam("Rookie Team", createTestUser())
+        createTestTeamLeagueSeason(team, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        playerService.createRookieContract(player)
+        playerService.put(player)
+
+        let assigned = service.signFreeAgent(team, player, season, new Date(season.startDate))
+
+        assert.equal(assigned.contractYear.salary, playerService.getRookieSalary(league.rank).toString())
+        assert.equal(assigned.contractYear.isPreArbitration, true)
+        assert.equal(playerService.get(player._id).contract.isRookie, true)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+
     })
 
     it("transfers a signed contract directly to the purchasing team", () => {

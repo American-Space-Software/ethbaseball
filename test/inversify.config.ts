@@ -85,7 +85,7 @@ import { LadderChallengeRepository } from "../src/repository/ladder-challenge-re
 import { ImageRepository } from "../src/repository/image-repository.js";
 
 import { GameTeamRepository } from "../src/repository/game-team-repository.js";
-
+import { UniverseGeneratorService } from "../src/service/universe-generator-service.js"
 
 import { StadiumRepository } from "../src/repository/stadium-repository.js";
 
@@ -326,7 +326,7 @@ function getContainer(command?: GetContainerCommand) {
   container.bind(TeamRosterComponentService).toSelf().inSingletonScope()
   container.bind("eventTarget").toConstantValue({})
   container.bind("env").toConstantValue({})
-
+  container.bind(UniverseGeneratorService).toSelf().inSingletonScope()
 
   container.bind("WalletService").to(NodeWalletServiceImpl).inSingletonScope()
   container.bind(LeagueService).toSelf().inSingletonScope()

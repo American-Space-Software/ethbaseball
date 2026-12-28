@@ -12,7 +12,7 @@ import glicko2 from "glicko2"
 
 import { ImageService } from "./image-service.js"
 import { StatService } from "../stat-service.js"
-import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, AVG_AAV_CONTRACT, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT } from "../enums.js"
+import {   Rating, BallSwingByCount, InZoneByCount, PlayerStatLines, PersonalityType, PlayerPercentileRatings, TeamSeasonId,  FREE_AGENT_DAYS_TO_FLOOR, AVG_AAV_CONTRACT, PLAYER_LEAGUE_AVERAGE_RATING, PlayerGrade, GLICKO_SETTINGS, HittingProfile, PitchingProfile, DEFAULT_PLAYER_STARTING_AGE, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT, ContractYear } from "../enums.js"
 
 
 import zodiacFn from 'zodiac-signs'
@@ -482,6 +482,9 @@ class PlayerService {
         hittingRatings.contactProfile = player.hittingProfile.contactProfile
 
 
+        //Adjust for age
+        overallRating *= this.playerSharedService.getAgeModifier(player.age)
+
         //Slash ratings if this is a pitcher
         if (player.primaryPosition == Position.PITCHER) {
             overallRating *= .25
@@ -489,14 +492,14 @@ class PlayerService {
 
         //Adjust based on player's profile
         const ratings = [
-            overallRating + (overallRating * player.hittingProfile.speedDelta),
-            overallRating + (overallRating * player.hittingProfile.stealsDelta),
-            overallRating + (overallRating * player.hittingProfile.defenseDelta),
-            overallRating + (overallRating * player.hittingProfile.armDelta),
-            overallRating + (overallRating * player.hittingProfile.contactDelta),
-            overallRating + (overallRating * player.hittingProfile.gapPowerDelta),
-            overallRating + (overallRating * player.hittingProfile.homerunPowerDelta),
-            overallRating + (overallRating * player.hittingProfile.plateDisciplineDelta)
+            overallRating + (100 * player.hittingProfile.speedDelta),
+            overallRating + (100 * player.hittingProfile.stealsDelta),
+            overallRating + (100 * player.hittingProfile.defenseDelta),
+            overallRating + (100 * player.hittingProfile.armDelta),
+            overallRating + (100 * player.hittingProfile.contactDelta),
+            overallRating + (100 * player.hittingProfile.gapPowerDelta),
+            overallRating + (100 * player.hittingProfile.homerunPowerDelta),
+            overallRating + (100 * player.hittingProfile.plateDisciplineDelta)
         ]
 
 
@@ -542,6 +545,9 @@ class PlayerService {
         //Contact profile gets copied over
         pitchRatings.contactProfile = player.pitchingProfile.contactProfile
 
+        //Adjust for age
+        overallRating *= this.playerSharedService.getAgeModifier(player.age)
+
         //Slash ratings if this is a pitcher
         if (player.primaryPosition != Position.PITCHER) {
             overallRating *= .25
@@ -549,9 +555,9 @@ class PlayerService {
 
         //Adjust based on player's profile
         let ratings = [
-            overallRating + (overallRating * player.pitchingProfile.powerDelta),
-            overallRating + (overallRating * player.pitchingProfile.controlDelta),
-            overallRating + (overallRating * player.pitchingProfile.movementDelta)
+            overallRating + (100 * player.pitchingProfile.powerDelta),
+            overallRating + (100 * player.pitchingProfile.controlDelta),
+            overallRating + (100 * player.pitchingProfile.movementDelta)
         ]
 
         pitchRatings.power = ratings[0]
@@ -636,14 +642,32 @@ class PlayerService {
 
         for (let key of Object.keys(ratings)) {
 
-            if (key == "contactProfile" || Array.isArray(ratings[key])) continue
+            if (!Array.isArray(ratings[key])) {
 
-            if (typeof ratings[key] == "number") {
-                ratings[key] = Math.max(1, Math.round(ratings[key]))
-            } else {
-                for (let k of Object.keys(ratings[key])) {
-                    ratings[key][k] = Math.max(1, Math.round(ratings[key][k]))
+                if (Object.keys(ratings[key]).length > 0) {
+
+                    for (let k of Object.keys(ratings[key])) {
+                        ratings[key][k] = Math.round(ratings[key][k])
+                        if (ratings[key][k] == 0) ratings[key][k] = 1
+                    }
+
+                } else {
+                    // ratings[key] *=  modifier
+                    ratings[key] = Math.round(ratings[key])
+                    if (ratings[key] == 0) ratings[key] = 1
                 }
+
+            } else {
+
+                // //If it's an array (pitches) loop through updating rating
+                // for (let pitchRating of ratings[key]) {
+                //     pitchRating.rating = Math.round(pitchRating.rating)
+
+                //     if (pitchRating.rating == 0) pitchRating.rating = 1
+
+
+                // }
+
             }
 
         }
@@ -866,7 +890,7 @@ class PlayerService {
                 potentialHittingRatings: p.potentialHittingRatings,
 
                 careerStats: p.player.careerStats,
-                seasonStats: p.seasonStats,
+                seasonStats: p.stats,
                 stamina: p.player.stamina,
                 contractYear: p.contractYear,
                 annualAskingPrice: null,
@@ -927,28 +951,39 @@ class PlayerService {
 
         const releaseDate = player.lastTeamChange ?? startDate
         if (!releaseDate) throw new Error("Missing free agent release date.")
-        const released = dayjs(releaseDate).startOf("day")
-        const current = dayjs(currentDate).startOf("day")
-        if (!released.isValid() || !current.isValid()) throw new Error("Invalid free agent date.")
-        return Math.max(0, current.diff(released, "day"))
+        const released = new Date(releaseDate).getTime()
+        const current = currentDate.getTime()
+        if (!Number.isFinite(released) || !Number.isFinite(current)) throw new Error("Invalid free agent date.")
+        return Math.max(0, Math.floor(current / 86400000) - Math.floor(released / 86400000))
 
     }
 
-    getAskingPrice(pls:PlayerLeagueSeason, currentDate?:Date): string {
+    getAskingPrice(pls:PlayerLeagueSeason, currentDate?:Date, leagueRank:number = 1): string {
 
         if (pls.teamId || pls.userId) throw new Error("Player is not a free agent.")
         const player = pls.player ?? this.get(pls.playerId)
         if (!player) throw new Error("Player not found.")
+        if (player.contract?.isRookie && !player.contract.startDate) return this.getControlledPlayerSalary(player, leagueRank).toString()
         const daysFreeAgent = this.getDaysFreeAgent(player, pls.startDate, currentDate ?? this.getSimulationDate())
-        return this.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent)
+        return this.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, undefined, undefined, leagueRank)
 
     }
 
-    getFreeAgentSalary(playerRating:number, leagueAvgRating:number, daysFreeAgent:number, leagueAvgSalary:bigint = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether"), rookieSalary:bigint = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")): string {
+    public getFreeAgentQuote(pls:PlayerLeagueSeason, date:Date, leagueRank:number): { salary:bigint, signingCost:bigint } {
+        const salary = BigInt(this.getAskingPrice(pls, date, leagueRank))
+        const player = pls.player ?? this.get(pls.playerId)
+        if (!player) throw new Error("Player not found.")
+        return {
+            salary: salary,
+            signingCost: player.contract?.isRookie && !player.contract.startDate ? 0n : salary
+        }
+    }
+
+    getFreeAgentSalary(playerRating:number, leagueAvgRating:number, daysFreeAgent:number, leagueAvgSalary:bigint = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether"), rookieSalary:bigint = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether"), leagueRank:number = 1): string {
 
         if (!Number.isFinite(daysFreeAgent)) throw new Error("Invalid number of days as a free agent.")
 
-        const baseSalary = this.getArbitrationSalary(playerRating, leagueAvgRating, leagueAvgSalary, rookieSalary)
+        const baseSalary = this.getArbitrationSalary(playerRating, leagueAvgRating, leagueAvgSalary, rookieSalary, leagueRank)
         const daysOnMarket = Math.max(0, Math.min(Math.trunc(daysFreeAgent), FREE_AGENT_DAYS_TO_FLOOR))
         const duration = BigInt(FREE_AGENT_DAYS_TO_FLOOR)
         const remaining = duration - BigInt(daysOnMarket)
@@ -959,7 +994,7 @@ class PlayerService {
 
     }
 
-    getArbitrationSalary(playerRating:number, laOverallRating:number, laSalary:bigint, rookieSalary:bigint): bigint {
+    getArbitrationSalary(playerRating:number, laOverallRating:number = PLAYER_LEAGUE_AVERAGE_RATING, laSalary:bigint = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether"), rookieSalary:bigint = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether"), leagueRank:number = 1): bigint {
 
         const maximumSalary = ethers.parseUnits(MAX_AAV_CONTRACT.toString(), "ether")
 
@@ -978,26 +1013,27 @@ class PlayerService {
         const adjustment = ethers.parseUnits(overallRatingChange.toFixed(18), "ether")
         const salary = laSalary * (scale + adjustment * 5n) / scale
 
-        if (salary < rookieSalary) return rookieSalary
-        if (salary > maximumSalary) return maximumSalary
+        const divisor = this.getSalaryDivisor(leagueRank)
+        if (salary < rookieSalary) return rookieSalary / divisor
+        if (salary > maximumSalary) return maximumSalary / divisor
 
-        return salary
+        return salary / divisor
 
     }
 
-    public calculateContractSurplus(pls:PlayerLeagueSeason, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint): bigint {
+    public calculateContractSurplus(pls:PlayerLeagueSeason, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint, leagueRank:number = 1): bigint {
 
         if (pls.contractYear?.salary == null) {
             throw new Error("Player does not have a current contract salary.")
         }
 
-        const fairSalary = this.getArbitrationSalary(pls.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary)
+        const fairSalary = this.getArbitrationSalary(pls.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary, leagueRank)
 
         return fairSalary - BigInt(pls.contractYear.salary)
 
     }
 
-    public calculateRemainingContractSurplus(player:Player, gamesPerSeason:number, gamesRemaining:number, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint): bigint {
+    public calculateRemainingContractSurplus(player:Player, gamesPerSeason:number, gamesRemaining:number, leagueAverageRating:number, leagueAverageSalary:bigint, rookieSalary:bigint, leagueRank:number = 1): bigint {
 
         if (!Number.isInteger(gamesPerSeason) || gamesPerSeason <= 0 || !Number.isInteger(gamesRemaining) || gamesRemaining < 0 || gamesRemaining > gamesPerSeason) {
             throw new Error("Invalid scheduled game counts.")
@@ -1019,7 +1055,7 @@ class PlayerService {
             throw new Error("Player does not have a current contract salary.")
         }
 
-        const fairSalary = this.getArbitrationSalary(player.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary)
+        const fairSalary = this.getArbitrationSalary(player.overallRating, leagueAverageRating, leagueAverageSalary, rookieSalary, leagueRank)
 
         const currentSalary = BigInt(remainingYears[0].salary)
         const games = BigInt(gamesPerSeason)
@@ -1032,7 +1068,7 @@ class PlayerService {
             let salary:bigint
 
             if (year.isPreArbitration) {
-                salary = rookieSalary
+                salary = rookieSalary / this.getSalaryDivisor(leagueRank)
             } else if (year.isArbitration) {
                 salary = fairSalary
             } else {
@@ -1095,7 +1131,7 @@ class PlayerService {
         }
     }
 
-    createFreeAgentContract(player:Player, laOverallRating:number, daysFreeAgent:number, years:number) {
+    createFreeAgentContract(player:Player, laOverallRating:number, daysFreeAgent:number, years:number, leagueRank:number = 1) {
 
         player.contract = {
             isRookie: false,
@@ -1111,7 +1147,7 @@ class PlayerService {
         }
 
         for (let year of player.contract.years) {
-            year.salary = this.getFreeAgentSalary(player.overallRating, laOverallRating, daysFreeAgent)
+            year.salary = this.getFreeAgentSalary(player.overallRating, laOverallRating, daysFreeAgent, undefined, undefined, leagueRank)
         }
 
     }
@@ -1146,23 +1182,48 @@ class PlayerService {
 
     getSalaryModifier(leagueRank:number) {
 
-        let salaryModifier = 1
-
-        Array.from({ length: leagueRank - 1 }, () => {
-            salaryModifier *= .5
-        })    
-
-        return salaryModifier
+        return 1 / Number(this.getSalaryDivisor(leagueRank))
     }
 
-    getRookieSalary(leagueRank:number): bigint {
-
+    private getSalaryDivisor(leagueRank:number): bigint {
         if (!Number.isSafeInteger(leagueRank) || leagueRank < 1) {
             throw new Error("Invalid league rank.")
         }
+        return 2n ** BigInt(leagueRank - 1)
+    }
 
-        const minimumSalary = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")
-        return minimumSalary / (2n ** BigInt(leagueRank - 1))
+    getRookieSalary(leagueRank:number): bigint {
+        return ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether") / this.getSalaryDivisor(leagueRank)
+    }
+
+    public getControlledPlayerSalary(player:Player, leagueRank:number): bigint {
+        const year = player.contract?.years.find(year => !year.complete)
+        if (!player.contract?.isRookie || !year) throw new Error("Player has no controlled contract year.")
+        return this.getContractYearSalary(player, year, leagueRank)
+    }
+
+    public getContractYearSalary(player:Player, year:ContractYear, leagueRank:number): bigint {
+
+        if (year.isPreArbitration) return this.getRookieSalary(leagueRank)
+        if (year.isArbitration) return this.getArbitrationSalary(player.overallRating, undefined, undefined, undefined, leagueRank)
+        if (year.salary == null) throw new Error("Negotiated contract year has no salary.")
+        return BigInt(year.salary)
+
+    }
+
+    public estimateNextSeasonSalary(player:Player, leagueRank:number, unsignedSalary?:bigint): bigint {
+
+        // If the contract expires, reserve the minimum salary for a replacement.
+        const remaining = player.contract?.years.filter(year => !year.complete) ?? []
+        if (remaining.length == 1 || player.isRetired) return this.getRookieSalary(leagueRank)
+
+        if (unsignedSalary != null && !player.contract?.isRookie) {
+            // A negotiated signing carries its quoted annual salary into future contract years.
+            return unsignedSalary
+        }
+
+        const next = remaining[1]
+        return next ? this.getContractYearSalary(player, next, leagueRank) : this.getRookieSalary(leagueRank)
     }
 
     signContract(league:League, player:Player, season:Season, date:Date) {
@@ -1170,15 +1231,13 @@ class PlayerService {
         if (!player.contract?.years.length) throw new Error("Player does not have a contract to sign.")
         if (!season.endDate) throw new Error("Season does not have an end date.")
 
-        player.contract.startDate = dayjs(date).format("YYYY-MM-DD")
+        player.contract.startDate = date.toISOString().slice(0, 10)
         player.contract.years[0].startDate = player.contract.startDate
-        player.contract.years[0].endDate = dayjs(season.endDate).format("YYYY-MM-DD")
+        player.contract.years[0].endDate = new Date(season.endDate).toISOString().slice(0, 10)
 
         if (player.contract.isRookie) {
 
-            let rookieSalary = this.getRookieSalary(league.rank)
-
-            player.contract.years[0].salary = rookieSalary.toString()
+            player.contract.years[0].salary = this.getControlledPlayerSalary(player, league.rank).toString()
         }
 
         player.lastTeamChange = date.toISOString()

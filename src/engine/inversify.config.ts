@@ -136,6 +136,7 @@ import { TeamTransactionService } from "../service/data/team-transaction-service
 import { TeamMarketOfferService } from "../service/data/team-market-offer-service.js"
 import { ScheduleService } from "../service/schedule-service.js"
 import { AITeamService } from "../service/ai-team-service.js"
+import { UniverseGeneratorService } from "../service/universe-generator-service.js"
 
 
 const client = new Client({ intents: [
@@ -291,6 +292,7 @@ async function getContainer() {
     container.bind(TeamSharedService).toSelf().inSingletonScope()
     container.bind(PlayerSharedService).toSelf().inSingletonScope()
     container.bind(TeamTransactionService).toSelf().inSingletonScope()
+    container.bind(UniverseGeneratorService).toSelf().inSingletonScope()
 
     container.bind<TeamRepository>("TeamRepository").to(TeamRepository).inSingletonScope()
     container.bind<PlayerRepository>("PlayerRepository").to(PlayerRepository).inSingletonScope()

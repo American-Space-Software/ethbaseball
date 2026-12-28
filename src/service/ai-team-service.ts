@@ -12,15 +12,17 @@ import { TeamTransactionService } from "./data/team-transaction-service.js"
 import { TeamMarketOfferService } from "./data/team-market-offer-service.js"
 import { OffchainEventService } from "./data/offchain-event-service.js"
 import { SchemaService } from "./data/schema-service.js"
-import { FinanceService, MAX_DEVELOPMENT_BUDGET_PERCENT } from "./finance-service.js"
+import { FinanceService } from "./finance-service.js"
 
 const LEAGUE_AVERAGE_SALARY = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether")
 const ROOKIE_SALARY = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")
 
 interface FreeAgentMarket {
     players: Map<Position, PlayerLeagueSeason[]>
-    prices: Map<string, bigint>
-    salaries: Map<number, bigint>
+    prices: Map<string, Map<number, { salary:bigint, signingCost:bigint }>>
+    salaries: Map<string, bigint>
+    nextPayrolls: Map<string, bigint>
+    nextSalaries: Map<string, bigint>
     rosters?: Map<string, PlayerLeagueSeason[]>
     balances?: Map<string, bigint>
 }
@@ -47,7 +49,7 @@ class AITeamService {
         if (!season.isComplete) {
 
             let teams = this.teamService.listUnownedTeamsBySeason(season)
-            let freeAgentMarket = this.loadFreeAgentMarket(season, date)
+            let freeAgentMarket = this.loadFreeAgentMarket(season)
             freeAgentMarket.rosters = new Map(teams.map(team => [team._id, [] as PlayerLeagueSeason[]]))
             for (let pls of this.playerLeagueSeasonService.getMostRecentByTeamsSeason(teams, season)) {
                 if (pls.teamId) freeAgentMarket.rosters.get(pls.teamId)?.push(pls)
@@ -98,7 +100,7 @@ class AITeamService {
         let current = this.teamService.get(team._id)
         if (!current || current.userId) return
 
-        let budget = this.determineDevelopmentBudgetPercent(current, tls, [], freeAgentMarket)
+        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, [], freeAgentMarket)
 
         if (budget < current.developmentStrategy.budgetPercent) {
             this.teamTransactionService.updateDevelopmentBudget(current, season, budget)
@@ -109,6 +111,9 @@ class AITeamService {
 
         tls = this.teamLeagueSeasonService.getByTeamSeason(current, season)!
         let roster = this.getRoster(current, season, freeAgentMarket)
+
+        // Do not spend money replacing players while mandatory roster vacancies remain.
+        if (this.teamService.listRequiredRosterSpots(roster).length) return
 
         this.updateTradeStrategies(current, tls, roster, season, date, freeAgentMarket)
         this.processReleaseCandidates(current, tls, season, date, freeAgentMarket)
@@ -134,7 +139,7 @@ class AITeamService {
 
         }
 
-        let budget = this.determineDevelopmentBudgetPercent(current, tls, pendingPlayers, freeAgentMarket)
+        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, pendingPlayers, freeAgentMarket)
 
         if (budget != current.developmentStrategy.budgetPercent) {
             this.teamTransactionService.updateDevelopmentBudget(current, season, budget)
@@ -142,7 +147,7 @@ class AITeamService {
 
     }
 
-    private determineDevelopmentBudgetPercent(team:Team, tls:TeamLeagueSeason, pendingPlayers:PlayerLeagueSeason[] = [], freeAgentMarket?:FreeAgentMarket): number {
+    private determineDevelopmentBudgetPercent(team:Team, tls:TeamLeagueSeason, season:Season, pendingPlayers:PlayerLeagueSeason[] = [], freeAgentMarket?:FreeAgentMarket): number {
 
         let finance = tls.financeSeason
 
@@ -150,17 +155,15 @@ class AITeamService {
             return this.financeService.getEffectiveDevelopmentBudgetPercent(team.developmentStrategy.budgetPercent)
         }
 
-        let funds = this.getFunds(team, freeAgentMarket)
-        let revenue = BigInt(finance.revenue.projectedRemaining.total)
-        let currentExpense = BigInt(finance.expenses.projectedRemaining.playerDevelopment)
-        let reservedPayroll = BigInt(this.financeService.getProjectedRemainingPayroll(pendingPlayers, finance.totalGamesPlayed + finance.totalGamesRemaining, finance.totalGamesRemaining))
-        let available = this.financeService.getProjectedEndOfSeasonBalance(finance, funds) + currentExpense - reservedPayroll
-
-        for (let percent = MAX_DEVELOPMENT_BUDGET_PERCENT; percent > 0; percent--) {
-            if (this.financeService.calculateDevelopmentExpense(revenue, percent) <= available) return percent
+        let reservedPayroll = this.financeService.calculateProjectedPayroll(pendingPlayers)
+        const required = this.teamService.listRequiredRosterSpots(this.getRoster(team, season, freeAgentMarket))
+        for (let player of pendingPlayers) {
+            const index = required.indexOf(player.primaryPosition)
+            if (index >= 0) required.splice(index, 1)
         }
+        reservedPayroll += this.playerService.getRookieSalary(tls.league.rank) * BigInt(required.length)
 
-        return 0
+        return this.financeService.getAffordableDevelopmentBudgetPercent(finance, this.getFunds(team, freeAgentMarket), reservedPayroll)
 
     }
 
@@ -169,22 +172,28 @@ class AITeamService {
         let roster = this.getRoster(team, season, freeAgentMarket)
         let required = this.teamService.listRequiredRosterSpots(roster)
 
-        for (let position of required) {
+        for (let index = 0; index < required.length; index++) {
 
             if (roster.length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) break
 
-            let candidate = this.findFreeAgent(team, tls, position, season, date, undefined, 0n, freeAgentMarket)
-            if (!candidate?.player) continue
-
-            this.teamTransactionService.signFreeAgent(team, candidate.player, season, date)
-            this.refreshAfterTransaction(season, freeAgentMarket, [team])
-            if (freeAgentMarket) this.removeFreeAgent(freeAgentMarket, candidate)
+            const position = required[index]
+            const reserve = this.playerService.getRookieSalary(tls.league.rank) * BigInt(Math.max(0, this.teamService.listRequiredRosterSpots(roster).length - 1))
+            if (!this.signRosterVacancy(team, tls, position, season, date, freeAgentMarket, reserve)) continue
 
             tls = this.teamLeagueSeasonService.getByTeamSeason(team, season)!
             roster = this.getRoster(team, season, freeAgentMarket)
 
         }
 
+    }
+
+    public signRosterVacancy(team:Team, tls:TeamLeagueSeason, position:Position, season:Season, date:Date, market?:FreeAgentMarket, reservedPayroll?:bigint): PlayerLeagueSeason | undefined {
+        let candidate = this.findFreeAgent(team, tls, position, season, date, undefined, 0n, market, reservedPayroll)
+        if (!candidate?.player) return undefined
+        let assigned = this.teamTransactionService.signFreeAgent(team, candidate.player, season, date)
+        this.refreshAfterTransaction(season, market, [team])
+        if (market) this.removeFreeAgent(market, candidate)
+        return assigned
     }
 
     private getRoster(team:Team, season:Season, market?:FreeAgentMarket): PlayerLeagueSeason[] {
@@ -196,6 +205,10 @@ class AITeamService {
     }
 
     private refreshAfterTransaction(season:Season, market:FreeAgentMarket | undefined, teams:Team[]): void {
+        if (market) {
+            for (let team of teams) market.nextPayrolls.delete(team._id)
+            market.nextSalaries.clear()
+        }
         if (market?.rosters) {
             for (let team of teams) {
                 if (market.rosters.has(team._id)) market.rosters.set(team._id, this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season))
@@ -205,28 +218,27 @@ class AITeamService {
         if (market?.balances) market.balances = this.offchainEventService.getBalancesForTeamIds(ContractType.DIAMONDS, [...market.balances.keys()])
     }
 
-    private loadFreeAgentMarket(season:Season, date:Date): FreeAgentMarket {
+    public loadFreeAgentMarket(season:Season): FreeAgentMarket {
         let market:FreeAgentMarket = {
             players: new Map(),
             prices: new Map(),
-            salaries: new Map()
+            salaries: new Map(),
+            nextPayrolls: new Map(),
+            nextSalaries: new Map()
         }
         let positions = Object.values(Position).filter(value => typeof value == typeof Position.CATCHER) as Position[]
         for (let candidate of this.playerLeagueSeasonService.getFreeAgentsBySeason(season, positions, "overallRating", "DESC")) {
             if (!candidate.player || candidate.player.isRetired || candidate.player.contract?.startDate || candidate.teamId || candidate.userId) continue
-            this.addFreeAgent(market, candidate, date)
+            this.addFreeAgent(market, candidate)
         }
         return market
     }
 
-    private addFreeAgent(market:FreeAgentMarket, candidate:PlayerLeagueSeason, date:Date): void {
+    private addFreeAgent(market:FreeAgentMarket, candidate:PlayerLeagueSeason): void {
         let players = market.players.get(candidate.primaryPosition) ?? []
         players.push(candidate)
         market.players.set(candidate.primaryPosition, players)
-        market.prices.set(candidate.playerId, BigInt(this.playerService.getAskingPrice(candidate, date)))
-        if (!market.salaries.has(candidate.overallRating)) {
-            market.salaries.set(candidate.overallRating, this.playerService.getArbitrationSalary(candidate.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY))
-        }
+        market.prices.delete(candidate.playerId)
     }
 
     private removeFreeAgent(market:FreeAgentMarket, candidate:PlayerLeagueSeason): void {
@@ -238,11 +250,56 @@ class AITeamService {
         return market ? market.players.get(position) ?? [] : this.playerLeagueSeasonService.getFreeAgentsBySeason(season, [position], "overallRating", "DESC")
     }
 
-    private findFreeAgent(team:Team, tls:TeamLeagueSeason, position:Position, season:Season, date:Date, outgoing?:PlayerLeagueSeason, proceeds:bigint = 0n, freeAgentMarket?:FreeAgentMarket): PlayerLeagueSeason | undefined {
+    private getMarketQuote(candidate:PlayerLeagueSeason, tls:TeamLeagueSeason, date:Date, market?:FreeAgentMarket): { salary:bigint, signingCost:bigint } {
+        const rank = tls.league.rank
+        if (!market) return this.playerService.getFreeAgentQuote(candidate, date, rank)
+        let prices = market.prices.get(candidate.playerId)
+        if (!prices) {
+            prices = new Map()
+            market.prices.set(candidate.playerId, prices)
+        }
+        if (!prices.has(rank)) prices.set(rank, this.playerService.getFreeAgentQuote(candidate, date, rank))
+        return prices.get(rank)!
+    }
+
+    private getMarketSalary(candidate:PlayerLeagueSeason, tls:TeamLeagueSeason, market?:FreeAgentMarket): bigint {
+        const rank = tls.league.rank
+        const key = rank + ":" + candidate.overallRating
+        const cached = market?.salaries.get(key)
+        if (cached != null) return cached
+        const salary = this.playerService.getArbitrationSalary(candidate.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY, rank)
+        market?.salaries.set(key, salary)
+        return salary
+    }
+
+    private estimateNextSeasonSalary(player:PlayerLeagueSeason, tls:TeamLeagueSeason, market?:FreeAgentMarket, unsignedSalary?:bigint): bigint {
+        const key = tls.league.rank + ":" + player.playerId + ":" + (unsignedSalary == null ? "signed" : unsignedSalary.toString())
+        const cached = market?.nextSalaries.get(key)
+        if (cached != null) return cached
+        const salary = this.playerService.estimateNextSeasonSalary(player.player, tls.league.rank, unsignedSalary)
+        market?.nextSalaries.set(key, salary)
+        return salary
+    }
+
+    private estimateNextSeasonPayroll(roster:PlayerLeagueSeason[], tls:TeamLeagueSeason, outgoing?:PlayerLeagueSeason, market?:FreeAgentMarket): bigint {
+        let total = market?.nextPayrolls.get(tls.teamId)
+        if (total == null) {
+            total = roster.reduce((payroll, pls) => payroll + this.estimateNextSeasonSalary(pls, tls, market), 0n)
+            market?.nextPayrolls.set(tls.teamId, total)
+        }
+        return outgoing && roster.some(pls => pls.playerId == outgoing.playerId) ? total - this.estimateNextSeasonSalary(outgoing, tls, market) : total
+    }
+
+    private findFreeAgent(team:Team, tls:TeamLeagueSeason, position:Position, season:Season, date:Date, outgoing?:PlayerLeagueSeason, proceeds:bigint = 0n, freeAgentMarket?:FreeAgentMarket, reservedPayroll?:bigint): PlayerLeagueSeason | undefined {
 
         let candidates = this.getFreeAgents(season, position, freeAgentMarket)
         let funds = this.getFunds(team, freeAgentMarket)
         let salary = BigInt(outgoing?.contractYear?.salary ?? "0")
+        const futurePayroll = this.estimateNextSeasonPayroll(this.getRoster(team, season, freeAgentMarket), tls, outgoing, freeAgentMarket) + (reservedPayroll ?? 0n)
+
+        let fallback:PlayerLeagueSeason | undefined
+        let fallbackCost:bigint | undefined
+        let fallbackFutureSalary:bigint | undefined
 
         for (let candidate of candidates) {
 
@@ -250,15 +307,32 @@ class AITeamService {
 
             if (outgoing && candidate.overallRating < outgoing.overallRating) continue
 
-            let price = freeAgentMarket?.prices.get(candidate.playerId) ?? BigInt(this.playerService.getAskingPrice(candidate, date))
+            let quote = this.getMarketQuote(candidate, tls, date, freeAgentMarket)
+            let payrollChange = quote.salary - salary + (reservedPayroll ?? 0n)
 
-            if (this.financeService.canAffordTransaction(tls.financeSeason, funds, price - proceeds, price - salary)) {
+            const cost = quote.signingCost - proceeds
+
+            const futureSalary = this.estimateNextSeasonSalary(candidate, tls, freeAgentMarket, quote.salary)
+            if (this.financeService.canSupportNextSeasonPayroll(tls.financeSeason, futurePayroll + futureSalary) &&
+                this.financeService.canAffordSustainableTransaction(tls.financeSeason, funds, cost, payrollChange)) {
                 return candidate
+            }
+
+            // A mandatory vacancy may use cash reserves, but only for the cheapest
+            // affordable option. Optional trades and upgrades cannot use this exception.
+            if (!outgoing && quote.salary <= this.playerService.getRookieSalary(tls.league.rank) &&
+                this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange)) {
+                const totalCost = cost + quote.salary
+                if (fallbackCost == null || totalCost < fallbackCost || (totalCost == fallbackCost && futureSalary < fallbackFutureSalary!)) {
+                    fallback = candidate
+                    fallbackCost = totalCost
+                    fallbackFutureSalary = futureSalary
+                }
             }
 
         }
 
-        return undefined
+        return fallback
 
     }
 
@@ -271,7 +345,7 @@ class AITeamService {
 
             if (!pls.player?.contract?.startDate || pls.player.isRetired || pls.contractYear?.salary == null) continue
 
-            if (this.calculateContractSurplus(pls) < 0n) {
+            if (this.calculateContractSurplus(pls, tls) < 0n) {
                 candidates.push(pls)
                 continue
             }
@@ -290,9 +364,9 @@ class AITeamService {
 
     }
 
-    private calculateContractSurplus(pls:PlayerLeagueSeason): bigint {
+    private calculateContractSurplus(pls:PlayerLeagueSeason, tls:TeamLeagueSeason): bigint {
 
-        return this.playerService.calculateContractSurplus(pls, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY)
+        return this.playerService.calculateContractSurplus(pls, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY, tls.league.rank)
 
     }
 
@@ -306,23 +380,26 @@ class AITeamService {
         let funds = this.getFunds(team, freeAgentMarket)
         let dropCost = BigInt(this.playerService.getCostToDrop(outgoing.player, games, finance.totalGamesRemaining))
         let outgoingSalary = BigInt(outgoing.contractYear.salary)
-        let outgoingSurplus = this.calculateContractSurplus(outgoing)
+        let outgoingSurplus = this.calculateContractSurplus(outgoing, tls)
         let candidates = freeAgents ?? this.getFreeAgents(season, outgoing.primaryPosition, freeAgentMarket)
+        const futurePayroll = this.estimateNextSeasonPayroll(this.getRoster(team, season, freeAgentMarket), tls, outgoing, freeAgentMarket)
 
         for (let candidate of candidates) {
 
             if (candidate.overallRating < outgoing.overallRating) continue
             if (!candidate.player || candidate.player.isRetired || candidate.player.contract?.startDate || candidate.teamId || candidate.userId) continue
 
-            let price = freeAgentMarket?.prices.get(candidate.playerId) ?? BigInt(this.playerService.getAskingPrice(candidate, date))
-            let fairSalary = freeAgentMarket?.salaries.get(candidate.overallRating) ?? this.playerService.getArbitrationSalary(candidate.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY)
+            let quote = this.getMarketQuote(candidate, tls, date, freeAgentMarket)
+            let fairSalary = this.getMarketSalary(candidate, tls, freeAgentMarket)
 
-            let betterValue = fairSalary - price > outgoingSurplus
-            let betterPlayerAtFairSalary = candidate.overallRating > outgoing.overallRating && price <= fairSalary
+            let betterValue = fairSalary - quote.salary > outgoingSurplus
+            let betterPlayerAtFairSalary = candidate.overallRating > outgoing.overallRating && quote.salary <= fairSalary
 
             if (!betterValue && !betterPlayerAtFairSalary) continue
 
-            if (this.financeService.canAffordTransaction(finance, funds, dropCost + price, price - outgoingSalary)) {
+            const futureSalary = this.estimateNextSeasonSalary(candidate, tls, freeAgentMarket, quote.salary)
+            if (this.financeService.canSupportNextSeasonPayroll(finance, futurePayroll + futureSalary) &&
+                this.financeService.canAffordSustainableTransaction(finance, funds, dropCost + quote.signingCost, quote.salary - outgoingSalary)) {
                 return candidate
             }
 
@@ -385,7 +462,7 @@ class AITeamService {
                     if (released) {
                         let latest = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(released, season)
                         if (latest && !latest.teamId && !latest.userId && !released.isRetired && !released.contract?.startDate) {
-                            this.addFreeAgent(freeAgentMarket, latest, date)
+                            this.addFreeAgent(freeAgentMarket, latest)
                             freeAgentMarket.players.get(latest.primaryPosition)!.sort((a, b) => b.overallRating - a.overallRating || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0))
                         }
                     }
@@ -449,7 +526,7 @@ class AITeamService {
                 let seller = this.teamService.get(target.teamId)
                 if (!seller) continue
 
-                let amount = this.determineTradeOfferAmount(current, tls, target, date, reservedPayroll, freeAgentMarket)
+                let amount = this.determineTradeOfferAmount(current, tls, target, date, roster, reservedPayroll, freeAgentMarket)
                 if (amount <= 0n) continue
 
                 this.teamTransactionService.createPrivatePlayerBuyOffer(current, seller, target.player, amount.toString(), date)
@@ -487,7 +564,7 @@ class AITeamService {
 
         if (!games || !target.player?.contract?.startDate || target.contractYear?.salary == null) return 0n
 
-        let surplus = this.playerService.calculateRemainingContractSurplus(target.player, games, finance.totalGamesRemaining, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY)
+        let surplus = this.playerService.calculateRemainingContractSurplus(target.player, games, finance.totalGamesRemaining, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY, tls.league.rank)
 
         if (surplus <= 0n) return 0n
 
@@ -502,7 +579,7 @@ class AITeamService {
 
     }
 
-    private determineTradeOfferAmount(team:Team, tls:TeamLeagueSeason, target:PlayerLeagueSeason, date:Date, reservedPayroll:bigint = 0n, freeAgentMarket?:FreeAgentMarket): bigint {
+    private determineTradeOfferAmount(team:Team, tls:TeamLeagueSeason, target:PlayerLeagueSeason, date:Date, roster:PlayerLeagueSeason[], reservedPayroll:bigint = 0n, freeAgentMarket?:FreeAgentMarket): bigint {
 
         let amount = this.getTradeOfferValue(tls, target, date)
         let funds = this.getFunds(team, freeAgentMarket)
@@ -511,7 +588,9 @@ class AITeamService {
 
         let annualPayrollChange = BigInt(target.contractYear.salary) + reservedPayroll
 
-        return this.financeService.canAffordTransaction(tls.financeSeason, funds, amount, annualPayrollChange) ? amount : 0n
+        const futurePayroll = this.estimateNextSeasonPayroll(roster, tls, undefined, freeAgentMarket) + reservedPayroll + this.estimateNextSeasonSalary(target, tls, freeAgentMarket)
+        if (!this.financeService.canSupportNextSeasonPayroll(tls.financeSeason, futurePayroll)) return 0n
+        return this.financeService.canAffordSustainableTransaction(tls.financeSeason, funds, amount, annualPayrollChange) ? amount : 0n
 
     }
 
@@ -592,7 +671,9 @@ class AITeamService {
             // The purchase price has already been escrowed.
             let buyerFunds = this.getFunds(buyer, freeAgentMarket)
 
-            if (!this.financeService.canAffordTransaction(buyerTLS.financeSeason, buyerFunds, 0n, salary)) return false
+            const futurePayroll = this.estimateNextSeasonPayroll(buyerRoster, buyerTLS, undefined, freeAgentMarket) + this.estimateNextSeasonSalary(target, buyerTLS, freeAgentMarket)
+            if (!this.financeService.canSupportNextSeasonPayroll(buyerTLS.financeSeason, futurePayroll)) return false
+            if (!this.financeService.canAffordSustainableTransaction(buyerTLS.financeSeason, buyerFunds, 0n, salary)) return false
 
         }
 
@@ -606,4 +687,4 @@ class AITeamService {
 
 }
 
-export { AITeamService }
+export { AITeamService, FreeAgentMarket }

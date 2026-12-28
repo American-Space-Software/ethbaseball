@@ -96,7 +96,7 @@ class ScheduleService {
         }
     }
 
-    scheduleLeague(tlss: TeamLeagueSeason[], league: League, season: Season): Game[] {
+    scheduleLeague(tlss: TeamLeagueSeason[], league: League, season: Season, scheduleStartDate:Date = new Date(season.startDate)): Game[] {
 
         const teams: Team[] = []
         const byTeamId = new Map<string, TeamLeagueSeason>()
@@ -112,7 +112,7 @@ class ScheduleService {
             byTeamId.set(tls.teamId, tls)
         }
 
-        const details = this.generateSchedule(teams, new Date(season.startDate))
+        const details = this.generateSchedule(teams, scheduleStartDate)
 
         if (!season.endDate || details.endDate > season.endDate.slice(0, 10)) {
             throw new Error("Schedule exceeds season end date.")

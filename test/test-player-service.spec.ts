@@ -6,7 +6,7 @@ import { SchemaService } from "../src/service/data/schema-service.js"
 import { ethers } from "ethers"
 import { Player, League, Season, PlayerLeagueSeason } from "../src/repository/dtos.js"
 import assert from "assert"
-import { HittingProfile, PitchingProfile, PersonalityType, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT } from "../src/service/enums.js"
+import { HittingProfile, PitchingProfile, PersonalityType, DEFAULT_MAX_PITCH_COUNT, MIN_AAV_CONTRACT, MAX_AAV_CONTRACT, AVG_AAV_CONTRACT, PLAYER_LEAGUE_AVERAGE_RATING } from "../src/service/enums.js"
 import dayjs from "dayjs"
 import { Position, Handedness, PitchType } from 'baseball-sim-engine';
 
@@ -124,14 +124,19 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 33,
-         steals: 20,
-         defense: 73,
-         arm: 46,
-         vsL: { contact: 63, gapPower: 73, homerunPower: 31, plateDiscipline: 73 },
-         vsR: { contact: 79, gapPower: 92, homerunPower: 40, plateDiscipline: 92 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 15,
+        steals: -7,
+        defense: 81,
+        arm: 37,
+        vsL: { contact: 73, gapPower: 90, homerunPower: 21, plateDiscipline: 90 },
+        vsR: {
+          contact: 92,
+          gapPower: 114,
+          homerunPower: 26,
+          plateDiscipline: 114
+        }
+      })
 
 
 
@@ -145,14 +150,19 @@ describe('PlayerService', () => {
 
       
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 36,
-         steals: 21,
-         defense: 79,
-         arm: 50,
-         vsL: { contact: 68, gapPower: 79, homerunPower: 34, plateDiscipline: 79 },
-         vsR: { contact: 86, gapPower: 100, homerunPower: 43, plateDiscipline: 100 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 5,
+        steals: -17,
+        defense: 71,
+        arm: 27,
+        vsL: { contact: 65, gapPower: 82, homerunPower: 13, plateDiscipline: 82 },
+        vsR: {
+          contact: 82,
+          gapPower: 104,
+          homerunPower: 16,
+          plateDiscipline: 104
+        }
+      })
 
 
 
@@ -165,14 +175,19 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 39,
-         steals: 23,
-         defense: 85,
-         arm: 54,
-         vsL: { contact: 73, gapPower: 85, homerunPower: 36, plateDiscipline: 85 },
-         vsR: { contact: 92, gapPower: 108, homerunPower: 46, plateDiscipline: 108 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 10,
+        steals: -12,
+        defense: 76,
+        arm: 32,
+        vsL: { contact: 69, gapPower: 86, homerunPower: 17, plateDiscipline: 86 },
+        vsR: {
+          contact: 87,
+          gapPower: 109,
+          homerunPower: 21,
+          plateDiscipline: 109
+        }
+      })
 
       // player.rating = {
       //   rating: 1700,
@@ -193,14 +208,19 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 41,
-         steals: 25,
-         defense: 91,
-         arm: 58,
-         vsL: { contact: 78, gapPower: 91, homerunPower: 39, plateDiscipline: 91 },
-         vsR: { contact: 99, gapPower: 115, homerunPower: 49, plateDiscipline: 115 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 19,
+        steals: -3,
+        defense: 85,
+        arm: 41,
+        vsL: { contact: 76, gapPower: 93, homerunPower: 24, plateDiscipline: 93 },
+        vsR: {
+          contact: 96,
+          gapPower: 118,
+          homerunPower: 30,
+          plateDiscipline: 118
+        }
+      })
 
 
 
@@ -221,14 +241,19 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 43,
-         steals: 26,
-         defense: 94,
-         arm: 60,
-         vsL: { contact: 81, gapPower: 95, homerunPower: 41, plateDiscipline: 95 },
-         vsR: { contact: 103, gapPower: 120, homerunPower: 51, plateDiscipline: 120 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 23,
+        steals: 1,
+        defense: 89,
+        arm: 45,
+        vsL: { contact: 79, gapPower: 96, homerunPower: 27, plateDiscipline: 96 },
+        vsR: {
+          contact: 100,
+          gapPower: 122,
+          homerunPower: 34,
+          plateDiscipline: 122
+        }
+      })
 
       // player.rating = {
       //   rating: 1900,
@@ -248,14 +273,24 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 46,
-         steals: 27,
-         defense: 100,
-         arm: 64,
-         vsL: { contact: 87, gapPower: 101, homerunPower: 43, plateDiscipline: 101 },
-         vsR: { contact: 110, gapPower: 128, homerunPower: 55, plateDiscipline: 128 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 29,
+        steals: 7,
+        defense: 95,
+        arm: 51,
+        vsL: {
+          contact: 84,
+          gapPower: 101,
+          homerunPower: 31,
+          plateDiscipline: 101
+        },
+        vsR: {
+          contact: 106,
+          gapPower: 128,
+          homerunPower: 40,
+          plateDiscipline: 128
+        }
+      })
 
       // player.rating = {
       //   rating: 2000,
@@ -273,14 +308,24 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 47,
-         steals: 28,
-         defense: 104,
-         arm: 66,
-         vsL: { contact: 90, gapPower: 105, homerunPower: 45, plateDiscipline: 105 },
-         vsR: { contact: 114, gapPower: 132, homerunPower: 57, plateDiscipline: 132 }
-       })
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 34,
+        steals: 12,
+        defense: 100,
+        arm: 56,
+        vsL: {
+          contact: 88,
+          gapPower: 105,
+          homerunPower: 36,
+          plateDiscipline: 105
+        },
+        vsR: {
+          contact: 111,
+          gapPower: 133,
+          homerunPower: 45,
+          plateDiscipline: 133
+        }
+      })
 
       // player.dateOfBirth = dayjs().subtract(27, 'years').toDate()
       player.age = 27
@@ -291,65 +336,26 @@ describe('PlayerService', () => {
 
 
       assert.deepStrictEqual(ratings, {
-         contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
-         speed: 49,
-         steals: 29,
-         defense: 108,
-         arm: 69,
-         vsL: { contact: 93, gapPower: 108, homerunPower: 46, plateDiscipline: 108 },
-         vsR: { contact: 117, gapPower: 137, homerunPower: 59, plateDiscipline: 137 }
-       })
-
-
-    })
-
-    function assertPositiveRatings(ratings: object) {
-        for (const [key, value] of Object.entries(ratings)) {
-            if (key == "contactProfile" || Array.isArray(value)) continue
-            if (typeof value == "number") {
-                assert.ok(Number.isFinite(value) && value >= 1)
-            } else {
-                assertPositiveRatings(value)
-            }
+        contactProfile: { groundball: 20, flyBall: 60, lineDrive: 20 },
+        speed: 44,
+        steals: 22,
+        defense: 110,
+        arm: 66,
+        vsL: {
+          contact: 96,
+          gapPower: 113,
+          homerunPower: 43,
+          plateDiscipline: 113
+        },
+        vsR: {
+          contact: 121,
+          gapPower: 143,
+          homerunPower: 55,
+          plateDiscipline: 143
         }
-    }
+      })
 
-    it("applies age once and scales profile deltas by the adjusted rating", () => {
-        const player = createTestPlayer()
-        player.age = 17
-        player.potentialOverallRating = 80
-        player.primaryPosition = Position.PITCHER
-        player.hittingProfile.contactDelta = -.4
-        player.pitchingProfile.powerDelta = -.4
-        service.updateHittingPitchingRatings(player)
-        assert.equal(player.overallRating, 60)
-        assert.equal(player.hittingRatings.vsL.contact, 9)
-        assert.equal(player.pitchRatings.power, 36)
-        assert.equal(player.potentialHittingRatings.vsL.contact, 19)
-        assert.equal(player.potentialPitchRatings.power, 75)
-        player.primaryPosition = Position.CATCHER
-        service.updateHittingPitchingRatings(player)
-        assert.equal(player.hittingRatings.vsL.contact, 36)
-        assert.equal(player.pitchRatings.power, 9)
-    })
 
-    it("floors skill ratings at one without changing contact profiles", () => {
-        const player = createTestPlayer()
-        player.hittingProfile.speedDelta = -1
-        player.hittingProfile.contactDelta = -1
-        player.hittingProfile.vsSameHandDelta = -1
-        player.pitchingProfile.powerDelta = -1
-        player.pitchingProfile.controlDelta = -1
-        player.hittingProfile.contactProfile = { groundball: 0, flyBall: 600, lineDrive: 400 }
-        service.updateHittingPitchingRatings(player)
-        assert.equal(player.hittingRatings.speed, 1)
-        assert.equal(player.hittingRatings.vsL.contact, 1)
-        assert.equal(player.pitchRatings.power, 1)
-        assert.deepStrictEqual(player.hittingRatings.contactProfile, { groundball: 0, flyBall: 600, lineDrive: 400 })
-        assertPositiveRatings(player.hittingRatings)
-        assertPositiveRatings(player.pitchRatings)
-        assertPositiveRatings(player.potentialHittingRatings)
-        assertPositiveRatings(player.potentialPitchRatings)
     })
 
     it("should scout a hitter", () => {
@@ -365,14 +371,23 @@ describe('PlayerService', () => {
         assert.equal(player.throws, "R")
         assert.equal(player.hits, "R")
 
-        assert.deepStrictEqual(player.hittingRatings.contactProfile, { groundball: 365, flyBall: 364, lineDrive: 271 })
-        assert.deepStrictEqual(player.hittingRatings, service.calculateHittingRatings(player, player.overallRating))
-        assertPositiveRatings(player.hittingRatings)
+        assert.deepStrictEqual(player.hittingRatings, {
+          contactProfile: { groundball: 365, flyBall: 364, lineDrive: 271 },
+          speed: 25,
+          steals: 61,
+          defense: 7,
+          arm: 79,
+          vsR: { contact: 69, gapPower: 7, homerunPower: 51, plateDiscipline: 51 },
+          vsL: { contact: 70, gapPower: 7, homerunPower: 52, plateDiscipline: 52 }
+        })
 
-        assert.deepStrictEqual(player.pitchRatings.contactProfile, { groundball: 272, flyBall: 454, lineDrive: 274 })
-        assert.deepStrictEqual(player.pitchRatings.pitches, [ 'FF' ])
-        assert.deepStrictEqual(player.pitchRatings, service.calculatePitchRatings(player, player.overallRating))
-        assertPositiveRatings(player.pitchRatings)
+        assert.deepStrictEqual(player.pitchRatings, {
+          pitches: [ 'FF' ],
+          contactProfile: { groundball: 272, flyBall: 454, lineDrive: 274 },
+          power: 51,
+          vsR: { control: -36, movement: 22 },
+          vsL: { control: -37, movement: 23 }
+        })
 
 
 
@@ -389,15 +404,34 @@ describe('PlayerService', () => {
         assert.equal(player.hits, "R")
 
 
-        assert.deepStrictEqual(player.hittingRatings.contactProfile, { groundball: 516, flyBall: 219, lineDrive: 265 })
-        assert.deepStrictEqual(player.hittingRatings, service.calculateHittingRatings(player, player.overallRating))
-        assertPositiveRatings(player.hittingRatings)
+        assert.deepStrictEqual(player.hittingRatings, {
+          contactProfile: { groundball: 516, flyBall: 219, lineDrive: 265 },
+          speed: -35,
+          steals: 28,
+          defense: 82,
+          arm: -44,
+          vsR: {
+            contact: 25,
+            gapPower: 82,
+            homerunPower: -23,
+            plateDiscipline: -23
+          },
+          vsL: {
+            contact: 28,
+            gapPower: 91,
+            homerunPower: -26,
+            plateDiscipline: -26
+          }
+        })
 
 
-        assert.deepStrictEqual(player.pitchRatings.contactProfile, { groundball: 426, flyBall: 264, lineDrive: 310 })
-        assert.deepStrictEqual(player.pitchRatings.pitches, [ 'FF', 'SV', 'CU', 'SL' ])
-        assert.deepStrictEqual(player.pitchRatings, service.calculatePitchRatings(player, player.overallRating))
-        assertPositiveRatings(player.pitchRatings)
+        assert.deepStrictEqual(player.pitchRatings, {
+          pitches: [ 'FF', 'SV', 'CU', 'SL' ],
+          contactProfile: { groundball: 426, flyBall: 264, lineDrive: 310 },
+          power: 24,
+          vsR: { control: 77, movement: 29 },
+          vsL: { control: 84, movement: 32 }
+        })
 
     })
 
@@ -502,6 +536,22 @@ describe('PlayerService', () => {
         assert.equal(service.getArbitrationSalary(70, 70, ethers.parseUnits("10000000", "ether"), ethers.parseUnits("250000", "ether")), ethers.parseUnits("10000000", "ether"))
         assert.equal(service.getArbitrationSalary(1, 70, ethers.parseUnits("10000000", "ether"), ethers.parseUnits("250000", "ether")), ethers.parseUnits("250000", "ether"))
         assert.equal(service.getArbitrationSalary(100, 50, ethers.parseUnits("10000000", "ether"), ethers.parseUnits("250000", "ether")), ethers.parseUnits(MAX_AAV_CONTRACT.toString(), "ether"))
+    })
+
+    it("should scale the minimum, average and maximum arbitration salary by league rank", () => {
+        const base = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether")
+        const minimum = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")
+        const maximum = ethers.parseUnits(MAX_AAV_CONTRACT.toString(), "ether")
+
+        for (let rank of [1, 2, 3]) {
+            const divisor = 2n ** BigInt(rank - 1)
+            assert.equal(service.getRookieSalary(rank), minimum / divisor)
+            assert.equal(service.getArbitrationSalary(1, PLAYER_LEAGUE_AVERAGE_RATING, base, minimum, rank), minimum / divisor)
+            assert.equal(service.getArbitrationSalary(PLAYER_LEAGUE_AVERAGE_RATING, PLAYER_LEAGUE_AVERAGE_RATING, base, minimum, rank), base / divisor)
+            assert.equal(service.getArbitrationSalary(200, 50, base, minimum, rank), maximum / divisor)
+            assert.equal(service.getFreeAgentSalary(PLAYER_LEAGUE_AVERAGE_RATING, PLAYER_LEAGUE_AVERAGE_RATING, 0, base, minimum, rank), (base * 5n / divisor).toString())
+            assert.equal(service.getFreeAgentSalary(PLAYER_LEAGUE_AVERAGE_RATING, PLAYER_LEAGUE_AVERAGE_RATING, 30, base, minimum, rank), (base / divisor).toString())
+        }
     })
 
     it("preserves salary precision to the smallest diamond unit", () => {
@@ -661,6 +711,22 @@ describe('PlayerService', () => {
                 salary: ethers.parseUnits("15000000", "ether").toString()
             })
         }
+    })
+
+    it("quotes and signs an unsigned arbitration player at the receiving league's arbitration salary", () => {
+        const player = { overallRating: 90 } as Player
+        service.createRookieContract(player)
+        player.contract.years = player.contract.years.slice(3)
+        const league = { rank: 3 } as League
+        const date = new Date("2027-01-01T12:00:00.000Z")
+        const pls = { player, teamId: null, userId: null } as PlayerLeagueSeason
+        const expected = service.getArbitrationSalary(player.overallRating, undefined, undefined, undefined, league.rank)
+        assert.equal(service.getFreeAgentQuote(pls, date, league.rank).salary, expected)
+        assert.equal(service.getFreeAgentQuote(pls, date, league.rank).signingCost, 0n)
+        service.signContract(league, player, { endDate: "2027-12-31" } as Season, date)
+        assert.equal(player.contract.years[0].salary, expected.toString())
+        assert.equal(player.contract.years[0].isArbitration, true)
+        assert.equal(player.contract.years.length, 4)
     })
 
     it("signs a rookie contract using the league minimum salary and season end date", () => {

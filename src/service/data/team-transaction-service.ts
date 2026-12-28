@@ -172,8 +172,10 @@ class TeamTransactionService {
 
             let finance = tls.financeSeason
             let dropCost = BigInt(this.playerService.getCostToDrop(currentOutgoing, finance.totalGamesPlayed + finance.totalGamesRemaining, finance.totalGamesRemaining))
-            let daysFreeAgent = this.playerService.getDaysFreeAgent(currentIncoming, incomingPLS.startDate, date)
-            let signingCost = BigInt(this.playerService.getFreeAgentSalary(currentIncoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent))
+            let league = this.leagueService.get(tls.leagueId)
+            if (!league) throw new Error("Team does not have a league.")
+            incomingPLS.player = currentIncoming
+            let signingCost = this.playerService.getFreeAgentQuote(incomingPLS, date, league.rank).signingCost
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, currentTeam._id))
 
             if (balance < dropCost + signingCost) {
@@ -197,18 +199,20 @@ class TeamTransactionService {
 
         this.assertRosterSpace(team, season)
 
-        let daysFreeAgent = this.playerService.getDaysFreeAgent(player, pls.startDate, date)
-        let askingPrice = this.playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent)
+        let league = this.leagueService.get(tls.leagueId)
+        if (!league) throw new Error("Team does not have a league.")
+        pls.player = player
+        let quote = this.playerService.getFreeAgentQuote(pls, date, league.rank)
 
-        if (BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)) < BigInt(askingPrice)) {
+        if (BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)) < quote.signingCost) {
             throw new Error("Team does not have enough diamonds to sign this player.")
         }
 
-        this.signPlayerContract(player, pls, tls, season, date, false)
+        this.signPlayerContract(player, pls, tls, season, date, !!player.contract?.isRookie)
         let assignedPLS = this.assignPlayerToTeamByPLS(player, pls, team, tls, season, date)
 
         this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId)
-        this.offchainEventService.createTeamBurnEvent(team._id, askingPrice, offChainEventTransactionId)
+        if (quote.signingCost > 0n) this.offchainEventService.createTeamBurnEvent(team._id, quote.signingCost.toString(), offChainEventTransactionId)
 
         return assignedPLS
 
@@ -775,68 +779,8 @@ class TeamTransactionService {
     createForUser(user: User, league: League, season: Season): {team: Team, tls: TeamLeagueSeason} {
 
         return this.schemaService.transaction(() => {
-            let createdTeam = this.teamService.createForUser(user, league, season)
-            let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(createdTeam.team, season)
-            this.fillAndValidateRoster(user, createdTeam.team, createdTeam.tls, roster, season, new Date(season.startDate), true)
-            return { team: createdTeam.team, tls: this.teamLeagueSeasonService.getByTeamSeason(createdTeam.team, season)! }
+            return this.teamService.createForUser(user, league, season)
         })
-
-    }
-
-    fillAndValidateRoster(user: User, team: Team, tls: TeamLeagueSeason, roster: PlayerLeagueSeason[], season: Season, date: Date, minimumOnly: boolean) {
-
-        let added = {
-            players: [] as Player[],
-            plss: [] as PlayerLeagueSeason[]
-        }
-
-        let required: Position[] = this.teamService.listRequiredRosterSpots(roster)
-        if (roster.length + required.length > DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) {
-            throw new Error("Roster requires a player release before missing positions can be filled.")
-        }
-
-        let shuffled = required
-            .map(value => ({ value, sort: Math.random() }))
-            .sort((a, b) => a.sort - b.sort)
-            .map(({ value }) => value)
-
-        let offChainEventTransactionId = uuidv4()
-
-        for (let position of shuffled) {
-
-            let assignedPLS: PlayerLeagueSeason
-
-            let freeAgentPlss = this.playerLeagueSeasonService.getFreeAgentsByPosition(position, season, 1, 0)
-            let pls:PlayerLeagueSeason
-            let player:Player
-            if (minimumOnly || freeAgentPlss.length < 1) {
-                player = this.playerService.scoutPlayer({
-                    onDate: dayjs(date).format("YYYY-MM-DD"),
-                    type: position
-                })
-                this.playerService.createRookieContract(player)
-                this.playerService.put(player)
-                pls = this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1)
-            } else {
-                pls = this.playerLeagueSeasonService.getById(freeAgentPlss[0]._id)
-                player = this.playerService.get(pls.playerId)
-            }
-            assignedPLS = this.signAvailablePlayer(user, player, pls, team, tls, season, date, offChainEventTransactionId)
-
-            roster.push(assignedPLS)
-
-            let addedPlayer = this.playerService.get(assignedPLS.playerId)
-
-            added.players.push(addedPlayer)
-            added.plss.push(assignedPLS)
-
-        }
-
-        if (shuffled.length > 0) {
-            this.saveRoster(team, tls, season)
-        }
-
-        return added
 
     }
 
@@ -1100,7 +1044,7 @@ class TeamTransactionService {
         } else if (!allowRookie || !player.contract?.isRookie) {
             let daysFreeAgent = this.playerService.getDaysFreeAgent(player, pls.startDate, date)
             let years = player.contract && !player.contract.isRookie ? player.contract.years.length : this.playerService.getYearsContractAsk(player.age)
-            this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, years)
+            this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, years, league.rank)
         }
 
         this.playerService.signContract(league, player, season, date)
@@ -1123,7 +1067,7 @@ class TeamTransactionService {
         }
     }
 
-    private saveRoster(team:Team, tls:TeamLeagueSeason, season:Season): void {
+    public saveRoster(team:Team, tls:TeamLeagueSeason, season:Season): void {
         let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
         this.teamService.setLineupValidityAllowTiredStarters(team, tls, roster)
         if (tls.city && tls.stadium && tls.league) {
@@ -1311,34 +1255,24 @@ class TeamTransactionService {
 
     }
 
-    private removePlayerFromLineups(lineups: Lineup[], playerId: string) {
+    public removePlayerFromLineups(lineups:Lineup[], playerId:string): void {
 
         for (let lineup of lineups) {
 
-            if (lineup.order) {
-                for (let i = 0; i < lineup.order.length; i++) {
-                    if (lineup.order[i]?._id == playerId) {
-                        lineup.order[i] = {
-                            position: lineup.order[i].position
-                        } as any
-                    }
-                }
+            if (lineup.order?.some(p => p?._id == playerId)) {
+                this.lineupService.lineupRemove(lineup, playerId)
             }
 
-            if (lineup.rotation) {
-                for (let i = 0; i < lineup.rotation.length; i++) {
-                    if (lineup.rotation[i]?._id == playerId) {
-                        lineup.rotation[i] = {} as any
-                    }
-                }
+            if (lineup.rotation?.some(p => p?._id == playerId)) {
+                this.lineupService.rotationRemove(lineup, playerId)
             }
 
             if (lineup.availableHitters) {
-                lineup.availableHitters = lineup.availableHitters.filter(p => p?._id != playerId)
+                this.lineupService.availableHitterRemove(lineup, playerId)
             }
 
             if (lineup.availablePitchers) {
-                lineup.availablePitchers = lineup.availablePitchers.filter(p => p?.playerId != playerId)
+                this.lineupService.availablePitcherRemove(lineup, playerId)
             }
 
         }
