@@ -39,7 +39,8 @@ describe("TeamMarketOfferRepository", () => {
         return repository.put({
             sellerUserId: sellerUserId,
             sellerPaymentTeamId: sellerPaymentTeamId,
-            salePlayerId: salePlayerId,
+            salePlayerIds: [salePlayerId],
+            exchangePlayerIds: [],
             diamondAmount: "100",
             status: TeamMarketOfferStatus.PENDING,
             ...overrides
@@ -90,7 +91,7 @@ describe("TeamMarketOfferRepository", () => {
     it("finds only pending public listings for a player", () => {
         const expected = listing()
         bid("200")
-        listing({salePlayerId: createPlayer()})
+        listing({salePlayerIds: [createPlayer()]})
         listing({status: TeamMarketOfferStatus.CANCELLED})
         assert.deepEqual(repository.getPendingSaleListingByPlayerId(salePlayerId), expected)
         assert.equal(repository.getPendingSaleListingByPlayerId(createPlayer()), undefined)
@@ -99,7 +100,7 @@ describe("TeamMarketOfferRepository", () => {
     it("filters pending public listings by seller", () => {
         const expected = listing()
         bid("200")
-        listing({sellerUserId: createUser(), salePlayerId: createPlayer()})
+        listing({sellerUserId: createUser(), salePlayerIds: [createPlayer()]})
         listing({status: TeamMarketOfferStatus.CANCELLED})
         assert.deepEqual(repository.listSaleListingsBySellerUserId(sellerUserId), [expected])
     })
@@ -108,7 +109,7 @@ describe("TeamMarketOfferRepository", () => {
         const low = bid("100000000000000000000000000000000000000")
         const high = bid("100000000000000000000000000000000000001")
         bid("999999999999999999999999999999999999999", {status: TeamMarketOfferStatus.CANCELLED})
-        bid("999999999999999999999999999999999999999", {salePlayerId: createPlayer()})
+        bid("999999999999999999999999999999999999999", {salePlayerIds: [createPlayer()]})
         listing({diamondAmount: "999999999999999999999999999999999999999"})
         assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [high, low])
         assert.deepEqual(repository.getHighestPendingByPlayerId(salePlayerId), high)
@@ -117,18 +118,18 @@ describe("TeamMarketOfferRepository", () => {
 
     it("filters bids by buyer and optionally player", () => {
         const first = bid("100", {dateCreated: "2025-01-01T00:00:00.000Z"})
-        const second = bid("200", {buyerUserId: first.buyerUserId, salePlayerId: createPlayer(), dateCreated: "2025-01-02T00:00:00.000Z"})
+        const second = bid("200", {buyerUserId: first.buyerUserId, salePlayerIds: [createPlayer()], dateCreated: "2025-01-02T00:00:00.000Z"})
         bid("300")
         bid("400", {buyerUserId: first.buyerUserId, status: TeamMarketOfferStatus.CANCELLED})
-        listing({sellerUserId: first.buyerUserId!, salePlayerId: createPlayer()})
+        listing({sellerUserId: first.buyerUserId!, salePlayerIds: [createPlayer()]})
         assert.deepEqual(repository.listPendingByBuyerUserId(first.buyerUserId!), [second, first])
         assert.deepEqual(repository.listPendingByBuyerUserIdAndPlayerId(first.buyerUserId!, salePlayerId), [first])
     })
 
     it("paginates pending public listings newest first", () => {
         const first = listing({dateCreated: "2025-01-01T00:00:00.000Z"})
-        const second = listing({salePlayerId: createPlayer(), dateCreated: "2025-01-02T00:00:00.000Z"})
-        const third = listing({salePlayerId: createPlayer(), dateCreated: "2025-01-03T00:00:00.000Z"})
+        const second = listing({salePlayerIds: [createPlayer()], dateCreated: "2025-01-02T00:00:00.000Z"})
+        const third = listing({salePlayerIds: [createPlayer()], dateCreated: "2025-01-03T00:00:00.000Z"})
         bid("500")
         listing({status: TeamMarketOfferStatus.CANCELLED})
         assert.deepEqual(repository.listPendingSaleListings(), [third, second, first])
@@ -140,7 +141,7 @@ describe("TeamMarketOfferRepository", () => {
     it("returns one highest pending bid per player for the seller, with original tie breaking", () => {
         const first = bid("900000000000000000001", {dateCreated: "2025-01-01T00:00:00.000Z"})
         bid(first.diamondAmount, {dateCreated: "2025-01-02T00:00:00.000Z"})
-        const second = bid("900000000000000000002", {salePlayerId: createPlayer()})
+        const second = bid("900000000000000000002", {salePlayerIds: [createPlayer()]})
         bid("999999999999999999999", {sellerUserId: createUser()})
         bid("999999999999999999999", {status: TeamMarketOfferStatus.CANCELLED})
         listing({diamondAmount: "999999999999999999999"})
@@ -156,7 +157,7 @@ describe("TeamMarketOfferRepository", () => {
 
     it("rejects duplicate pending bids by the same buyer for the same player", () => {
         const first = bid("100")
-        assert.throws(() => bid("200", {buyerUserId: first.buyerUserId}), /UNIQUE constraint failed/)
+        assert.throws(() => bid("200", {buyerUserId: first.buyerUserId, buyerPaymentTeamId: first.buyerPaymentTeamId}), /UNIQUE constraint failed/)
         repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
         assert.ok(bid("200", {buyerUserId: first.buyerUserId})._id)
     })
@@ -165,7 +166,7 @@ describe("TeamMarketOfferRepository", () => {
         const buyerTeamId = createTeam()
         const first = bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId })
         const second = bid("100", { buyerUserId: null, sellerUserId: null })
-        bid("500", { buyerUserId: null, sellerUserId: null, sellerPaymentTeamId: createTeam(), salePlayerId: createPlayer() })
+        bid("500", { buyerUserId: null, sellerUserId: null, sellerPaymentTeamId: createTeam(), salePlayerIds: [createPlayer()] })
         assert.equal(repository.get(first._id)?.sellerUserId, null)
         assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [first, second])
         assert.deepEqual(repository.listPendingByBuyerTeamId(buyerTeamId, salePlayerId), [first])
@@ -197,8 +198,20 @@ describe("TeamMarketOfferRepository", () => {
         assert.deepEqual(repository.getHighestBidsForUserPlayers(sellerUserId), [zero])
     })
 
+    it("round trips multi-player packages and finds either side", () => {
+        const second = createPlayer()
+        const exchange = createPlayer()
+        const offer = bid("-100", {salePlayerIds: [salePlayerId, second], exchangePlayerIds: [exchange]})
+        assert.deepEqual(repository.get(offer._id), offer)
+        assert.deepEqual(repository.listPendingByPlayerId(second), [offer])
+        assert.deepEqual(repository.listPendingByPlayerId(exchange), [offer])
+        assert.equal(repository.getHighestPendingByPlayerId(salePlayerId), undefined)
+        assert.throws(() => repository.put({...offer, _id: randomUUID(), salePlayerIds: [second, salePlayerId]}), /UNIQUE constraint failed/)
+        assert.throws(() => bid("0", {exchangePlayerIds: [salePlayerId]}), /Invalid trade player package/)
+    })
+
     it("enforces foreign keys", () => {
-        assert.throws(() => listing({salePlayerId: "missing"}), /FOREIGN KEY constraint failed/)
+        assert.throws(() => listing({salePlayerIds: ["missing"]}), /FOREIGN KEY constraint failed/)
     })
 
     it("rolls back a failed market transaction", () => {

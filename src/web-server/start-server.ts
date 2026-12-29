@@ -1491,7 +1491,7 @@ let startWebServer = async () => {
           if (!user) throw new Error("Not authorized.")
           let highestbid:TeamMarketOffer = teamMarketOfferService.get(bidId)
           if (!highestbid) throw new Error("Team market offer not found.")
-          let player:Player = playerService.get(highestbid.salePlayerId)
+          let player:Player = playerService.get(highestbid.salePlayerIds[0])
           let date:Date = new Date(universe.currentDate)
 
           teamTransactionService.acceptHighestPlayerBuyOffer(user, player, highestbid, date)

@@ -345,6 +345,20 @@ class DiscordService {
     }
 
 
+    async notifyTradePackage(action:string, sale:Player[], exchange:Player[], diamondAmount:string, initiatingTeamId:string, buyer:{ team:Team, user:User }, seller:{ team:Team, user:User }): Promise<void> {
+        const channel = await this.discord.channels.fetch(this.marketplaceChannelId)
+        if (!channel || channel.type != ChannelType.GuildText) throw new Error("Marketplace channel not found or is not a text channel")
+        const buyerDisplay = await this.getDiscordDisplay(channel, buyer)
+        const sellerDisplay = await this.getDiscordDisplay(channel, seller)
+        const initiator = initiatingTeamId == buyer.team._id ? buyerDisplay : sellerDisplay
+        const recipient = initiatingTeamId == buyer.team._id ? sellerDisplay : buyerDisplay
+        const amount = BigInt(diamondAmount)
+        const names = (players:Player[]) => players.length ? players.map(player => player.fullName).join(", ") : "No players"
+        const cash = amount == 0n ? "No cash" : amount > 0n ? buyerDisplay + " pays " + displayDiamonds(amount.toString()) : sellerDisplay + " pays " + displayDiamonds((-amount).toString())
+        const actor = action == "accepted" ? recipient : initiator
+        await channel.send({ content: `${actor} ${action} a trade.\n${buyerDisplay} receives: ${names(sale)}\n${sellerDisplay} receives: ${names(exchange)}\n${cash}` })
+    }
+
     async notifyPlayerBuyOfferCreated(player: Player, diamondAmount: string, buyer: { team: Team, user: User }, seller: { team: Team, user: User }) {
 
         const channel = await this.discord.channels.fetch(this.marketplaceChannelId)

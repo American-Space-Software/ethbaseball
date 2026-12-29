@@ -72,6 +72,60 @@ describe("TeamTransactionService", () => {
 
     })
 
+    it("should settle a two-for-two trade with seller-paid cash and cancel overlapping offers", () => {
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let buyerUser = createTestUser()
+        let sellerUser = createTestUser()
+        let buyer = createTestTeam("Package Buyer", buyerUser)
+        let seller = createTestTeam("Package Seller", sellerUser)
+        let buyerTLS = createTestTeamLeagueSeason(buyer, league, season)
+        let sellerTLS = createTestTeamLeagueSeason(seller, league, season)
+        let sale = [createTestPlayer(Position.CATCHER), createTestPlayer(Position.SHORTSTOP)]
+        let exchange = [createTestPlayer(Position.CATCHER), createTestPlayer(Position.SHORTSTOP)]
+        for (let player of sale) createTestPlayerLeagueSeason(player, sellerUser, seller, league, season)
+        for (let player of exchange) createTestPlayerLeagueSeason(player, buyerUser, buyer, league, season)
+        for (let i = 0; i < sale.length; i++) {
+            sellerTLS.lineups[0].order[i] = { _id: sale[i]._id, position: sale[i].primaryPosition }
+            buyerTLS.lineups[0].order[i] = { _id: exchange[i]._id, position: exchange[i].primaryPosition }
+        }
+        teamLeagueSeasonService.put(buyerTLS)
+        teamLeagueSeasonService.put(sellerTLS)
+        giveTeamDiamonds(seller, "1000")
+        let date = new Date(season.startDate)
+        let conflict = service.createPrivatePlayerBuyOffer(buyer, seller, sale[0], "10", date)
+        let offer = service.createPrivatePlayerBuyOffer(buyer, seller, sale, "-100", date, true, exchange)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, seller._id), "1000")
+        assert.throws(() => service.acceptAndProcessTeamMarketOffer(seller, offer, date), /Not authorized/)
+        let result = service.acceptAndProcessTeamMarketOffer(buyer, offer, date)
+        assert.equal(result.status, TeamMarketOfferStatus.PROCESSED)
+        assert.ok(result.settlementTransactionId)
+        for (let player of sale) assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, buyer._id)
+        for (let player of exchange) assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, seller._id)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, seller._id), "900")
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyer._id), "100")
+        assert.equal(service.get(conflict._id).status, TeamMarketOfferStatus.CANCELLED)
+    })
+
+    it("should leave every player and the offer unchanged when a package cannot be funded", () => {
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let buyerUser = createTestUser()
+        let sellerUser = createTestUser()
+        let buyer = createTestTeam("Poor Buyer", buyerUser)
+        let seller = createTestTeam("Package Seller", sellerUser)
+        let sale = [createTestPlayer(Position.CATCHER), createTestPlayer(Position.SHORTSTOP)]
+        let exchange = [createTestPlayer(Position.CATCHER)]
+        for (let player of sale) createTestPlayerLeagueSeason(player, sellerUser, seller, league, season)
+        for (let player of exchange) createTestPlayerLeagueSeason(player, buyerUser, buyer, league, season)
+        let date = new Date(season.startDate)
+        let offer = service.createPrivatePlayerBuyOffer(buyer, seller, sale, "100", date, false, exchange)
+        assert.throws(() => service.acceptAndProcessTeamMarketOffer(seller, offer, date), /not have enough diamonds/)
+        for (let player of sale) assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, seller._id)
+        for (let player of exchange) assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season).teamId, buyer._id)
+        assert.equal(service.get(offer._id).status, TeamMarketOfferStatus.PENDING)
+    })
+
     it("should not sign a player that is already owned", () => {
 
         let user:User = createTestUser()
@@ -1047,7 +1101,7 @@ describe("TeamTransactionService", () => {
         assert.equal(fetched.sellerUserId, sellerUser._id)
         assert.equal(fetched.buyerPaymentTeamId, buyerTeam._id)
         assert.equal(fetched.sellerPaymentTeamId, sellerTeam._id)
-        assert.equal(fetched.salePlayerId, player._id)
+        assert.equal(fetched.salePlayerIds[0], player._id)
         assert.equal(fetched.diamondAmount, "100")
         assert.equal(fetched.status, TeamMarketOfferStatus.PENDING)
         assert.equal(endingBalance, startingBalance)
@@ -1104,7 +1158,8 @@ describe("TeamTransactionService", () => {
             buyerPaymentTeamId: buyerTeam._id,
             initiatingTeamId: buyerTeam._id,
             sellerPaymentTeamId: sellerTeam._id,
-            salePlayerId: player._id,
+            salePlayerIds: [player._id],
+            exchangePlayerIds: [],
             diamondAmount: "100",
             status: TeamMarketOfferStatus.CANCELLED,
             expires: null,
@@ -1176,7 +1231,8 @@ describe("TeamTransactionService", () => {
             buyerPaymentTeamId: buyerTeam._id,
             initiatingTeamId: buyerTeam._id,
             sellerPaymentTeamId: sellerTeam._id,
-            salePlayerId: player._id,
+            salePlayerIds: [player._id],
+            exchangePlayerIds: [],
             diamondAmount: "100",
             status: TeamMarketOfferStatus.CANCELLED,
             expires: null,
@@ -1368,7 +1424,7 @@ describe("TeamTransactionService", () => {
         assert.equal(fetchedListing.buyerPaymentTeamId, null)
         assert.equal(fetchedListing.sellerUserId, sellerUser._id)
         assert.equal(fetchedListing.sellerPaymentTeamId, sellerTeam._id)
-        assert.equal(fetchedListing.salePlayerId, player._id)
+        assert.equal(fetchedListing.salePlayerIds[0], player._id)
         assert.equal(fetchedListing.diamondAmount, "100")
         assert.equal(fetchedListing.status, TeamMarketOfferStatus.PENDING)
         assert.equal(endingBalance, startingBalance)
@@ -1751,7 +1807,7 @@ describe("TeamTransactionService", () => {
         assert.equal(fetchedOffer.sellerUserId, sellerUser._id)
         assert.equal(fetchedOffer.buyerPaymentTeamId, buyerTeam._id)
         assert.equal(fetchedOffer.sellerPaymentTeamId, sellerTeam._id)
-        assert.equal(fetchedOffer.salePlayerId, player._id)
+        assert.equal(fetchedOffer.salePlayerIds[0], player._id)
         assert.equal(fetchedOffer.diamondAmount, "100")
         assert.equal(fetchedOffer.status, TeamMarketOfferStatus.PENDING)
         assert.equal(buyerBalance, "1000")
@@ -2029,7 +2085,8 @@ describe("TeamTransactionService", () => {
             buyerPaymentTeamId: buyerTeam._id,
             initiatingTeamId: buyerTeam._id,
             sellerPaymentTeamId: sellerTeam._id,
-            salePlayerId: player._id,
+            salePlayerIds: [player._id],
+            exchangePlayerIds: [],
             diamondAmount: "100",
             status: TeamMarketOfferStatus.PENDING,
             expires: null,
@@ -2167,7 +2224,7 @@ describe("TeamTransactionService", () => {
 
         let offer:TeamMarketOffer = service.createPrivatePlayerBuyOffer(buyerTeam, otherSellerTeam, otherPlayer, "100")
 
-        offer.salePlayerId = player._id
+        offer.salePlayerIds = [player._id]
         service.put(offer)
 
         assert.throws(

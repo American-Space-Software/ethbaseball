@@ -39,19 +39,17 @@ interface TeamActivity {
     offersReceived:number
     offersCancelled:number
     offersExpired:number
+    tradesCompleted:number
     playersBought:number
     playersSold:number
     signingFees:bigint
     releaseFees:bigint
-    escrowPaid:bigint
-    escrowRefunded:bigint
     tradePurchases:bigint
     tradeSales:bigint
 }
 
 interface OpeningBalance {
     cash:bigint
-    escrow:bigint
 }
 
 interface SeasonSummary {
@@ -63,7 +61,6 @@ interface SeasonSummary {
     development:bigint
     profit:bigint
     cash:bigint
-    escrow:bigint
     signingFees:bigint
     releaseFees:bigint
     tradeVolume:bigint
@@ -82,7 +79,6 @@ interface SeasonSummary {
     negativeCashTeams:number
     pendingOffers:number
     cashMismatchTeams:number
-    escrowMismatchTeams:number
     averageRating:number
     unexplainedCash:bigint
 }
@@ -919,12 +915,11 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             offersReceived: 0,
             offersCancelled: 0,
             offersExpired: 0,
+            tradesCompleted: 0,
             playersBought: 0,
             playersSold: 0,
             signingFees: 0n,
             releaseFees: 0n,
-            escrowPaid: 0n,
-            escrowRefunded: 0n,
             tradePurchases: 0n,
             tradeSales: 0n
         }
@@ -959,13 +954,12 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             totals.offersReceived += a.offersReceived
             totals.offersCancelled += a.offersCancelled
             totals.offersExpired += a.offersExpired
+            totals.tradesCompleted += a.tradesCompleted
             totals.playersBought += a.playersBought
             totals.playersSold += a.playersSold
 
             totals.signingFees += a.signingFees
             totals.releaseFees += a.releaseFees
-            totals.escrowPaid += a.escrowPaid
-            totals.escrowRefunded += a.escrowRefunded
             totals.tradePurchases += a.tradePurchases
             totals.tradeSales += a.tradeSales
 
@@ -979,14 +973,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         return BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, teamId))
     }
 
-    function escrowForTeam(teamId:string): bigint {
-
-        return teamMarketOfferService.listPendingByBuyerTeamId(teamId).reduce((sum, offer) => {
-            return sum + BigInt(offer.diamondAmount)
-        }, 0n)
-
-    }
-
     function recordOpeningBalances(): void {
 
         openingBalances.clear()
@@ -994,8 +980,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         for (let teamId of teamIds) {
 
             openingBalances.set(teamId, {
-                cash: cashForTeam(teamId),
-                escrow: escrowForTeam(teamId)
+                cash: cashForTeam(teamId)
             })
 
         }
@@ -1094,20 +1079,15 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
         let bid = transactions.createPrivatePlayerBuyOffer.bind(transactions)
 
-        transactions.createPrivatePlayerBuyOffer = (buyer, seller, player, amount, date?) => {
-
-            let offer = bid(buyer, seller, player, amount, date)
-
-            let a = getActivity(buyer._id)
-            a.offersMade++
-            a.escrowPaid += BigInt(offer.diamondAmount)
-
-            getActivity(seller._id).offersReceived++
-
-            logTransaction(`OFFER ${buyer.name} -> ${seller.name}: ${player.firstName} ${player.lastName}, ${money(BigInt(offer.diamondAmount))}`)
-
+        transactions.createPrivatePlayerBuyOffer = (buyer, seller, player, amount, date?, sellerInitiated = false, exchangePlayers = []) => {
+            let offer = bid(buyer, seller, player, amount, date, sellerInitiated, exchangePlayers)
+            let initiator = sellerInitiated ? seller : buyer
+            let recipient = sellerInitiated ? buyer : seller
+            getActivity(initiator._id).offersMade++
+            getActivity(recipient._id).offersReceived++
+            let sale = Array.isArray(player) ? player : [player]
+            logTransaction(`OFFER ${initiator.name} -> ${recipient.name}: seller sends ${sale.map(p => p.fullName).join(", ")}; buyer sends ${exchangePlayers.map(p => p.fullName).join(", ")}; signed cash ${money(BigInt(amount))}`)
             return offer
-
         }
 
         let accept = transactions.acceptAndProcessTeamMarketOffer.bind(transactions)
@@ -1122,13 +1102,20 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             let buyerActivity = getActivity(result.buyerPaymentTeamId)
             let sellerActivity = getActivity(result.sellerPaymentTeamId)
 
-            buyerActivity.playersBought++
-            buyerActivity.tradePurchases += BigInt(result.diamondAmount)
-
-            sellerActivity.playersSold++
-            sellerActivity.tradeSales += BigInt(result.diamondAmount)
-
-            logTransaction(`TRADE ${seller.name} -> ${teamService.get(result.buyerPaymentTeamId)?.name}, player ${result.salePlayerId}, price ${money(BigInt(result.diamondAmount))}`)
+            buyerActivity.tradesCompleted++
+            buyerActivity.playersBought += result.salePlayerIds.length
+            buyerActivity.playersSold += result.exchangePlayerIds.length
+            sellerActivity.playersBought += result.exchangePlayerIds.length
+            sellerActivity.playersSold += result.salePlayerIds.length
+            let amount = BigInt(result.diamondAmount)
+            if (amount >= 0n) {
+                buyerActivity.tradePurchases += amount
+                sellerActivity.tradeSales += amount
+            } else {
+                sellerActivity.tradePurchases += -amount
+                buyerActivity.tradeSales += -amount
+            }
+            logTransaction(`TRADE ${result.sellerPaymentTeamId} -> ${result.buyerPaymentTeamId}, sale ${result.salePlayerIds.join(",")}, exchange ${result.exchangePlayerIds.join(",")}, signed cash ${money(amount)}`)
 
             return result
 
@@ -1142,12 +1129,10 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
             if (result.buyerPaymentTeamId) {
 
-                let a = getActivity(result.buyerPaymentTeamId)
+                let a = getActivity(result.initiatingTeamId)
                 a.offersCancelled++
 
-                if (result.escrowTransactionId) a.escrowRefunded += BigInt(result.diamondAmount)
-
-                logTransaction(`CANCEL ${result._id}, refund ${money(BigInt(result.diamondAmount))}`)
+                logTransaction(`CANCEL ${result._id}, no escrow refund`)
 
             }
 
@@ -1163,7 +1148,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
             for (let offer of cancelled) {
 
-                if (offer.buyerPaymentTeamId) getActivity(offer.buyerPaymentTeamId).offersExpired++
+                if (offer.buyerPaymentTeamId) getActivity(offer.initiatingTeamId).offersExpired++
 
             }
 
@@ -1179,7 +1164,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         let players = playerLeagueSeasonService.getMostRecentBySeason(season)
         let totals = sumActivity()
 
-        let progress = `Year ${completedYears + 1}/${years} | ${currentDate.toISOString().slice(0, 10)} | day ${simulationDays} | FA signings ${totals.signings} | trades ${totals.playersBought} | offers ${totals.offersMade} | expired ${totals.offersExpired}`
+        let progress = `Year ${completedYears + 1}/${years} | ${currentDate.toISOString().slice(0, 10)} | day ${simulationDays} | FA signings ${totals.signings} | trades ${totals.tradesCompleted} | offers ${totals.offersMade} | expired ${totals.offersExpired}`
         console.log(`\n${progress}`)
         terminal.log(progress)
 
@@ -1219,11 +1204,10 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             let f = tls.financeSeason
             let a = getActivity(tls.teamId)
             let cash = cashForTeam(tls.teamId)
-            let escrow = escrowForTeam(tls.teamId)
-            let opening = openingBalances.get(tls.teamId) ?? { cash: cash, escrow: escrow }
+            let opening = openingBalances.get(tls.teamId) ?? { cash: cash }
             let profit = BigInt(f.revenue.seasonToDate.total) - BigInt(f.expenses.seasonToDate.total)
             let projectedCash = cash + BigInt(f.profit.projectedRemaining.total)
-            let expectedCash = opening.cash + profit - a.signingFees - a.releaseFees - a.escrowPaid + a.escrowRefunded + a.tradeSales
+            let expectedCash = opening.cash + profit - a.signingFees - a.releaseFees - a.tradePurchases + a.tradeSales
             let league = leagues.find(l => l._id == tls.leagueId)!
 
             standings.push({
@@ -1257,7 +1241,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                     : "-",
                 openingCash: money(opening.cash),
                 cash: money(cash),
-                escrow: money(escrow),
                 gate: money(BigInt(f.revenue.seasonToDate.gate)),
                 seasonTickets: money(BigInt(f.revenue.seasonToDate.seasonTickets)),
                 localTV: money(BigInt(f.revenue.seasonToDate.localMedia)),
@@ -1291,8 +1274,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 sold: a.playersSold,
                 signingFees: money(a.signingFees),
                 releaseFees: money(a.releaseFees),
-                escrowPaid: money(a.escrowPaid),
-                escrowRefunded: money(a.escrowRefunded),
                 tradePurchases: money(a.tradePurchases),
                 tradeSales: money(a.tradeSales)
             })
@@ -1322,7 +1303,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 payroll: money(teams.reduce((sum, tls) => sum + BigInt(tls.financeSeason.expenses.seasonToDate.payroll), 0n)),
                 development: money(teams.reduce((sum, tls) => sum + BigInt(tls.financeSeason.expenses.seasonToDate.playerDevelopment), 0n)),
                 cash: money(teams.reduce((sum, tls) => sum + cashForTeam(tls.teamId), 0n)),
-                escrow: money(teams.reduce((sum, tls) => sum + escrowForTeam(tls.teamId), 0n)),
                 signings: a.signings,
                 cuts: a.releases,
                 tradesBought: a.playersBought,
@@ -1351,12 +1331,11 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             development: 0n,
             profit: 0n,
             cash: 0n,
-            escrow: 0n,
             signingFees: totals.signingFees,
             releaseFees: totals.releaseFees,
             tradeVolume: totals.tradePurchases,
             offers: totals.offersMade,
-            trades: totals.playersBought,
+            trades: totals.tradesCompleted,
             cancelled: totals.offersCancelled,
             expired: totals.offersExpired,
             signings: totals.signings,
@@ -1370,7 +1349,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             negativeCashTeams: 0,
             pendingOffers: 0,
             cashMismatchTeams: 0,
-            escrowMismatchTeams: 0,
             averageRating: averageRating(assigned),
             unexplainedCash: 0n
         }
@@ -1388,7 +1366,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             let expenses = BigInt(f.expenses.seasonToDate.total)
             let profit = revenue - expenses
             let cash = cashForTeam(tls.teamId)
-            let escrow = escrowForTeam(tls.teamId)
             let opening = openingBalances.get(tls.teamId)!
             let a = getActivity(tls.teamId)
 
@@ -1399,12 +1376,11 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             summary.development += BigInt(f.expenses.seasonToDate.playerDevelopment)
             summary.profit += profit
             summary.cash += cash
-            summary.escrow += escrow
             summary.missingRosterSpots += teamService.listRequiredRosterSpots(roster).length
             summary.negativeCashTeams += cash < 0n ? 1 : 0
             summary.pendingOffers += teamMarketOfferService.listPendingByBuyerTeamId(tls.teamId).length
 
-            let expectedCash = opening.cash + profit - a.signingFees - a.releaseFees - a.escrowPaid + a.escrowRefunded + a.tradeSales
+            let expectedCash = opening.cash + profit - a.signingFees - a.releaseFees - a.tradePurchases + a.tradeSales
 
             summary.unexplainedCash += cash - expectedCash
 
@@ -1423,12 +1399,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 console.warn(`Unexplained cash for ${tls.teamId}: ${ethers.formatUnits(cash - expectedCash, "ether")}`)
             }
 
-            let expectedEscrow = opening.escrow + a.escrowPaid - a.escrowRefunded - a.tradePurchases
-
-            if (escrow != expectedEscrow) {
-                summary.escrowMismatchTeams++
-                console.warn(`Unexplained escrow for ${tls.teamId}: ${ethers.formatUnits(escrow - expectedEscrow, "ether")}`)
-            }
 
         }
 
@@ -1461,7 +1431,6 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
         console.log(`ROLLOVER -> ${next.startDate}`)
         console.log(`Offers cancelled by rollover: ${totals.offersCancelled - previousMarket.offersCancelled}`)
-        console.log(`Escrow returned by rollover: ${money(totals.escrowRefunded - previousMarket.escrowRefunded)}`)
         console.log(`Player pool: ${previousPlayers.length} -> ${nextPlayers.length}`)
         console.log(`New free agents from expired contracts: ${nextPlayers.filter(pls => !pls.teamId && before.get(pls.playerId)?.teamId).length}`)
         console.log(`New players: ${nextPlayers.filter(pls => !before.has(pls.playerId)).length}`)
@@ -1510,13 +1479,13 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
         return {
             ...summary,
+            acceptanceRate: summary.offers ? (100 * summary.trades / summary.offers).toFixed(1) + "%" : "n/a",
             revenue: money(summary.revenue),
             payroll: money(summary.payroll),
             stadium: money(summary.stadium),
             development: money(summary.development),
             profit: money(summary.profit),
             cash: money(summary.cash),
-            escrow: money(summary.escrow),
             signingFees: money(summary.signingFees),
             releaseFees: money(summary.releaseFees),
             tradeVolume: money(summary.tradeVolume),

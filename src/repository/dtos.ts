@@ -825,7 +825,8 @@ interface TeamMarketOffer {
     sellerUserId: string | null
     buyerPaymentTeamId: string | null
     sellerPaymentTeamId: string
-    salePlayerId: string
+    salePlayerIds: string[]
+    exchangePlayerIds: string[]
     diamondAmount: string
     status: TeamMarketOfferStatus
     expires: string | null
@@ -836,7 +837,8 @@ interface TeamMarketOffer {
     sellerUser?: User
     buyerPaymentTeam?: Team
     sellerPaymentTeam?: Team
-    salePlayer?: Player
+    salePlayers?: Player[]
+    exchangePlayers?: Player[]
 }
 
 

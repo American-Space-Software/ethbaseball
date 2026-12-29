@@ -536,29 +536,29 @@ CREATE TABLE IF NOT EXISTS "team_market_offer" (
     "sellerUserId" TEXT DEFAULT NULL,
     "buyerPaymentTeamId" TEXT DEFAULT NULL,
     "sellerPaymentTeamId" TEXT NOT NULL,
-    "salePlayerId" TEXT NOT NULL,
+    "salePlayerIds" TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(salePlayerIds) AND json_type(salePlayerIds) = 'array'),
+    "exchangePlayerIds" TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(exchangePlayerIds) AND json_type(exchangePlayerIds) = 'array'),
     "diamondAmount" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "expires" TEXT DEFAULT NULL,
     "settlementTransactionId" TEXT DEFAULT NULL,
     "lastUpdated" TEXT DEFAULT NULL,
     "dateCreated" TEXT DEFAULT NULL,
-    "pendingSaleListingPlayerId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NULL AND buyerPaymentTeamId IS NULL AND status = 'PENDING' THEN salePlayerId ELSE NULL END) VIRTUAL,
-    "pendingBuyOfferBuyerUserId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NOT NULL AND status = 'PENDING' THEN buyerUserId ELSE NULL END) VIRTUAL,
-    "pendingBuyOfferPlayerId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NOT NULL AND status = 'PENDING' THEN salePlayerId ELSE NULL END) VIRTUAL,
     FOREIGN KEY ("buyerUserId") REFERENCES "user" ("_id") ON UPDATE CASCADE ON DELETE SET NULL,
     FOREIGN KEY ("sellerUserId") REFERENCES "user" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
     FOREIGN KEY ("buyerPaymentTeamId") REFERENCES "team" ("_id") ON UPDATE CASCADE ON DELETE SET NULL,
     FOREIGN KEY ("sellerPaymentTeamId") REFERENCES "team" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY ("salePlayerId") REFERENCES "player" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
     CHECK (initiatingTeamId = sellerPaymentTeamId OR (buyerPaymentTeamId IS NOT NULL AND initiatingTeamId = buyerPaymentTeamId)),
-    UNIQUE (pendingSaleListingPlayerId),
-    UNIQUE (pendingBuyOfferBuyerUserId, pendingBuyOfferPlayerId)
+    CHECK (json_array_length(salePlayerIds) + json_array_length(exchangePlayerIds) > 0)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_team_market_offer_pending_buyer_team_player"
-    ON "team_market_offer" (buyerPaymentTeamId, salePlayerId)
+CREATE UNIQUE INDEX IF NOT EXISTS "idx_team_market_offer_pending_package"
+    ON "team_market_offer" (buyerPaymentTeamId, sellerPaymentTeamId, salePlayerIds, exchangePlayerIds)
     WHERE status = 'PENDING' AND buyerPaymentTeamId IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "idx_team_market_offer_pending_listing"
+    ON "team_market_offer" (salePlayerIds)
+    WHERE status = 'PENDING' AND buyerPaymentTeamId IS NULL AND buyerUserId IS NULL;
 
 
 CREATE TABLE IF NOT EXISTS "ladder_challenge" (
@@ -693,8 +693,6 @@ CREATE INDEX IF NOT EXISTS "idx_team_market_offer_buyerPaymentTeamId"
 CREATE INDEX IF NOT EXISTS "idx_team_market_offer_sellerPaymentTeamId"
     ON "team_market_offer" (sellerPaymentTeamId);
 
-CREATE INDEX IF NOT EXISTS "idx_team_market_offer_salePlayerId"
-    ON "team_market_offer" (salePlayerId);
 
 CREATE INDEX IF NOT EXISTS "idx_team_market_offer_status"
     ON "team_market_offer" (status);

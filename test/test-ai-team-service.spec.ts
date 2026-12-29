@@ -450,7 +450,7 @@ describe("AITeamService", () => {
         teamTransactionService.createPrivatePlayerBuyOffer = (currentBuyer, seller, player, amount, currentDate, sellerInitiated) => {
             assert.equal(currentBuyer._id, buyer._id)
             assert.equal(seller._id, team._id)
-            assert.equal(player._id, target.playerId)
+            assert.equal(Array.isArray(player) ? player[0]._id : player._id, target.playerId)
             assert.equal(sellerInitiated, true)
             assert.ok(BigInt(amount) < 0n)
             let offer = createOffer(target)
@@ -485,13 +485,15 @@ describe("AITeamService", () => {
             availableSince: date.toISOString()
         }
 
-        teamService.listRequiredRosterSpots = () => [Position.CATCHER]
+        let backup = createContractedPlayer("backup", team, money(MIN_AAV_CONTRACT))
+        roster = [target, backup]
+        teamService.listRequiredRosterSpots = players => players.some(pls => pls.primaryPosition == Position.CATCHER) ? [] : [Position.CATCHER]
 
         teamTransactionService.createPrivatePlayerBuyOffer = (currentBuyer, seller, player, amount) => {
 
             assert.equal(currentBuyer._id, buyer._id)
             assert.equal(seller._id, team._id)
-            assert.equal(player._id, target.playerId)
+            assert.equal(Array.isArray(player) ? player[0]._id : player._id, target.playerId)
 
             let offer = createOffer(target)
             offer.diamondAmount = amount
@@ -505,6 +507,94 @@ describe("AITeamService", () => {
         service["generateTradeOffers"](buyer, buyerTLS, season, date, [target])
 
         assert.equal(pending.length, 1)
+
+    })
+
+    it("should not generate an offer for a required player the seller cannot replace", () => {
+
+        let target = createContractedPlayer("only-catcher", team, money(MIN_AAV_CONTRACT))
+        target.tradeStrategy = {
+            status: PlayerTradeStatus.AVAILABLE,
+            availableSince: date.toISOString()
+        }
+        roster = [target]
+
+        teamService.listRequiredRosterSpots = players => players.some(pls => pls.primaryPosition == Position.CATCHER) ? [] : [Position.CATCHER]
+
+        teamTransactionService.createPrivatePlayerBuyOffer = () => {
+            throw new Error("Should not generate an offer for the seller's only catcher.")
+        }
+
+        service["generateTradeOffers"](buyer, buyerTLS, season, date, [target])
+
+        assert.equal(pending.length, 0)
+
+    })
+
+    it("should reject a trade replacement that exceeds the current payroll cap after selling the outgoing player", () => {
+
+        let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT))
+        let retained = createContractedPlayer("retained", team, financeService.getMaximumPayroll(tls.financeSeason))
+        let replacement = createFreeAgent("replacement", PLAYER_LEAGUE_AVERAGE_RATING)
+        let quote = { salary: money(AVG_AAV_CONTRACT / 2), signingCost: money(1000000) }
+        roster = [outgoing, retained]
+        freeAgents = [replacement]
+        playerService.getFreeAgentQuote = () => quote
+        playerService.estimateNextSeasonSalary = () => 0n
+
+        // A cheaper replacement and an affordable next-season payroll do not
+        // make a new signing legal if the post-sale payroll is already at the cap.
+        assert.equal(financeService.canAffordSustainableTransaction(tls.financeSeason, money(1000000000), quote.signingCost, quote.salary - BigInt(outgoing.contractYear.salary)), true)
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date, outgoing), undefined)
+
+        retained.contractYear.salary = (financeService.getMaximumPayroll(tls.financeSeason) - quote.salary).toString()
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date, outgoing)?.playerId, replacement.playerId)
+
+    })
+
+    it("should not settle either direction of a trade when the required replacement would exceed the actual payroll budget", () => {
+
+        let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT))
+        outgoing.tradeStrategy = { status: PlayerTradeStatus.AVAILABLE, availableSince: date.toISOString() }
+        let retained = createContractedPlayer("retained", team, financeService.getMaximumPayroll(tls.financeSeason))
+        let replacement = createFreeAgent("replacement", PLAYER_LEAGUE_AVERAGE_RATING)
+        roster = [outgoing, retained]
+        freeAgents = [replacement]
+        playerService.getFreeAgentQuote = () => ({ salary: money(AVG_AAV_CONTRACT / 2), signingCost: money(1000000) })
+        playerService.estimateNextSeasonSalary = () => 0n
+        teamService.canRemovePlayer = () => false
+
+        let offer = createOffer(outgoing)
+        offer.diamondAmount = service["getTradeOfferValue"](tls, outgoing, date).toString()
+        pending = [offer]
+
+        teamTransactionService.acceptAndProcessTeamMarketOffer = () => {
+            throw new Error("The trade should not be settled.")
+        }
+        teamTransactionService.signFreeAgent = () => {
+            throw new Error("The unaffordable replacement should not be signed.")
+        }
+
+        service["processIncomingOffers"](team, season, date)
+        assert.equal(offer.status, TeamMarketOfferStatus.PENDING)
+
+        offer.initiatingTeamId = team._id
+        service["processIncomingOffers"](buyer, season, date)
+        assert.equal(offer.status, TeamMarketOfferStatus.PENDING)
+
+    })
+
+    it("should reject single-player and package trades that exceed actual current payroll despite cheaper next-season contracts", () => {
+
+        let limit = financeService.getMaximumPayroll(buyerTLS.financeSeason)
+        let outgoing = createContractedPlayer("outgoing", buyer, money(MIN_AAV_CONTRACT))
+        let retained = createContractedPlayer("retained", buyer, limit - money(MIN_AAV_CONTRACT))
+        let target = createContractedPlayer("target", team, money(MIN_AAV_CONTRACT * 2))
+        buyerRoster = [outgoing, retained]
+        playerService.estimateNextSeasonSalary = () => 0n
+
+        assert.equal(service["canAcquireTradePlayer"](buyer, buyerTLS, target, 0n, buyerRoster), false)
+        assert.equal(service["canMakePackageTrade"](buyer, buyerTLS, buyerRoster, [outgoing], [target], 0n), false)
 
     })
 
@@ -815,11 +905,30 @@ describe("AITeamService", () => {
 
     }
 
+    it("values a package from the receiving team's perspective rather than treating cash as player value", () => {
+        let outgoing = createContractedPlayer("outgoing", buyer, money(AVG_AAV_CONTRACT * 2))
+        let incoming = createContractedPlayer("incoming", team, money(MIN_AAV_CONTRACT))
+        teamService.getWeakestPlayer = () => undefined
+        let gain = service["getPackageGain"](buyerTLS, [outgoing], [outgoing], [incoming])
+        assert.ok(gain > 0n)
+        assert.equal(service["getPackageGain"](buyerTLS, [outgoing], [outgoing], [outgoing]), 0n)
+    })
+
+    it("rejects a package that makes the roster impossible to complete", () => {
+        let outgoing = createContractedPlayer("outgoing", buyer, money(MIN_AAV_CONTRACT))
+        let incoming = createContractedPlayer("incoming", team, money(MIN_AAV_CONTRACT))
+        incoming.primaryPosition = Position.SHORTSTOP
+        teamService.listRequiredRosterSpots = players => players.some(pls => pls.primaryPosition == Position.CATCHER) ? [] : [Position.CATCHER]
+        outgoing.primaryPosition = Position.CATCHER
+        assert.equal(service["canMakePackageTrade"](buyer, buyerTLS, [outgoing], [outgoing], [incoming], 0n), false)
+    })
+
     function createOffer(player:PlayerLeagueSeason): TeamMarketOffer {
 
         return {
             _id: "offer-" + player.playerId,
-            salePlayerId: player.playerId,
+            salePlayerIds: [player.playerId],
+            exchangePlayerIds: [],
             sellerPaymentTeamId: team._id,
             sellerUserId: team.userId,
             buyerPaymentTeamId: buyer._id,
