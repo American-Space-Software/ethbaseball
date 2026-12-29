@@ -12,23 +12,14 @@ import { TeamService } from "./data/team-service.js"
 import { TeamLeagueSeasonService } from "./data/team-league-season-service.js"
 import { OffchainEventService } from "./data/offchain-event-service.js"
 import { FinanceService } from "./finance-service.js"
-import { AITeamService, FreeAgentMarket } from "./ai-team-service.js"
+import { TeamTransactionService } from "./data/team-transaction-service.js"
 
 const HISTORICAL_GAMES_PER_YEAR = 162
 
 @injectable()
 class UniverseGeneratorService {
 
-    constructor(
-        private schemaService:SchemaService,
-        private playerService:PlayerService,
-        private playerLeagueSeasonService:PlayerLeagueSeasonService,
-        private teamService:TeamService,
-        private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private offchainEventService:OffchainEventService,
-        private financeService:FinanceService,
-        private aiTeamService:AITeamService
-    ) {}
+    constructor(private schemaService:SchemaService, private playerService:PlayerService, private playerLeagueSeasonService:PlayerLeagueSeasonService, private teamService:TeamService, private teamLeagueSeasonService:TeamLeagueSeasonService, private offchainEventService:OffchainEventService, private financeService:FinanceService, private teamTransactionService:TeamTransactionService) {}
 
     public initializePlayerPopulation(season:Season, date:Date): void {
 
@@ -74,23 +65,28 @@ class UniverseGeneratorService {
 
             let result:PlayerLeagueSeason[] = []
 
-            // Every required position has an affordable pre-arbitration option.
-            // Spread service time over all three pre-arbitration years, rather than starting everyone at age 18.
-            for (let position of required) {
-                let serviceYears = faker.number.int({ min: 0, max: 2 })
-                result.push(this.generateControlledProspect(position, season, date, serviceYears))
+            let extraPositions:Position[] = []
+            while (extraPositions.length < MINIMUM_PLAYER_POOL) {
+                extraPositions.push(...this.teamService.listRequiredRosterSpots([]))
             }
+            let positions = faker.helpers.shuffle([...required, ...extraPositions.slice(0, MINIMUM_PLAYER_POOL)])
+            let rookies = Math.floor(positions.length * .05)
+            let preArbitration = Math.floor(positions.length * .10)
+            let arbitration = Math.floor(positions.length * .25)
 
-            // Generate a separate, established free-agent population with realistic career experience.
-            let positions:Position[] = []
-            while (positions.length < MINIMUM_PLAYER_POOL) {
-                positions.push(...this.teamService.listRequiredRosterSpots([]))
-            }
+            for (let i = 0; i < positions.length; i++) {
+                let serviceYears:number | null = null
+                if (i < rookies) {
+                    serviceYears = 0
+                } else if (i < rookies + preArbitration) {
+                    serviceYears = faker.number.int({ min: 1, max: 2 })
+                } else if (i < rookies + preArbitration + arbitration) {
+                    serviceYears = faker.number.int({ min: 3, max: 6 })
+                }
 
-            for (let position of positions.slice(0, MINIMUM_PLAYER_POOL)) {
-                let player = this.generatePlayer(position, date)
+                let player = this.generatePlayer(positions[i], date, serviceYears)
                 this.playerService.put(player)
-                result.push(this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1))
+                result.push(this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1, date))
             }
 
             return result
@@ -99,29 +95,31 @@ class UniverseGeneratorService {
 
     }
 
-    public generatePlayer(position:Position, date:Date): Player {
+    public generatePlayer(position:Position, date:Date, serviceYears:number | null): Player {
+
+        if (serviceYears != null && (!Number.isInteger(serviceYears) || serviceYears < 0 || serviceYears > 6)) {
+            throw new Error("Invalid controlled service time.")
+        }
 
         let player = this.playerService.scoutPlayer({
             onDate: date.toISOString().slice(0, 10),
             type: position
         })
 
-        player.age = this.generateAge()
-        let experience = this.generateExperience(player.age, position)
+        player.age = serviceYears == null ? this.generateAge() : 18 + serviceYears + faker.number.int({ min: 0, max: 4 })
+        let experience = this.generateExperience(serviceYears == null ? player.age : 18 + serviceYears, position)
         player.totalExperience = experience.toString()
         player.potentialOverallRating = this.playerService.experienceToOverallRating(experience)
         this.playerService.updateHittingPitchingRatings(player)
 
-        let releaseDate = this.generateFreeAgentDate(date)
-        player.lastTeamChange = releaseDate.toISOString()
-        let daysFreeAgent = this.playerService.getDaysFreeAgent(player, null, date)
-
-        // Established young players can still be in their arbitration years.
-        if (player.age < 25) {
+        if (serviceYears != null) {
             this.playerService.createRookieContract(player)
-            player.contract.years = player.contract.years.slice(player.age - 18)
+            player.contract.years = player.contract.years.slice(serviceYears)
             player.contract.years[0].salary = this.playerService.getControlledPlayerSalary(player, 1).toString()
+            player.lastTeamChange = date.toISOString()
         } else {
+            player.lastTeamChange = this.generateFreeAgentDate(date).toISOString()
+            let daysFreeAgent = this.playerService.getDaysFreeAgent(player, null, date)
             this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age))
         }
 
@@ -129,51 +127,10 @@ class UniverseGeneratorService {
 
     }
 
-    public generateControlledProspect(position:Position, season:Season, date:Date, serviceYears:number = 0): PlayerLeagueSeason {
-
-        if (!Number.isInteger(serviceYears) || serviceYears < 0 || serviceYears > 2) throw new Error("Invalid pre-arbitration service time.")
-
-        let player = this.playerService.scoutPlayer({
-            onDate: date.toISOString().slice(0, 10),
-            type: position
-        })
-
-        player.age = 18 + serviceYears + faker.number.int({ min: 0, max: 4 })
-        let experience = this.generateExperience(18 + serviceYears, position)
-        player.totalExperience = experience.toString()
-        player.potentialOverallRating = this.playerService.experienceToOverallRating(experience)
-        this.playerService.updateHittingPitchingRatings(player)
-        this.playerService.createRookieContract(player)
-        player.contract.years = player.contract.years.slice(serviceYears)
-        player.contract.years[0].salary = this.playerService.getControlledPlayerSalary(player, 1).toString()
-        player.lastTeamChange = date.toISOString()
-        this.playerService.put(player)
-
-        return this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1)
-
-    }
-
-    public replenishRookieProspects(season:Season, date:Date): PlayerLeagueSeason[] {
-        let prospects:PlayerLeagueSeason[] = []
-
-        // Supply a new prospect for each open roster spot following contract expiration and retirement.
-        for (let tls of this.teamLeagueSeasonService.listBySeason(season)) {
-            let team = tls.team ?? this.teamService.get(tls.teamId)
-            if (!team) throw new Error("Team not found.")
-            const roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
-            for (let position of this.teamService.listRequiredRosterSpots(roster)) {
-                prospects.push(this.generateControlledProspect(position, season, date))
-            }
-        }
-
-        return prospects
-    }
-
     public generateAge(): number {
 
         let range = faker.helpers.weightedArrayElement([
-            { weight: 15, value: [18, 22] },
-            { weight: 27, value: [23, 26] },
+            { weight: 27, value: [25, 26] },
             { weight: 31, value: [27, 30] },
             { weight: 19, value: [31, 34] },
             { weight: 8, value: [35, 39] }
@@ -217,7 +174,9 @@ class UniverseGeneratorService {
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
             if (balance != 0n) throw new Error("Initial team already has funds.")
 
-            this.financeService.setFinancialProjections(tls, tls.league, tls.city, tls.stadium, 0n, team.developmentStrategy.budgetPercent)
+            team.developmentStrategy.budgetPercent = 0
+            this.teamService.put(team)
+            this.financeService.setFinancialProjections(tls, tls.league, tls.city, tls.stadium, 0n, 0)
 
             // First-year operating reserve: one projected season of gross revenue.
             let revenue = BigInt(tls.financeSeason.revenue.projectedTotal.total)
@@ -239,12 +198,158 @@ class UniverseGeneratorService {
     public runInitialDraft(season:Season, date:Date, positions:Map<string, Position[]>): PlayerLeagueSeason[] {
 
         let result:PlayerLeagueSeason[] = []
-        let market = this.aiTeamService.loadFreeAgentMarket(season)
+        type Quote = { candidate:PlayerLeagueSeason, salary:bigint, futureSalary:bigint }
+        type Slot = { position:Position, quote?:Quote }
+        let teams = this.teamLeagueSeasonService.listBySeason(season)
+        let available = new Set<string>()
+        let candidates = this.playerLeagueSeasonService.getFreeAgentsBySeason(season, [...new Set([...positions.values()].flat())], "overallRating", "DESC").filter(candidate => candidate.player && !candidate.player.isRetired && !candidate.player.contract?.startDate && !candidate.teamId && !candidate.userId)
+        for (let candidate of candidates) available.add(candidate.playerId)
 
-        while ([...positions.values()].some(required => required.length > 0)) {
-            let round = this.runDraftRound(season, date, positions, market)
-            if (!round.length) throw new Error("Initial draft cannot advance.")
-            result.push(...round)
+        let plans = teams.map(tls => {
+            let team = tls.team ?? this.teamService.get(tls.teamId)
+            let required = positions.get(tls.teamId)
+            if (!team || !tls.league || !required) throw new Error("Missing initial draft team or positions.")
+            let negotiatedPicks = Math.max(0, 20 - tls.league.rank * 4)
+            let slots:Slot[] = faker.helpers.shuffle([...required]).map(position => ({ position: position }))
+            let funds = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
+            let budget = BigInt(tls.financeSeason.revenue.projectedTotal.total) - BigInt(tls.financeSeason.expenses.projectedTotal.stadiumLease) - this.financeService.getCashReserve(tls.financeSeason)
+            return { tls: tls, team: team, slots: slots, negotiatedPicks: negotiatedPicks, funds: funds, budget: budget, payroll: 0n, futurePayroll: 0n }
+        }).sort((a, b) => a.tls.league.rank - b.tls.league.rank || (a.budget < b.budget ? -1 : a.budget > b.budget ? 1 : 0))
+
+        let quotesByRank = new Map<number, Map<Position, Quote[]>>()
+        for (let rank of new Set(plans.map(plan => plan.tls.league.rank))) {
+            let quotes = new Map<Position, Quote[]>()
+            for (let candidate of candidates) {
+                let salary = this.playerService.getFreeAgentQuote(candidate, date, rank, true).salary
+                let futureSalary = this.playerService.estimateNextSeasonSalary(candidate.player, rank, salary)
+                let list = quotes.get(candidate.primaryPosition) ?? []
+                list.push({ candidate: candidate, salary: salary, futureSalary: futureSalary })
+                quotes.set(candidate.primaryPosition, list)
+            }
+            for (let list of quotes.values()) list.sort((a, b) => {
+                let costA = a.salary > a.futureSalary ? a.salary : a.futureSalary
+                let costB = b.salary > b.futureSalary ? b.salary : b.futureSalary
+                return costA < costB ? -1 : costA > costB ? 1 : a.salary < b.salary ? -1 : a.salary > b.salary ? 1 : 0
+            })
+            quotesByRank.set(rank, quotes)
+        }
+
+        // Reserve mandatory veterans first, then protect cheaper players for lower leagues.
+        for (let negotiatedOnly of [true, false]) {
+            let ranks = [...quotesByRank.keys()].sort((a, b) => negotiatedOnly ? a - b : b - a)
+            for (let rank of ranks) {
+                let leaguePlans = plans.filter(plan => plan.tls.league.rank == rank)
+                for (let index = 0; index < DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize; index++) {
+                    for (let plan of leaguePlans) {
+                        if (negotiatedOnly && index >= plan.negotiatedPicks) continue
+                        let slot:Slot | undefined
+                        let quote:Quote | undefined
+                        for (let candidateSlot of plan.slots) {
+                            if (candidateSlot.quote) continue
+                            let candidateQuote = quotesByRank.get(rank)?.get(candidateSlot.position)?.find(quote => available.has(quote.candidate.playerId) && (!negotiatedOnly || !quote.candidate.player.contract.isRookie))
+                            if (!candidateQuote) continue
+                            slot = candidateSlot
+                            quote = candidateQuote
+                            break
+                        }
+                        if (!slot || !quote) {
+                            if (!negotiatedOnly && plan.slots.every(slot => slot.quote)) continue
+                            throw new Error("Unable to allocate initial " + (negotiatedOnly ? "negotiated contract" : "roster position") + " for " + plan.team._id)
+                        }
+                        slot.quote = quote
+                        available.delete(quote.candidate.playerId)
+                        plan.payroll += quote.salary
+                        plan.futurePayroll += quote.futureSalary
+                    }
+                }
+            }
+        }
+
+        let preservesNegotiatedMinimum = (plan:typeof plans[number], previous:Quote, replacement:Quote): boolean => {
+            let count = plan.slots.filter(slot => slot.quote && !slot.quote.candidate.player.contract.isRookie).length
+            return count - Number(!previous.candidate.player.contract.isRookie) + Number(!replacement.candidate.player.contract.isRookie) >= plan.negotiatedPicks
+        }
+
+        // Repair an over-budget baseline with same-position swaps. A donor must
+        // remain affordable, and both rosters must retain their negotiated-contract minimum.
+        for (let plan of [...plans].reverse()) {
+            let finance = plan.tls.financeSeason
+            let rank = plan.tls.league.rank
+            let currentBudget = BigInt(finance.profit.projectedRemaining.total) - this.financeService.getOperatingReserve(finance)
+            let deficit = (payroll:bigint, futurePayroll:bigint): bigint => (payroll > currentBudget ? payroll - currentBudget : 0n) + (futurePayroll > plan.budget ? futurePayroll - plan.budget : 0n)
+            while (!this.financeService.canSupportNextSeasonPayroll(finance, plan.futurePayroll) || !this.financeService.canAffordSustainableTransaction(finance, plan.funds, 0n, plan.payroll)) {
+                let best: { slot:Slot, donor:typeof plan, donorSlot:Slot, incoming:Quote, outgoing:Quote, improvement:bigint } | undefined
+                let before = deficit(plan.payroll, plan.futurePayroll)
+                for (let slot of plan.slots) {
+                    let previous = slot.quote!
+                    for (let donor of plans) {
+                        if (donor == plan) continue
+                        let donorRank = donor.tls.league.rank
+                        for (let donorSlot of donor.slots) {
+                            if (donorSlot.position != slot.position) continue
+                            let other = donorSlot.quote!
+                            if (!preservesNegotiatedMinimum(plan, previous, other)) continue
+                            if (!preservesNegotiatedMinimum(donor, other, previous)) continue
+                            let incoming = quotesByRank.get(rank)?.get(slot.position)?.find(quote => quote.candidate.playerId == other.candidate.playerId)
+                            let outgoing = quotesByRank.get(donorRank)?.get(slot.position)?.find(quote => quote.candidate.playerId == previous.candidate.playerId)
+                            if (!incoming || !outgoing) continue
+                            let improvement = before - deficit(plan.payroll - previous.salary + incoming.salary, plan.futurePayroll - previous.futureSalary + incoming.futureSalary)
+                            if (improvement <= 0n || (best && improvement <= best.improvement)) continue
+                            if (!this.financeService.canSupportNextSeasonPayroll(donor.tls.financeSeason, donor.futurePayroll - other.futureSalary + outgoing.futureSalary)) continue
+                            if (!this.financeService.canAffordSustainableTransaction(donor.tls.financeSeason, donor.funds, 0n, donor.payroll - other.salary + outgoing.salary)) continue
+                            best = { slot: slot, donor: donor, donorSlot: donorSlot, incoming: incoming, outgoing: outgoing, improvement: improvement }
+                        }
+                    }
+                }
+                if (!best) break
+                plan.payroll += best.incoming.salary - best.slot.quote!.salary
+                plan.futurePayroll += best.incoming.futureSalary - best.slot.quote!.futureSalary
+                best.donor.payroll += best.outgoing.salary - best.donorSlot.quote!.salary
+                best.donor.futurePayroll += best.outgoing.futureSalary - best.donorSlot.quote!.futureSalary
+                best.slot.quote = best.incoming
+                best.donorSlot.quote = best.outgoing
+            }
+        }
+
+        // Validate the complete baseline before upgrading or signing any player.
+        for (let plan of plans) {
+            if (!this.financeService.canSupportNextSeasonPayroll(plan.tls.financeSeason, plan.futurePayroll) || !this.financeService.canAffordSustainableTransaction(plan.tls.financeSeason, plan.funds, 0n, plan.payroll)) {
+                throw new Error("Unaffordable initial roster allocation for " + plan.team._id + " (rank " + plan.tls.league.rank + ", payroll " + plan.payroll + ", next payroll " + plan.futurePayroll + ", budget " + plan.budget + ")")
+            }
+        }
+
+        // Upgrade in round order, without taking players reserved by other teams.
+        // Released baseline players become available for later upgrades.
+        for (let rank of [...quotesByRank.keys()].sort((a, b) => a - b)) {
+            let leaguePlans = plans.filter(plan => plan.tls.league.rank == rank)
+            let quotes = quotesByRank.get(rank)!
+            for (let list of quotes.values()) list.sort((a, b) => b.candidate.overallRating - a.candidate.overallRating)
+            for (let index = 0; index < DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize; index++) {
+                for (let plan of leaguePlans) {
+                    let slot = plan.slots[index]
+                    let previous = slot?.quote
+                    if (!previous) continue
+                    let upgrade = quotes.get(slot.position)?.find(quote => {
+                        if (!available.has(quote.candidate.playerId) || quote.candidate.overallRating <= previous.candidate.overallRating || !preservesNegotiatedMinimum(plan, previous, quote)) return false
+                        let payroll = plan.payroll - previous.salary + quote.salary
+                        let futurePayroll = plan.futurePayroll - previous.futureSalary + quote.futureSalary
+                        return this.financeService.canSupportNextSeasonPayroll(plan.tls.financeSeason, futurePayroll) && this.financeService.canAffordSustainableTransaction(plan.tls.financeSeason, plan.funds, 0n, payroll)
+                    })
+                    if (!upgrade) continue
+                    available.add(previous.candidate.playerId)
+                    available.delete(upgrade.candidate.playerId)
+                    slot.quote = upgrade
+                    plan.payroll += upgrade.salary - previous.salary
+                    plan.futurePayroll += upgrade.futureSalary - previous.futureSalary
+                }
+            }
+        }
+
+        for (let plan of plans) {
+            for (let slot of plan.slots) {
+                if (!slot.quote) throw new Error("Initial roster allocation is incomplete.")
+                result.push(this.teamTransactionService.signFreeAgent(plan.team, slot.quote.candidate.player, season, date, undefined, true))
+            }
         }
 
         for (let tls of this.teamLeagueSeasonService.listBySeason(season)) {
@@ -255,6 +360,9 @@ class UniverseGeneratorService {
             if (roster.length != DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize || !tls.hasValidLineup) {
                 throw new Error("Initial draft produced an invalid roster for " + team._id)
             }
+
+            let negotiatedPicks = Math.max(0, 20 - tls.league.rank * 4)
+            if (roster.filter(pls => !pls.player.contract.isRookie).length < negotiatedPicks) throw new Error("Initial draft produced too few negotiated contracts for " + team._id)
 
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
             if (balance < 0n || this.financeService.getProjectedEndOfSeasonBalance(tls.financeSeason, balance) < 0n) {
@@ -267,33 +375,6 @@ class UniverseGeneratorService {
         }
 
         return result
-
-    }
-
-    public runDraftRound(season:Season, date:Date, positions:Map<string, Position[]>, market:FreeAgentMarket): PlayerLeagueSeason[] {
-
-        let teams:TeamLeagueSeason[] = faker.helpers.shuffle(this.teamLeagueSeasonService.listBySeason(season))
-        let signed:PlayerLeagueSeason[] = []
-
-        for (let tls of teams) {
-
-            let required = positions.get(tls.teamId)
-            if (!required?.length) continue
-
-            let team = tls.team ?? this.teamService.get(tls.teamId)
-            if (!team || !tls.league) throw new Error("Team or league not found.")
-            let reserve = this.playerService.getRookieSalary(tls.league.rank) * BigInt(required.length - 1)
-            let position = required[0]
-
-            let assigned = this.aiTeamService.signRosterVacancy(team, tls, position, season, date, market, reserve)
-            if (!assigned) throw new Error("Unable to draft " + position + " for " + team._id)
-
-            required.shift()
-            signed.push(assigned)
-
-        }
-
-        return signed
 
     }
 

@@ -315,6 +315,13 @@ CREATE TABLE IF NOT EXISTS "offchain_event" (
     CONSTRAINT "offchain_event_ibfk_2" FOREIGN KEY ("playerId") REFERENCES "player" ("_id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS "offchain_balance" (
+    "contractType" TEXT NOT NULL,
+    "teamId" TEXT NOT NULL,
+    "balance" TEXT NOT NULL DEFAULT '0',
+    PRIMARY KEY ("contractType", "teamId")
+);
+
 CREATE TABLE IF NOT EXISTS "processed_transaction" (
     "_id" TEXT NOT NULL,
     "_rev" TEXT DEFAULT NULL,

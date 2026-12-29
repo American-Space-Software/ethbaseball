@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { Team, League, Season, Player, PlayerLeagueSeason, TeamLeagueSeason, User, TeamMarketOffer } from "../src/repository/dtos.js"
 import { UserRepository } from "../src/repository/user-repository.js"
 import { FinanceService } from "../src/service/finance-service.js"
+import { AITeamService } from "../src/service/ai-team-service.js"
 import { StatService } from "../src/service/stat-service.js"
 
 import { getContainer } from "./inversify.config.js"
@@ -33,6 +34,7 @@ describe("TeamTransactionService", () => {
     let seasonIndex = 0
     let simulationDate:Date
     let service:TeamTransactionService
+    let aiTeamService:AITeamService
     let playerService:PlayerService
     let playerLeagueSeasonService:PlayerLeagueSeasonService
     let teamLeagueSeasonService:TeamLeagueSeasonService
@@ -56,6 +58,7 @@ describe("TeamTransactionService", () => {
         statService = container.get(StatService)
 
         service = container.get(TeamTransactionService)
+        aiTeamService = container.get(AITeamService)
         playerService = container.get(PlayerService)
         service["playerService"].getSimulationDate = () => simulationDate
         playerLeagueSeasonService = container.get(PlayerLeagueSeasonService)
@@ -2710,6 +2713,96 @@ describe("TeamTransactionService", () => {
 
     })
 
+    it("allows a required minimum-salary rookie signing into a negative team balance without granting extra diamonds", () => {
+        let league = createTestLeague()
+        league.rank = 3
+        league = leagueRepository.put(league)
+        let season = createTestSeason()
+        let team = createTestTeam("Distressed Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+        let player = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+        playerService.createRookieContract(player)
+        playerService.put(player)
+
+        offchainEventService.createTeamBurnEvent(team._id, "100", uuidv4())
+        let balance = offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)
+        assert.equal(balance, "-100")
+
+        let assigned = service.signFreeAgent(team, player, season, new Date(season.startDate))
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.contractYear.isPreArbitration, true)
+        assert.equal(assigned.contractYear.salary, playerService.getRookieSalary(league.rank).toString())
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), balance)
+
+        let unnecessaryCatcher = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(unnecessaryCatcher, undefined, undefined, league, season)
+        playerService.createRookieContract(unnecessaryCatcher)
+        playerService.put(unnecessaryCatcher)
+        assert.throws(() => service.signFreeAgent(team, unnecessaryCatcher, season, new Date(season.startDate)), /not have enough diamonds/)
+    })
+
+    it("generates and signs a rookie through the normal transaction when a required position has no free agents", () => {
+        let league = createTestLeague()
+        league.rank = 3
+        league = leagueRepository.put(league)
+        let season = createTestSeason()
+        let team = createTestTeam("Distressed Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+        let tls = teamLeagueSeasonService.getByTeamSeason(team, season)
+        let date = new Date(season.startDate)
+        date.setUTCDate(date.getUTCDate() + 2)
+        offchainEventService.createTeamBurnEvent(team._id, "100", uuidv4())
+
+        let assigned = aiTeamService.signRosterVacancy(team, tls, Position.CATCHER, season, date)
+        assert.ok(assigned)
+        assert.equal(assigned.teamId, team._id)
+        assert.equal(assigned.startDate, date.toISOString())
+        assert.equal(assigned.contractYear.salary, playerService.getRookieSalary(league.rank).toString())
+        assert.equal(assigned.contractYear.isPreArbitration, true)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "-100")
+
+        let player = playerService.get(assigned.playerId)
+        let history = playerLeagueSeasonService.getByPlayer(player)
+        assert.equal(history.length, 2)
+        assert.equal(history[0].startDate, date.toISOString())
+        assert.equal(history[0].endDate, date.toISOString())
+        assert.equal(history[0].teamId, null)
+        assert.equal(player.contract.years.length, 7)
+        assert.equal(player.totalExperience, "0")
+        assert.equal(playerLeagueSeasonService.getSeasonDay(date, season), 3)
+        assert.equal(playerLeagueSeasonService.getRatingsForDate(history[0], season, date).overallRating, player.overallRating)
+        assert.equal(aiTeamService.signRosterVacancy(team, teamLeagueSeasonService.getByTeamSeason(team, season), Position.CATCHER, season, date), undefined)
+    })
+
+    it("does not extend the negative-balance exception to negotiated or arbitration contracts", () => {
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("Distressed Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        createTestTeamLeagueSeason(team, league, season)
+        offchainEventService.createTeamBurnEvent(team._id, "100", uuidv4())
+
+        let veteran = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(veteran, undefined, undefined, league, season)
+        assert.throws(() => service.signFreeAgent(team, veteran, season, new Date(season.startDate)), /not have enough diamonds/)
+
+        let arbitration = createTestPlayer(Position.CATCHER)
+        createTestPlayerLeagueSeason(arbitration, undefined, undefined, league, season)
+        playerService.createRookieContract(arbitration)
+        arbitration.contract.years = arbitration.contract.years.slice(3)
+        playerService.put(arbitration)
+        assert.throws(() => service.signFreeAgent(team, arbitration, season, new Date(season.startDate)), /not have enough diamonds/)
+
+        assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).length, 0)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "-100")
+    })
+
     it("transfers a signed contract directly to the purchasing team", () => {
         let seller = createTestUser()
         let buyer = createTestUser()
@@ -2858,6 +2951,47 @@ describe("TeamTransactionService", () => {
 
         let currentTLS = teamLeagueSeasonService.getByTeamSeason(team, season)
         assert.ok(!currentTLS.lineups[0].order.some(p => p._id == player._id))
+
+    })
+
+    it("should promote the highest rated eligible bench hitter into the departing starter's batting order slot for an AI team", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("AI Team")
+        team.userId = null
+        team = teamRepository.put(team)
+        let tls = createTestTeamLeagueSeason(team, league, season)
+
+        let starter = createTestPlayer(Position.LEFT_FIELD)
+        let weaker = createTestPlayer(Position.LEFT_FIELD)
+        let stronger = createTestPlayer(Position.LEFT_FIELD)
+        let otherPosition = createTestPlayer(Position.RIGHT_FIELD)
+        weaker.overallRating = 60
+        stronger.overallRating = 90
+        otherPosition.overallRating = 100
+
+        for (let player of [starter, weaker, stronger, otherPosition]) {
+            createTestPlayerLeagueSeason(player, undefined, team, league, season)
+        }
+
+        tls.lineups[0].order[3] = { _id: starter._id, position: Position.LEFT_FIELD }
+        tls.lineups[0].availableHitters = [
+            { _id: weaker._id },
+            { _id: otherPosition._id },
+            { _id: stronger._id }
+        ]
+        teamLeagueSeasonService.put(tls)
+        giveTeamDiamonds(team, playerService.getCostToDrop(starter, TEST_GAMES, TEST_GAMES).toString())
+
+        service.dropPlayer(team, starter, season, new Date(season.startDate))
+
+        let saved = teamLeagueSeasonService.getByTeamSeason(team, season)
+        let lineup = saved.lineups[0]
+        assert.deepEqual(lineup.order[3], { _id: stronger._id, position: Position.LEFT_FIELD })
+        assert.deepEqual(lineup.availableHitters.map(hitter => hitter._id), [weaker._id, otherPosition._id])
+        assert.ok(!lineup.order.some(slot => slot._id == starter._id))
+        assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).length, 3)
 
     })
 

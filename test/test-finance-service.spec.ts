@@ -62,8 +62,8 @@ describe("FinanceService", () => {
     })
 
     it("halves national media revenue and stadium leases at each lower rank", () => {
-        assert.equal(service.getNationalMediaRevenuePerGame(1), money(150000))
-        assert.equal(service.getNationalMediaRevenuePerGame(2), money(75000))
+        assert.equal(service.getNationalMediaRevenuePerGame(1), money(1600000))
+        assert.equal(service.getNationalMediaRevenuePerGame(2), money(800000))
         assert.equal(service.calculateStadiumLease(1, 15000), money(1500000))
         assert.equal(service.calculateStadiumLease(2, 15000), money(750000))
     })

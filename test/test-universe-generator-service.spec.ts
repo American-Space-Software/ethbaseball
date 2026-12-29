@@ -19,7 +19,8 @@ import { getContainer } from "./inversify.config.js"
 describe("UniverseGeneratorService", () => {
 
     const date = new Date("2030-01-01T12:00:00.000Z")
-    const teamsPerLeague = 8
+    const teamsPerLeague = 28
+    const leagueCount = 3
 
     let schemaService:SchemaService
     let service:UniverseGeneratorService
@@ -32,6 +33,8 @@ describe("UniverseGeneratorService", () => {
     let season:Season
     let records:TeamLeagueSeason[]
     let population:PlayerLeagueSeason[]
+    let initialPopulation:PlayerLeagueSeason[]
+    let eligibleNegotiatedCatchers:number
 
     before(async () => {
 
@@ -65,7 +68,7 @@ describe("UniverseGeneratorService", () => {
         })
 
         let endDate = new Date(date)
-        endDate.setUTCDate(endDate.getUTCDate() + 41)
+        endDate.setUTCDate(endDate.getUTCDate() + 161)
 
         season = seasonService.put({
             _id: uuidv4(),
@@ -79,11 +82,43 @@ describe("UniverseGeneratorService", () => {
         })
 
         universeService.setupCities()
-        universeService.runLeagueGenerator(universe, season, 1, "Draft League", teamsPerLeague)
+        for (let rank = 1; rank <= leagueCount; rank++) {
+            universeService.runLeagueGenerator(universe, season, rank, "Draft League " + rank, teamsPerLeague)
+        }
 
         assert.equal(playerLeagueSeasonService.getMostRecentBySeason(season).length, 0)
 
-        service.initializePlayerPopulation(season, date)
+        let generatePlayerPool = service.generatePlayerPool.bind(service)
+        service.generatePlayerPool = (currentSeason, currentDate, required) => {
+            initialPopulation = generatePlayerPool(currentSeason, currentDate, required)
+            return initialPopulation
+        }
+        let runInitialDraft = service.runInitialDraft.bind(service)
+        service.runInitialDraft = (currentSeason, currentDate, positions) => {
+            let market = initialPopulation.filter(pls => pls.player && !pls.player.isRetired && !pls.player.contract?.startDate && !pls.teamId && !pls.userId)
+            let getFreeAgentsBySeason = playerLeagueSeasonService.getFreeAgentsBySeason.bind(playerLeagueSeasonService)
+            let catcherPosition = Position.CATCHER
+            let catchers = market.filter(pls => pls.primaryPosition == catcherPosition)
+            let controlledCatchers = catchers.filter(pls => pls.player.contract.isRookie).length
+            let negotiatedCatchers = catchers.filter(pls => !pls.player.contract.isRookie)
+            let requiredCatchers = [...positions.values()].reduce((sum, slots) => sum + slots.filter(position => position == catcherPosition).length, 0)
+            eligibleNegotiatedCatchers = Math.min(negotiatedCatchers.length, Math.max(0, requiredCatchers - controlledCatchers))
+            assert.ok(eligibleNegotiatedCatchers < requiredCatchers)
+            assert.ok(controlledCatchers + eligibleNegotiatedCatchers >= requiredCatchers)
+            let excluded = new Set(negotiatedCatchers.slice(eligibleNegotiatedCatchers).map(pls => pls.playerId))
+            playerLeagueSeasonService.getFreeAgentsBySeason = (...args) => getFreeAgentsBySeason(...args).filter(pls => !excluded.has(pls.playerId))
+            try {
+                return runInitialDraft(currentSeason, currentDate, positions)
+            } finally {
+                playerLeagueSeasonService.getFreeAgentsBySeason = getFreeAgentsBySeason
+            }
+        }
+        try {
+            service.initializePlayerPopulation(season, date)
+        } finally {
+            service.generatePlayerPool = generatePlayerPool
+            service.runInitialDraft = runInitialDraft
+        }
 
         records = teamLeagueSeasonService.listBySeason(season)
         population = playerLeagueSeasonService.getMostRecentBySeason(season)
@@ -92,10 +127,11 @@ describe("UniverseGeneratorService", () => {
 
     it("creates a single shared population with enough players to fill every team", () => {
 
-        assert.equal(records.length, teamsPerLeague)
-        assert.equal(population.length, MINIMUM_PLAYER_POOL + teamsPerLeague * DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+        assert.equal(records.length, teamsPerLeague * leagueCount)
+        assert.equal(initialPopulation.length, MINIMUM_PLAYER_POOL + teamsPerLeague * leagueCount * DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+        assert.equal(population.length, initialPopulation.length)
         assert.equal(new Set(population.map(pls => pls.playerId)).size, population.length)
-        assert.equal(population.filter(pls => !pls.teamId).length, MINIMUM_PLAYER_POOL)
+        assert.ok(population.filter(pls => !pls.teamId).length >= MINIMUM_PLAYER_POOL)
 
     })
 
@@ -122,16 +158,54 @@ describe("UniverseGeneratorService", () => {
 
     })
 
-    it("creates varied service time and arbitration prospects instead of starting all controlled players at year one", () => {
-        const controlled = population.filter(pls => pls.player.contract.isRookie)
-        const drafted = controlled.filter(pls => pls.teamId)
-        assert.ok(new Set(drafted.map(pls => pls.age)).size >= 3)
-        assert.ok(new Set(drafted.map(pls => pls.player.contract.years.length)).size >= 3)
-        assert.ok(controlled.some(pls => pls.player.contract.years[0].isArbitration))
-        assert.ok(controlled.some(pls => pls.player.contract.years[0].isPreArbitration))
-        for (const pls of drafted) {
+    it("generates a pool with 5 percent rookies, 10 percent experienced pre-arbitration players, 25 percent arbitration players and the remainder veterans", () => {
+        const rookies = initialPopulation.filter(pls => pls.player.contract.isRookie && pls.player.contract.years.length == 7)
+        const preArbitration = initialPopulation.filter(pls => pls.player.contract.isRookie && pls.player.contract.years.length < 7 && pls.player.contract.years[0].isPreArbitration)
+        const arbitration = initialPopulation.filter(pls => pls.player.contract.isRookie && pls.player.contract.years[0].isArbitration)
+        const veterans = initialPopulation.filter(pls => !pls.player.contract.isRookie)
+        assert.equal(rookies.length, Math.floor(initialPopulation.length * .05))
+        assert.equal(preArbitration.length, Math.floor(initialPopulation.length * .10))
+        assert.equal(arbitration.length, Math.floor(initialPopulation.length * .25))
+        assert.equal(veterans.length, initialPopulation.length - rookies.length - preArbitration.length - arbitration.length)
+        assert.ok(rookies.every(pls => BigInt(pls.player.totalExperience) == 0n))
+        assert.ok([...preArbitration, ...arbitration, ...veterans].every(pls => BigInt(pls.player.totalExperience) > 0n))
+
+        let initialIds = new Set(initialPopulation.map(pls => pls.playerId))
+        let generatedDuringDraft = population.filter(pls => !initialIds.has(pls.playerId))
+        assert.equal(generatedDuringDraft.length, 0)
+
+        for (let pls of population.filter(pls => pls.teamId && pls.player.contract.isRookie)) {
             const tls = records.find(record => record.teamId == pls.teamId)
             assert.equal(BigInt(pls.contractYear.salary), playerService.getControlledPlayerSalary(pls.player, tls.league.rank))
+        }
+    })
+
+    it("drafts the required negotiated-contract players for every league rank", () => {
+        for (let tls of records) {
+            let roster = population.filter(pls => pls.teamId == tls.teamId)
+            assert.ok(roster.filter(pls => !pls.player.contract.isRookie).length >= Math.max(0, 20 - tls.league.rank * 4))
+        }
+    })
+
+    it("meets roster-wide negotiated minimums when negotiated catchers are scarce", () => {
+        let catchers = population.filter(pls => pls.teamId && pls.primaryPosition == Position.CATCHER)
+        assert.ok(catchers.filter(pls => !pls.player.contract.isRookie).length <= eligibleNegotiatedCatchers)
+        assert.ok(catchers.some(pls => pls.player.contract.isRookie))
+        for (let tls of records) {
+            let roster = population.filter(pls => pls.teamId == tls.teamId)
+            assert.ok(roster.some(pls => pls.primaryPosition == Position.CATCHER))
+            assert.ok(roster.filter(pls => !pls.player.contract.isRookie).length >= Math.max(0, 20 - tls.league.rank * 4))
+        }
+    })
+
+    it("allocates each signed player to only one team and supports next-season payroll", () => {
+        let signed = population.filter(pls => pls.teamId)
+        assert.equal(signed.length, teamsPerLeague * leagueCount * DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize)
+        assert.equal(new Set(signed.map(pls => pls.playerId)).size, signed.length)
+        for (let tls of records) {
+            let roster = signed.filter(pls => pls.teamId == tls.teamId)
+            let nextPayroll = roster.reduce((total, pls) => total + playerService.estimateNextSeasonSalary(pls.player, tls.league.rank), 0n)
+            assert.ok(financeService.canSupportNextSeasonPayroll(tls.financeSeason, nextPayroll))
         }
     })
 
@@ -168,6 +242,10 @@ describe("UniverseGeneratorService", () => {
             let annualPayroll = financeService.calculateProjectedPayroll(roster)
             let games = BigInt(tls.financeSeason.totalGamesRemaining)
             assert.ok(funds >= 0n)
+            assert.equal(BigInt(tls.financeSeason.expenses.projectedTotal.playerDevelopment), 0n)
+            assert.ok(BigInt(tls.financeSeason.profit.projectedRemaining.total) >= financeService.getOperatingReserve(tls.financeSeason))
+            assert.ok(roster.filter(pls => !pls.player.contract.isRookie).every(pls => BigInt(pls.contractYear.salary) == playerService.getArbitrationSalary(pls.player.overallRating, undefined, undefined, undefined, tls.league.rank)))
+            assert.ok(!offchainEventService.getByTeamId(tls.teamId).some(event => event.contractType == ContractType.DIAMONDS && event.fromTeamId == tls.teamId))
             assert.equal(tls.financeSeason.diamondBalance, funds.toString())
             assert.ok(financeService.getProjectedEndOfSeasonBalance(tls.financeSeason, funds) >= 0n)
             assert.equal(BigInt(tls.financeSeason.expenses.projectedTotal.payroll), annualPayroll / games * games)

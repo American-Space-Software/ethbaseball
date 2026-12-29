@@ -126,6 +126,7 @@ import { TeamLeagueSeasonRepository } from "../src/repository/team-league-season
 import { PlayerLeagueSeasonRepository } from "../src/repository/player-league-season-repository.js"
 
 import { TeamMarketOfferRepository } from "../src/repository/team-market-offer-repository.js"
+import { OffchainBalanceRepository } from "../src/repository/offchain-balance-repository.js"
 
 
 import { SignatureTokenService } from "../src/service/data/signature-token-service.js"
@@ -312,6 +313,9 @@ function getContainer(command?: GetContainerCommand) {
 
 
   container.bind<NotificationRepository>("NotificationRepository").to(NotificationRepository).inSingletonScope()
+
+  container.bind<OffchainBalanceRepository>("OffchainBalanceRepository").to(OffchainBalanceRepository).inSingletonScope()
+
 
   container.bind(AbiPayloadService).toSelf().inSingletonScope()
 

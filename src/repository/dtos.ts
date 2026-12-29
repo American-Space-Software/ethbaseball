@@ -364,6 +364,11 @@ interface OffchainEvent {
     dateCreated: string | null
 }
 
+interface OffchainBalance {
+    contractType: string
+    teamId: string
+    balance: string
+}
 
 interface OffchainEventRow extends Omit<OffchainEvent, "source"> {
     transactionId: string | null
@@ -1069,6 +1074,7 @@ export {
     Notification,
     OffchainEvent,
     OffchainEventRow,
+    OffchainBalance,
     Owner,
     OwnerRow,
     PaginationOptions,

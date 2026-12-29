@@ -32,7 +32,6 @@ import { ethers } from "ethers"
 import { ScheduleService } from "./schedule-service.js"
 import { TeamTransactionService } from "./data/team-transaction-service.js"
 import { AITeamService } from "./ai-team-service.js"
-import { UniverseGeneratorService } from "./universe-generator-service.js"
 
 import { Game as SimGame, GamePlayer, HitResultCount, PitchResultCount, Position, HomeAway, RotationPitcher, Lineup as SimLineup, PitchingRoleType }  from 'baseball-sim-engine';
 import { SimSharedService, WPAReward } from "./shared/sim-shared-service.js"
@@ -71,8 +70,7 @@ class LadderService {
         private simSharedService:SimSharedService,
         private playerSharedService:PlayerSharedService,
         private teamTransactionService:TeamTransactionService,
-        private aiTeamService:AITeamService,
-        private universeGeneratorService:UniverseGeneratorService
+        private aiTeamService:AITeamService
     ) {}
 
 
@@ -1098,8 +1096,6 @@ class LadderService {
 
         this.rolloverFreeAgentsToNextSeason(freeAgentPLSS, nextSeason)
 
-        this.universeGeneratorService.replenishRookieProspects(nextSeason, new Date(nextSeason.startDate))
-
         const firstGameDate = new Date(nextStart)
         firstGameDate.setUTCDate(firstGameDate.getUTCDate() + OFFSEASON_DAYS)
         this.scheduleSeason(nextSeason, leagues, firstGameDate)
@@ -1130,6 +1126,7 @@ class LadderService {
             let tls: TeamLeagueSeason = this.createTeamLeagueSeasonForNextSeason(team, lastSeason, nextSeason, nextLeague, games)
 
             let nextPLSS: PlayerLeagueSeason[] = []
+            let departedPlayerIds:string[] = []
 
             for (let pls of currentPLSS) {
                 let player: Player = this.playerService.get(pls.playerId)
@@ -1151,7 +1148,7 @@ class LadderService {
 
                 if (!nextPLS || !nextPLS.teamId) {
                     this.teamTransactionService.cancelPendingMarketOffersForPlayer(player)
-                    this.removeExpiredPlayerFromRoster(tls, pls.playerId)
+                    departedPlayerIds.push(pls.playerId)
                     this.offchainEventService.createPlayerDropTransferEvent(team._id, player._id, uuidv4())
                 }
 
@@ -1161,6 +1158,15 @@ class LadderService {
             }
 
             let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, nextSeason)
+
+            // Use the final roster so another player whose contract expired cannot be promoted.
+            for (let playerId of departedPlayerIds) {
+                this.removeExpiredPlayerFromRoster(tls, playerId, team.userId ? [] : roster)
+            }
+
+            if (!team.userId) {
+                this.teamService.setLineupValidityAllowTiredStarters(team, tls, roster)
+            }
 
             this.financeService.setFinancialProjections(tls, nextLeague, lastSeason.city, lastSeason.stadium, this.financeService.calculateProjectedPayroll(roster), team.developmentStrategy.budgetPercent)
 
@@ -1274,9 +1280,9 @@ class LadderService {
 
     }
 
-    private removeExpiredPlayerFromRoster(tls:TeamLeagueSeason, playerId:string): void {
+    private removeExpiredPlayerFromRoster(tls:TeamLeagueSeason, playerId:string, roster:PlayerLeagueSeason[]): void {
 
-        this.teamTransactionService.removePlayerFromLineups(tls.lineups, playerId)
+        this.teamTransactionService.removePlayerFromLineups(tls.lineups, playerId, roster)
 
         for (let lineup of tls.lineups) {
             lineup.valid = false

@@ -137,6 +137,7 @@ import { TeamMarketOfferService } from "../service/data/team-market-offer-servic
 import { ScheduleService } from "../service/schedule-service.js"
 import { AITeamService } from "../service/ai-team-service.js"
 import { UniverseGeneratorService } from "../service/universe-generator-service.js"
+import { OffchainBalanceRepository } from "../repository/offchain-balance-repository.js"
 
 
 const client = new Client({ intents: [
@@ -304,6 +305,8 @@ async function getContainer() {
     container.bind<ConnectLinkRepository>("ConnectLinkRepository").to(ConnectLinkRepository).inSingletonScope()
     container.bind<LeagueRepository>("LeagueRepository").to(LeagueRepository).inSingletonScope()
     container.bind<NotificationRepository>("NotificationRepository").to(NotificationRepository).inSingletonScope()
+    container.bind<OffchainBalanceRepository>("OffchainBalanceRepository").to(OffchainBalanceRepository).inSingletonScope()
+
 
     container.bind<BlockRepository>("BlockRepository").to(BlockRepository).inSingletonScope()
     container.bind<ContractStateRepository>("ContractStateRepository").to(ContractStateRepository).inSingletonScope()

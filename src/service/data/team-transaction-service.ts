@@ -4,7 +4,7 @@ import { SchemaService } from "./schema-service.js";
 
 
 
-import { ContractType, FinanceSeason, GLICKO_SETTINGS, DEFAULT_ROSTER_CONSTRAINTS, TeamMarketOfferStatus, Lineup, DEFAULT_MAX_PITCH_COUNT, PLAYER_LEAGUE_AVERAGE_RATING, NotificationEventType, NotificationChannel, NotificationStatus, NotificationEntityType } from "../enums.js";
+import { FREE_AGENT_DAYS_TO_FLOOR, ContractType, FinanceSeason, GLICKO_SETTINGS, DEFAULT_ROSTER_CONSTRAINTS, TeamMarketOfferStatus, Lineup, DEFAULT_MAX_PITCH_COUNT, PLAYER_LEAGUE_AVERAGE_RATING, NotificationEventType, NotificationChannel, NotificationStatus, NotificationEntityType } from "../enums.js";
 import { PlayerLeagueSeasonService } from "./player-league-season-service.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
 import { HitResultCount, PitchResultCount, PitchingRoleType, Position } from "baseball-sim-engine";
@@ -36,21 +36,7 @@ class TeamTransactionService {
     @inject("NotificationRepository")
     private notificationRepository: NotificationRepository
 
-    constructor(
-        private playerLeagueSeasonService:PlayerLeagueSeasonService,
-        private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private lineupService:LineupService,
-        private teamService:TeamService,
-        private offchainEventService:OffchainEventService,
-        private seasonService:SeasonService,
-        private playerService:PlayerService,
-        private statService:StatService,
-        private userService:UserService,
-        private leagueService:LeagueService,
-        private financeService:FinanceService,
-        private teamMarketOfferService:TeamMarketOfferService,
-        
-    ) {}
+    constructor(private playerLeagueSeasonService:PlayerLeagueSeasonService, private teamLeagueSeasonService:TeamLeagueSeasonService, private lineupService:LineupService, private teamService:TeamService, private offchainEventService:OffchainEventService, private seasonService:SeasonService, private playerService:PlayerService, private statService:StatService, private userService:UserService, private leagueService:LeagueService, private financeService:FinanceService, private teamMarketOfferService:TeamMarketOfferService,) {}
 
     get(_id:string) : TeamMarketOffer | undefined {
         return this.teamMarketOfferService.get(_id)
@@ -87,7 +73,7 @@ class TeamTransactionService {
 
     }
 
-    public signFreeAgent(team:Team, player:Player, season:Season, date:Date, offChainEventTransactionId:string = uuidv4()): PlayerLeagueSeason {
+    public signFreeAgent(team:Team, player:Player, season:Season, date:Date, offChainEventTransactionId:string = uuidv4(), initialDraft:boolean = false): PlayerLeagueSeason {
 
         return this.schemaService.transaction(() => {
 
@@ -105,7 +91,7 @@ class TeamTransactionService {
             let tls = this.teamLeagueSeasonService.getByTeamSeason(currentTeam, season)
             if (!tls) throw new Error("Team does not have a season record.")
 
-            let assignedPLS = this.signFreeAgentForTeam(currentPlayer, pls, currentTeam, tls, season, date, offChainEventTransactionId)
+            let assignedPLS = this.signFreeAgentForTeam(currentPlayer, pls, currentTeam, tls, season, date, offChainEventTransactionId, initialDraft)
 
             this.saveRoster(currentTeam, tls, season)
             this.cancelPendingPlayerBuyOffersIfTeamRosterFull(currentTeam, season)
@@ -195,20 +181,26 @@ class TeamTransactionService {
 
     }
 
-    private signFreeAgentForTeam(player:Player, pls:PlayerLeagueSeason, team:Team, tls:TeamLeagueSeason, season:Season, date:Date, offChainEventTransactionId:string): PlayerLeagueSeason {
+    private signFreeAgentForTeam(player:Player, pls:PlayerLeagueSeason, team:Team, tls:TeamLeagueSeason, season:Season, date:Date, offChainEventTransactionId:string, initialDraft:boolean = false): PlayerLeagueSeason {
 
         this.assertRosterSpace(team, season)
 
         let league = this.leagueService.get(tls.leagueId)
         if (!league) throw new Error("Team does not have a league.")
         pls.player = player
-        let quote = this.playerService.getFreeAgentQuote(pls, date, league.rank)
+        let quote = this.playerService.getFreeAgentQuote(pls, date, league.rank, initialDraft)
 
         if (BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)) < quote.signingCost) {
-            throw new Error("Team does not have enough diamonds to sign this player.")
+            let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
+            let requiredBefore = this.teamService.listRequiredRosterSpots(roster).length
+            let requiredAfter = this.teamService.listRequiredRosterSpots([...roster, pls]).length
+            let emergencySigning = this.playerService.isUnsignedPreArbitrationPlayer(player) &&
+                quote.signingCost == 0n && quote.salary == this.playerService.getRookieSalary(league.rank) &&
+                requiredAfter < requiredBefore
+            if (initialDraft || !emergencySigning) throw new Error("Team does not have enough diamonds to sign this player.")
         }
 
-        this.signPlayerContract(player, pls, tls, season, date, !!player.contract?.isRookie)
+        this.signPlayerContract(player, pls, tls, season, date, !!player.contract?.isRookie, initialDraft)
         let assignedPLS = this.assignPlayerToTeamByPLS(player, pls, team, tls, season, date)
 
         this.offchainEventService.createFreeAgentTransferEvent(team._id, player._id, offChainEventTransactionId)
@@ -228,7 +220,8 @@ class TeamTransactionService {
         }
 
         this.cancelPendingMarketOffersForPlayer(player)
-        this.removePlayerFromLineups(tls.lineups, player._id)
+        let roster = team.userId ? [] : this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
+        this.removePlayerFromLineups(tls.lineups, player._id, roster)
         this.movePlayerToFreeAgency(player, pls, season, date)
 
         let transactionId = uuidv4()
@@ -728,7 +721,8 @@ class TeamTransactionService {
             let sellerTLS = this.teamLeagueSeasonService.getByTeamSeason(activeTeam, season)
             let buyerTLS = this.teamLeagueSeasonService.getByTeamSeason(buyerPaymentTeam, season)
             if (!sellerTLS || !buyerTLS) throw new Error("Team does not have a season record.")
-            this.removePlayerFromLineups(sellerTLS.lineups, player._id)
+            let roster = activeTeam.userId ? [] : this.playerLeagueSeasonService.getMostRecentByTeamSeason(activeTeam, season)
+            this.removePlayerFromLineups(sellerTLS.lineups, player._id, roster)
             this.assignPlayerToTeamByPLS(player, pls, buyerPaymentTeam, buyerTLS, season, date)
             this.saveRoster(activeTeam, sellerTLS, season)
             this.saveRoster(buyerPaymentTeam, buyerTLS, season)
@@ -1030,7 +1024,7 @@ class TeamTransactionService {
 
     }
 
-    private signPlayerContract(player:Player, pls:PlayerLeagueSeason, tls:TeamLeagueSeason, season:Season, date:Date, allowRookie:boolean): void {
+    private signPlayerContract(player:Player, pls:PlayerLeagueSeason, tls:TeamLeagueSeason, season:Season, date:Date, allowRookie:boolean, initialDraft:boolean = false): void {
 
         if (pls.userId || pls.teamId || player.contract?.startDate) {
             throw new Error("Player is not a free agent.")
@@ -1042,7 +1036,7 @@ class TeamTransactionService {
         if (allowRookie && !player.contract && player.age == 18) {
             this.playerService.createRookieContract(player)
         } else if (!allowRookie || !player.contract?.isRookie) {
-            let daysFreeAgent = this.playerService.getDaysFreeAgent(player, pls.startDate, date)
+            let daysFreeAgent = initialDraft ? FREE_AGENT_DAYS_TO_FLOOR : this.playerService.getDaysFreeAgent(player, pls.startDate, date)
             let years = player.contract && !player.contract.isRookie ? player.contract.years.length : this.playerService.getYearsContractAsk(player.age)
             this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, years, league.rank)
         }
@@ -1255,12 +1249,29 @@ class TeamTransactionService {
 
     }
 
-    public removePlayerFromLineups(lineups:Lineup[], playerId:string): void {
+    public removePlayerFromLineups(lineups:Lineup[], playerId:string, roster:PlayerLeagueSeason[] = []): void {
 
         for (let lineup of lineups) {
 
-            if (lineup.order?.some(p => p?._id == playerId)) {
+            let orderIndex = lineup.order?.findIndex(p => p?._id == playerId) ?? -1
+
+            if (orderIndex >= 0) {
+                let position = lineup.order[orderIndex].position
                 this.lineupService.lineupRemove(lineup, playerId)
+
+                // Only promote a remaining player who is actually on this lineup's bench.
+                let backup = roster.filter(pls =>
+                    pls.playerId != playerId &&
+                    pls.player && !pls.player.isRetired &&
+                    pls.primaryPosition == position &&
+                    position != Position.PITCHER &&
+                    lineup.availableHitters?.some(hitter => hitter._id == pls.playerId) &&
+                    !lineup.order.some(slot => slot?._id == pls.playerId)
+                ).sort((a, b) => b.overallRating - a.overallRating)[0]
+
+                if (backup) {
+                    this.lineupService.moveAvailableHitterToLineup(lineup, backup.player, orderIndex)
+                }
             }
 
             if (lineup.rotation?.some(p => p?._id == playerId)) {

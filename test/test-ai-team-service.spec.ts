@@ -193,7 +193,7 @@ describe("AITeamService", () => {
 
     })
 
-    it("should leave enough payroll to finish the initial draft", () => {
+    it("should reserve payroll for remaining roster vacancies", () => {
 
         let veteran = createFreeAgent("veteran", PLAYER_LEAGUE_AVERAGE_RATING)
         let rookie = createFreeAgent("rookie", PLAYER_LEAGUE_AVERAGE_RATING - 20)
@@ -206,13 +206,83 @@ describe("AITeamService", () => {
 
     })
 
-    it("should leave a vacancy open when none of the free agents can be afforded", () => {
+    it("should use base salary and no signing fee during the initial draft", () => {
+        let veteran = createFreeAgent("veteran", PLAYER_LEAGUE_AVERAGE_RATING)
+        veteran.player.lastTeamChange = date.toISOString()
+        let quote = playerService.getFreeAgentQuote(veteran, date, 1, true)
+        assert.equal(quote.salary, playerService.getArbitrationSalary(veteran.player.overallRating))
+        assert.equal(quote.signingCost, 0n)
+        assert.ok(playerService.getFreeAgentQuote(veteran, date, 1).signingCost > 0n)
+    })
+
+    it("should find no existing candidate when none of the free agents can be afforded", () => {
 
         freeAgents = [createFreeAgent("free-agent", PLAYER_LEAGUE_AVERAGE_RATING)]
         offchainEventService.getBalanceForTeamId = () => money(1).toString()
 
         assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date), undefined)
 
+    })
+
+    it("should choose a minimum-salary rookie even when the cash balance and projected profit are negative", () => {
+        setOperatingProjection(1000000, -1000000)
+        offchainEventService.getBalanceForTeamId = () => money(-1000000).toString()
+        let veteran = createFreeAgent("veteran", PLAYER_LEAGUE_AVERAGE_RATING)
+        let arbitration = createFreeAgent("arbitration", PLAYER_LEAGUE_AVERAGE_RATING - 5)
+        let rookie = createFreeAgent("rookie", PLAYER_LEAGUE_AVERAGE_RATING - 20)
+        playerService.createRookieContract(arbitration.player)
+        arbitration.player.contract.years = arbitration.player.contract.years.slice(3)
+        playerService.createRookieContract(rookie.player)
+        freeAgents = [veteran, arbitration, rookie]
+        let selected = service["findFreeAgent"](team, tls, Position.CATCHER, season, date)
+        assert.equal(selected?.playerId, rookie.playerId)
+
+        // The emergency rule must not leak into optional trade replacements.
+        let outgoing = createContractedPlayer("outgoing", team, money(MIN_AAV_CONTRACT))
+        outgoing.overallRating = rookie.overallRating
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date, outgoing), undefined)
+    })
+
+    it("should create and sign a new rookie when a required position has no affordable free agents", () => {
+        setOperatingProjection(1000000, -1000000)
+        offchainEventService.getBalanceForTeamId = () => money(-1000000).toString()
+        let veteran = createFreeAgent("veteran", PLAYER_LEAGUE_AVERAGE_RATING)
+        freeAgents = [veteran]
+        teamService.listRequiredRosterSpots = players => players.some(pls => pls.primaryPosition == Position.CATCHER) ? [] : [Position.CATCHER]
+        let rookie = createFreeAgent("new-rookie", PLAYER_LEAGUE_AVERAGE_RATING - 20)
+        let operations:string[] = []
+        playerService.scoutPlayer = command => {
+            assert.equal(command.type, Position.CATCHER)
+            operations.push("scout")
+            return rookie.player
+        }
+        playerService.put = player => {
+            assert.equal(player.contract.years.length, 7)
+            assert.equal(player.contract.years[0].isPreArbitration, true)
+            assert.equal(player.contract.years[0].salary, playerService.getRookieSalary(1).toString())
+            assert.equal(player.lastTeamChange, date.toISOString())
+            operations.push("persist")
+            return player
+        }
+        playerLeagueSeasonService.createPlayerLeagueSeason = (player, currentSeason, index, currentDate) => {
+            assert.equal(player._id, rookie.playerId)
+            assert.equal(currentSeason._id, season._id)
+            assert.equal(index, 1)
+            assert.equal(currentDate, date)
+            operations.push("season")
+            return rookie
+        }
+        teamTransactionService.signFreeAgent = (_team, player) => {
+            assert.equal(player._id, rookie.playerId)
+            operations.push("sign")
+            roster.push(rookie)
+            return rookie
+        }
+        let market = service.loadFreeAgentMarket(season)
+        assert.equal(service.signRosterVacancy(team, tls, Position.CATCHER, season, date, market)?.playerId, rookie.playerId)
+        assert.deepEqual(operations, ["scout", "persist", "season", "sign"])
+        assert.equal(service.signRosterVacancy(team, tls, Position.CATCHER, season, date, market), undefined)
+        assert.deepEqual(operations, ["scout", "persist", "season", "sign"])
     })
 
     it("should use the shared signing method to fill a required roster position", () => {

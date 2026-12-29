@@ -239,8 +239,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         const fd = openSync(logPath, "wx")
         logFd = fd
 
-        // The simulation is synchronous. Write immediately instead of buffering
-        // an entire season of output until the event loop can run.
+        // Write simulation output immediately instead of buffering it between days.
         logOutput = new Writable({
             write(chunk, _encoding, callback) {
                 if (!logError) {
@@ -507,7 +506,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
 
     })
 
-    it("should complete ten seasons using the actual ladder and AI management logic", () => {
+    it("should complete ten seasons using the actual ladder and AI management logic", async () => {
 
         const startTime = Date.now()
         let maxDays = years * (expectedGamesPerTeam + 30) + years
@@ -575,6 +574,8 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 if (completedYears < years) {
                     assert.ok(updated?.currentDate && updated.currentDate.slice(0, 10) != current.currentDate.slice(0, 10), `Simulation did not advance on ${currentDate.toISOString()}.`)
                 }
+
+                await new Promise<void>(resolve => setImmediate(resolve))
 
             }
 

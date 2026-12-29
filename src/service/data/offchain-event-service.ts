@@ -1,12 +1,13 @@
 import { inject, injectable } from "inversify";
 
 import { OffchainEventRepository } from "../../repository/offchain-event-repository.js";
+import { OffchainBalanceRepository } from "../../repository/offchain-balance-repository.js";
 import { v4 as uuidv4 } from 'uuid';
 import { ContractType, OffChainEventSource, TeamSeasonId } from "../enums.js";
 import { TeamLeagueSeasonService } from "./team-league-season-service.js";
 import { TeamRepository } from "../../repository/team-repository.js";
 import { PlayerService } from "./player-service.js";
-import { Player, Team, Season, TeamLeagueSeason, OffchainEvent, Owner, PaginationOptions, CreateWithId } from "../../repository/dtos.js";
+import { SchemaService } from "./schema-service.js";import { Player, Team, Season, TeamLeagueSeason, OffchainEvent, Owner, PaginationOptions, CreateWithId } from "../../repository/dtos.js";
 
 
 @injectable()
@@ -15,13 +16,13 @@ class OffchainEventService {
     @inject("OffchainEventRepository")
     private offchainEventRepository:OffchainEventRepository
 
+    @inject("OffchainBalanceRepository")
+    private offchainBalanceRepository:OffchainBalanceRepository
+
     @inject("TeamRepository")
     private teamRepository:TeamRepository
 
-    constructor(
-        private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private playerService:PlayerService
-    ) {}
+    constructor(private teamLeagueSeasonService:TeamLeagueSeasonService, private playerService:PlayerService, private schemaService:SchemaService) {}
 
     buildTeamMintEvent(toTeamId:string, amount:string, source:OffChainEventSource, transactionId:string): CreateWithId<OffchainEvent> {
 
@@ -48,7 +49,7 @@ class OffchainEventService {
 
         const event = this.buildTeamMintEvent(toTeamId, amount, source, transactionId)
 
-        return this.offchainEventRepository.create(event)
+        return this.create(event)
 
     }
 
@@ -56,7 +57,7 @@ class OffchainEventService {
 
         if (BigInt(amount) <= 0) throw new Error("Burn amount can not be negative.")
 
-        return this.offchainEventRepository.create({
+        return this.create({
             _id: uuidv4(),
             contractType: ContractType.DIAMONDS,
             event: "Transfer",
@@ -98,13 +99,13 @@ class OffchainEventService {
 
         const event = this.buildTeamBurnEventWithSource(fromTeamId, amount, transactionId, source)
 
-        return this.offchainEventRepository.create(event)
+        return this.create(event)
 
     }
 
     createPlayerTransferEvent(fromTeamId:string, toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
-        return this.offchainEventRepository.create({
+        return this.create({
             _id: uuidv4(),
             contractType: ContractType.PLAYERS,
             event: "Transfer",
@@ -123,7 +124,7 @@ class OffchainEventService {
 
     createFreeAgentTransferEvent(toTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
-        return this.offchainEventRepository.create({
+        return this.create({
             _id: uuidv4(),
             contractType: ContractType.PLAYERS,
             event: "Transfer",
@@ -142,7 +143,7 @@ class OffchainEventService {
 
     createPlayerDropTransferEvent(fromTeamId:string, playerId:string, transactionId:string): OffchainEvent {
 
-        return this.offchainEventRepository.create({
+        return this.create({
             _id: uuidv4(),
             contractType: ContractType.PLAYERS,
             event: "Transfer",
@@ -182,7 +183,7 @@ class OffchainEventService {
 
         const event = this.buildPlayerExperienceEvent(toTeamId, playerId, amount, source, transactionId)
 
-        return this.offchainEventRepository.create(event)
+        return this.create(event)
 
     }
 
@@ -191,11 +192,45 @@ class OffchainEventService {
     }
 
     put(ofcs:OffchainEvent): OffchainEvent {
-        return this.offchainEventRepository.put(ofcs)
+
+        return this.schemaService.transaction(() => {
+
+            const adjustments = new Map<string, Map<string, bigint>>()
+
+            const existing = this.offchainEventRepository.get(ofcs._id)
+
+            if (existing) {
+                this.collectBalanceAdjustments(existing, adjustments, -1n)
+            }
+
+            const event = this.offchainEventRepository.put(ofcs)
+
+            this.collectBalanceAdjustments(event, adjustments)
+
+            this.applyBalanceAdjustments(adjustments)
+
+            return event
+
+        })
     }
 
     createAll(records:CreateWithId<OffchainEvent>[]): void {
-        this.offchainEventRepository.createAll(records)
+
+        if (!records.length) return
+
+        this.schemaService.transaction(() => {
+
+            this.offchainEventRepository.createAll(records)
+
+            const adjustments = new Map<string, Map<string, bigint>>()
+
+            for (const record of records) {
+                this.collectBalanceAdjustments(record, adjustments)
+            }
+
+            this.applyBalanceAdjustments(adjustments)
+
+        })
     }
 
     getByOwner(contractType:string, owner:Owner, options?:PaginationOptions): OffchainEvent[] {
@@ -207,11 +242,11 @@ class OffchainEventService {
     }
 
     getBalanceForTeamId(contractAddress:string, teamId:string): string {
-        return this.offchainEventRepository.getBalanceByTeamIdAndContractType(contractAddress, teamId)
+        return this.offchainBalanceRepository.getBalanceByTeamIdAndContractType(contractAddress, teamId)
     }
 
     getBalancesForTeamIds(contractType:string, teamIds:string[]): Map<string, bigint> {
-        return this.offchainEventRepository.getBalancesByTeamIdsAndContractType(contractType, teamIds)
+        return this.offchainBalanceRepository.getBalancesByTeamIdsAndContractType(contractType, teamIds)
     }
 
     getRewardsForTeamSeason(contractAddress:string, team:Team, season:Season): string {
@@ -307,6 +342,75 @@ class OffchainEventService {
 
     getMostRecentDailyDiamondRewardByTeamId(teamId:string): OffchainEvent | null {
         return this.offchainEventRepository.getMostRecentDailyDiamondRewardByTeamId(teamId)
+    }
+
+    private create(record:CreateWithId<OffchainEvent>): OffchainEvent {
+
+        return this.schemaService.transaction(() => {
+
+            const event = this.offchainEventRepository.create(record)
+
+            const adjustments = new Map<string, Map<string, bigint>>()
+
+            this.collectBalanceAdjustments(event, adjustments)
+
+            this.applyBalanceAdjustments(adjustments)
+
+            return event
+
+        })
+    }
+
+    private collectBalanceAdjustments(event:CreateWithId<OffchainEvent>, adjustments:Map<string, Map<string, bigint>>, multiplier:bigint = 1n): void {
+
+        if (event.contractType == null) return
+
+        const amount = BigInt(event.amount ?? "0") * multiplier
+
+        if (amount == 0n) return
+
+        if (event.fromTeamId == null && event.toTeamId == null) return
+
+        let balances = adjustments.get(event.contractType)
+
+        if (!balances) {
+
+            balances = new Map<string, bigint>()
+
+            adjustments.set(event.contractType, balances)
+
+        }
+
+        if (event.fromTeamId != null && event.fromTeamId != event.toTeamId) {
+
+            const balance = balances.get(event.fromTeamId) ?? 0n
+
+            balances.set(event.fromTeamId, balance - amount)
+
+        }
+
+        if (event.toTeamId != null) {
+
+            const balance = balances.get(event.toTeamId) ?? 0n
+
+            balances.set(event.toTeamId, balance + amount)
+
+        }
+    }
+
+    private applyBalanceAdjustments(adjustments:Map<string, Map<string, bigint>>): void {
+
+        for (const [contractType, balances] of adjustments) {
+
+            for (const [teamId, amount] of balances) {
+
+                if (amount == 0n) continue
+
+                this.offchainBalanceRepository.adjustBalance(contractType, teamId, amount)
+
+            }
+
+        }
     }
 
 }

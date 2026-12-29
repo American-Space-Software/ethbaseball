@@ -8,9 +8,7 @@
   },
   "scripts": {
     "test": "node --env-file=.env.engine.development ./node_modules/mocha/bin/mocha --timeout 9999999999 --require ts-node/register",
-    "test-sim": "RUN_LONG_SIMULATION=1 EBL_SIM_PROFILE=1 npm test -- --grep 'Ten-year simulation'",
-   
-    "test1": "node --env-file=.env.engine.development ./node_modules/mocha/bin/mocha --timeout 9999999999 --require ts-node/register test/repository/*.spec.ts",
+    "test-sim": "RUN_LONG_SIMULATION=1 EBL_SIM_PROFILE=1 node --max-old-space-size=8192 --env-file=.env.engine.development ./node_modules/mocha/bin/mocha --timeout 9999999999 --require ts-node/register --grep 'Ten-year simulation'",    "test1": "node --env-file=.env.engine.development ./node_modules/mocha/bin/mocha --timeout 9999999999 --require ts-node/register test/test-ai-team-service.spec.ts",
 
     "test:contracts": "export NODE_ENV=development && npx hardhat test test/hardhat/test-diamonds.spec.js",
 

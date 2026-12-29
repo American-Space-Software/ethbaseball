@@ -41,15 +41,7 @@ class PlayerService {
     @inject("UniverseRepository")
     private universeRepository: UniverseRepository
 
-    constructor(
-        private seedService: SeedService,
-        private imageService: ImageService,
-        private statService: StatService,
-        private seasonService:SeasonService,
-        private playerLeagueSeasonService:PlayerLeagueSeasonService,
-        private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private playerSharedService:PlayerSharedService
-    ) { }
+    constructor(private seedService: SeedService, private imageService: ImageService, private statService: StatService, private seasonService:SeasonService, private playerLeagueSeasonService:PlayerLeagueSeasonService, private teamLeagueSeasonService:TeamLeagueSeasonService, private playerSharedService:PlayerSharedService) { }
 
 
 
@@ -969,13 +961,13 @@ class PlayerService {
 
     }
 
-    public getFreeAgentQuote(pls:PlayerLeagueSeason, date:Date, leagueRank:number): { salary:bigint, signingCost:bigint } {
-        const salary = BigInt(this.getAskingPrice(pls, date, leagueRank))
+    public getFreeAgentQuote(pls:PlayerLeagueSeason, date:Date, leagueRank:number, initialDraft:boolean = false): { salary:bigint, signingCost:bigint } {
         const player = pls.player ?? this.get(pls.playerId)
         if (!player) throw new Error("Player not found.")
+        const salary = initialDraft && !player.contract?.isRookie ? this.getArbitrationSalary(player.overallRating, undefined, undefined, undefined, leagueRank) : BigInt(this.getAskingPrice(pls, date, leagueRank))
         return {
             salary: salary,
-            signingCost: player.contract?.isRookie && !player.contract.startDate ? 0n : salary
+            signingCost: initialDraft || (player.contract?.isRookie && !player.contract.startDate) ? 0n : salary
         }
     }
 
@@ -1194,6 +1186,10 @@ class PlayerService {
 
     getRookieSalary(leagueRank:number): bigint {
         return ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether") / this.getSalaryDivisor(leagueRank)
+    }
+
+    public isUnsignedPreArbitrationPlayer(player:Player): boolean {
+        return !!(player.contract?.isRookie && !player.contract.startDate && player.contract.years.find(year => !year.complete)?.isPreArbitration)
     }
 
     public getControlledPlayerSalary(player:Player, leagueRank:number): bigint {

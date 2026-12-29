@@ -46,6 +46,11 @@ describe("LadderService", () => {
     let buyerBalanceBeforeOffers:bigint
     let expiringPlayerId:string
     let retiringPlayerId:string
+    let repairTeamId:string
+    let repairStarterId:string
+    let repairOrderIndex:number
+    let repairPosition:Position
+    let repairBackupIds:string[]
     let arbitrationPlayerId:string
     let relegatedArbitrationPlayerId:string
     let preArbitrationPlayerId:string
@@ -108,7 +113,7 @@ describe("LadderService", () => {
         season = {
             _id: uuidv4(),
             startDate: universe.currentDate,
-            endDate: dayjs(universe.currentDate).add(41, "day").toISOString(),
+            endDate: dayjs(universe.currentDate).add(161, "day").toISOString(),
             isComplete: false,
             isInitialized: false,
             promotionRelegationLog: null,
@@ -118,9 +123,9 @@ describe("LadderService", () => {
 
         season = seasonService.put(season)
 
-        universeService.runLeagueGenerator(universe, season, 1, "Apex League", 8)
-        universeService.runLeagueGenerator(universe, season, 2, "The Second League", 8)
-        universeService.runLeagueGenerator(universe, season, 3, "The Third League", 8)
+        universeService.runLeagueGenerator(universe, season, 1, "Apex League", 28)
+        universeService.runLeagueGenerator(universe, season, 2, "The Second League", 28)
+        universeService.runLeagueGenerator(universe, season, 3, "The Third League", 28)
         container.get(UniverseGeneratorService).initializePlayerPopulation(season, new Date(universe.currentDate))
         season.isInitialized = true
         season = seasonService.put(season)
@@ -170,9 +175,9 @@ describe("LadderService", () => {
         assert.ok(middleLeagueInfo)
         assert.ok(bottomLeagueInfo)
 
-        assert.equal(topLeagueInfo.teamInfo.length, 8)
-        assert.equal(middleLeagueInfo.teamInfo.length, 8)
-        assert.equal(bottomLeagueInfo.teamInfo.length, 8)
+        assert.equal(topLeagueInfo.teamInfo.length, 28)
+        assert.equal(middleLeagueInfo.teamInfo.length, 28)
+        assert.equal(bottomLeagueInfo.teamInfo.length, 28)
 
         let promotedToTop = result.promotionRelegationLog.filter(log => log.rank == leagues[0].rank && log.previousRank == leagues[1].rank)
         let relegatedFromTop = result.promotionRelegationLog.filter(log => log.rank == leagues[1].rank && log.previousRank == leagues[0].rank)
@@ -388,6 +393,41 @@ describe("LadderService", () => {
 
         assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)), buyerBalanceBeforeOffers - 300n)
 
+        // Create a separate AI-team rollover case with exactly one expiring starter.
+        for (let tls of originalTls) {
+            if (offerTeams.some(team => team._id == tls.teamId)) continue
+            const roster = rostered.filter(pls => pls.teamId == tls.teamId)
+            const lineup = tls.lineups[0]
+            const index = lineup.order.findIndex(slot => slot._id && slot.position != Position.PITCHER &&
+                roster.some(pls => pls.primaryPosition == slot.position && lineup.availableHitters.some(hitter => hitter._id == pls.playerId)))
+            if (index < 0) continue
+
+            repairTeamId = tls.teamId
+            repairOrderIndex = index
+            repairStarterId = lineup.order[index]._id
+            repairPosition = lineup.order[index].position
+            repairBackupIds = roster.filter(pls => pls.primaryPosition == repairPosition &&
+                lineup.availableHitters.some(hitter => hitter._id == pls.playerId)).map(pls => pls.playerId)
+
+            for (let pls of roster) {
+                const player = playerService.get(pls.playerId)
+                const currentYear = player.contract.years.find(year => !year.complete)
+                if (pls.playerId == repairStarterId) {
+                    player.contract.years = [{ ...currentYear }]
+                } else if (player.contract.years.filter(year => !year.complete).length == 1) {
+                    player.contract.years.push({
+                        complete: false,
+                        isArbitration: currentYear.isArbitration,
+                        isPreArbitration: currentYear.isPreArbitration,
+                        salary: currentYear.salary
+                    })
+                }
+                playerService.put(player)
+            }
+            break
+        }
+        assert.ok(repairTeamId && repairBackupIds.length)
+
         const freeAgent = playerService.scoutPlayer({ onDate: dayjs(season.startDate).format("YYYY-MM-DD"), type: Position.CATCHER })
         freeAgent.age = 25
         freeAgent.lastTeamChange = season.startDate
@@ -399,7 +439,7 @@ describe("LadderService", () => {
 
         const database = schemaService.getDatabase()
         const scheduled = database.prepare("SELECT COUNT(*) AS count FROM game WHERE seasonId = ?").get(season._id) as { count: number }
-        assert.equal(scheduled.count, 504)
+        assert.equal(scheduled.count, 6804)
 
         database.prepare("UPDATE game SET isStarted = 1, isComplete = 1, isFinished = 1 WHERE seasonId = ?").run(season._id)
 
@@ -436,8 +476,8 @@ describe("LadderService", () => {
     it("should schedule every league for the next season", () => {
 
         let database = schemaService.getDatabase()
-        let expectedGamesPerTeam = (8 - 1) * 2 * 3
-        let expectedGamesPerLeague = 8 * expectedGamesPerTeam / 2
+        let expectedGamesPerTeam = (28 - 1) * 2 * 3
+        let expectedGamesPerLeague = 28 * expectedGamesPerTeam / 2
 
         for (let league of leagues) {
             let games = database.prepare(`
@@ -476,7 +516,7 @@ describe("LadderService", () => {
             let payroll = financeService.calculateProjectedPayroll(roster) / BigInt(games) * BigInt(games)
 
             assert.equal(finance.totalGamesPlayed, 0)
-            assert.equal(games, 42)
+            assert.equal(games, 162)
             assert.equal(finance.revenue.seasonToDate.total, "0")
             assert.equal(finance.expenses.seasonToDate.total, "0")
             assert.ok(BigInt(finance.revenue.projectedTotal.total) > 0n)
@@ -547,9 +587,8 @@ describe("LadderService", () => {
         assert.equal(nextTls.length, originalTls.length)
         const originalIds = new Set(originalPls.map(pls => pls.playerId))
         const newcomers = nextPls.filter(pls => !originalIds.has(pls.playerId))
-        assert.equal(nextPls.length - newcomers.length, originalPls.length - 1)
-        assert.ok(newcomers.length >= 2)
-        assert.ok(newcomers.every(pls => !pls.teamId && pls.player.contract.isRookie && !pls.player.contract.startDate && pls.player.contract.years.length == 7))
+        assert.equal(nextPls.length, originalPls.length - 1)
+        assert.equal(newcomers.length, 0)
 
         let originalTeamIds = originalTls.map(tls => tls.teamId).sort()
         let nextTeamIds = nextTls.map(tls => tls.teamId).sort()
@@ -628,6 +667,26 @@ describe("LadderService", () => {
         }
     })
 
+    it("should promote a remaining bench hitter when an AI starter's contract expires during rollover", () => {
+
+        const team = teamService.get(repairTeamId)
+        assert.equal(team.userId, null)
+        const tls = teamLeagueSeasonService.getByTeamSeason(team, nextSeason)
+        const roster = playerLeagueSeasonService.getMostRecentByTeamSeason(team, nextSeason)
+        const lineup = tls.lineups[0]
+        const backup = roster.filter(pls => repairBackupIds.includes(pls.playerId)).sort((a, b) => b.overallRating - a.overallRating)[0]
+
+        assert.ok(backup)
+        assert.equal(lineup.order[repairOrderIndex]._id, backup.playerId)
+        assert.equal(lineup.order[repairOrderIndex].position, repairPosition)
+        assert.ok(!lineup.availableHitters.some(hitter => hitter._id == backup.playerId))
+        assert.ok(!roster.some(pls => pls.playerId == repairStarterId))
+        assert.equal(roster.length, 25)
+        assert.equal(lineup.valid, true)
+        assert.equal(tls.hasValidLineup, true)
+
+    })
+
     it("should cancel bids and listings for expired and retired players and refund escrow", () => {
         assert.equal(releasedOffers.length, 4)
         for (let offer of releasedOffers) {
@@ -693,7 +752,7 @@ describe("LadderService", () => {
         assert.equal(player.lastTeamChange, season.startDate)
         assert.equal(next.teamId, null)
         assert.equal(next.contractYear, null)
-        assert.equal(next.askingPrice, Number(ethers.formatUnits(playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 42), "ether")))
+        assert.equal(next.askingPrice, Number(ethers.formatUnits(playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 162), "ether")))
         const floor = playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 30)
         assert.equal(playerService.getAskingPrice(next, new Date(nextSeason.startDate)), floor)
         assert.equal(playerService.getAskingPrice(next, dayjs(nextSeason.startDate).add(60, "day").toDate()), floor)
@@ -1691,7 +1750,7 @@ describe("LadderService game lifecycle", function () {
         const season = seasonService.put({
             _id: uuidv4(),
             startDate: date.toISOString(),
-            endDate: dayjs(date).add(41, "day").toISOString(),
+            endDate: dayjs(date).add(161, "day").toISOString(),
             isComplete: false,
             isInitialized: false,
             promotionRelegationLog: null,
@@ -1700,7 +1759,7 @@ describe("LadderService game lifecycle", function () {
         })
         lifecycleSeason = season
         universeService.setupCities()
-        universeService.runLeagueGenerator(universe, season, 1, "Lifecycle League", 8)
+        universeService.runLeagueGenerator(universe, season, 1, "Lifecycle League", 28)
         container.get(UniverseGeneratorService).initializePlayerPopulation(season, date)
         season.isInitialized = true
         seasonService.put(season)

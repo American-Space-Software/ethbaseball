@@ -30,17 +30,7 @@ interface FreeAgentMarket {
 @injectable()
 class AITeamService {
 
-    constructor(
-        private teamService:TeamService,
-        private playerService:PlayerService,
-        private teamLeagueSeasonService:TeamLeagueSeasonService,
-        private playerLeagueSeasonService:PlayerLeagueSeasonService,
-        private teamTransactionService:TeamTransactionService,
-        private teamMarketOfferService:TeamMarketOfferService,
-        private offchainEventService:OffchainEventService,
-        private financeService:FinanceService,
-        private schemaService:SchemaService
-    ) {}
+    constructor(private teamService:TeamService, private playerService:PlayerService, private teamLeagueSeasonService:TeamLeagueSeasonService, private playerLeagueSeasonService:PlayerLeagueSeasonService, private teamTransactionService:TeamTransactionService, private teamMarketOfferService:TeamMarketOfferService, private offchainEventService:OffchainEventService, private financeService:FinanceService, private schemaService:SchemaService) {}
 
     public runDailyManagement(season:Season, date:Date): void {
 
@@ -188,11 +178,30 @@ class AITeamService {
     }
 
     public signRosterVacancy(team:Team, tls:TeamLeagueSeason, position:Position, season:Season, date:Date, market?:FreeAgentMarket, reservedPayroll?:bigint): PlayerLeagueSeason | undefined {
+        let roster = this.getRoster(team, season, market)
+        if (roster.length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) return undefined
+        if (this.teamService.listRequiredRosterSpots([...roster, { primaryPosition: position } as PlayerLeagueSeason]).length >=
+            this.teamService.listRequiredRosterSpots(roster).length) return undefined
+
         let candidate = this.findFreeAgent(team, tls, position, season, date, undefined, 0n, market, reservedPayroll)
-        if (!candidate?.player) return undefined
-        let assigned = this.teamTransactionService.signFreeAgent(team, candidate.player, season, date)
+        let assigned = this.schemaService.transaction(() => {
+            if (!candidate) {
+                let player = this.playerService.scoutPlayer({
+                    onDate: date.toISOString().slice(0, 10),
+                    type: position
+                })
+                this.playerService.createRookieContract(player)
+                player.contract.years[0].salary = this.playerService.getRookieSalary(1).toString()
+                player.lastTeamChange = date.toISOString()
+                player = this.playerService.put(player)
+                candidate = this.playerLeagueSeasonService.createPlayerLeagueSeason(player, season, 1, date)
+            }
+            if (!candidate.player) throw new Error("Free agent player not found.")
+            return this.teamTransactionService.signFreeAgent(team, candidate.player, season, date)
+        })
+        if (!assigned) return undefined
         this.refreshAfterTransaction(season, market, [team])
-        if (market) this.removeFreeAgent(market, candidate)
+        if (market && candidate) this.removeFreeAgent(market, candidate)
         return assigned
     }
 
@@ -295,7 +304,7 @@ class AITeamService {
         let candidates = this.getFreeAgents(season, position, freeAgentMarket)
         let funds = this.getFunds(team, freeAgentMarket)
         let salary = BigInt(outgoing?.contractYear?.salary ?? "0")
-        const futurePayroll = this.estimateNextSeasonPayroll(this.getRoster(team, season, freeAgentMarket), tls, outgoing, freeAgentMarket) + (reservedPayroll ?? 0n)
+        const futurePayroll = this.estimateNextSeasonPayroll(this.getRoster(team, season, freeAgentMarket), tls, outgoing, freeAgentMarket)
 
         let fallback:PlayerLeagueSeason | undefined
         let fallbackCost:bigint | undefined
@@ -308,20 +317,25 @@ class AITeamService {
             if (outgoing && candidate.overallRating < outgoing.overallRating) continue
 
             let quote = this.getMarketQuote(candidate, tls, date, freeAgentMarket)
-            let payrollChange = quote.salary - salary + (reservedPayroll ?? 0n)
+            let reserve = reservedPayroll ?? 0n
+            let payrollChange = quote.salary - salary + reserve
 
             const cost = quote.signingCost - proceeds
 
             const futureSalary = this.estimateNextSeasonSalary(candidate, tls, freeAgentMarket, quote.salary)
-            if (this.financeService.canSupportNextSeasonPayroll(tls.financeSeason, futurePayroll + futureSalary) &&
+            if (this.financeService.canSupportNextSeasonPayroll(tls.financeSeason, futurePayroll + futureSalary + reserve) &&
                 this.financeService.canAffordSustainableTransaction(tls.financeSeason, funds, cost, payrollChange)) {
                 return candidate
             }
 
-            // A mandatory vacancy may use cash reserves, but only for the cheapest
-            // affordable option. Optional trades and upgrades cannot use this exception.
-            if (!outgoing && quote.salary <= this.playerService.getRookieSalary(tls.league.rank) &&
-                this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange)) {
+            // Mandatory positions may be filled at the league minimum even if the
+            // team is in deficit, but only with a pre-arbitration contract and no fee.
+            // Other minimum-priced free agents still need to pass the affordability check.
+            const minimumSalary = this.playerService.getRookieSalary(tls.league.rank)
+            const emergencyRookie = quote.signingCost == 0n && quote.salary == minimumSalary &&
+                this.playerService.isUnsignedPreArbitrationPlayer(candidate.player)
+            if (!outgoing && quote.salary <= minimumSalary &&
+                (emergencyRookie || this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange))) {
                 const totalCost = cost + quote.salary
                 if (fallbackCost == null || totalCost < fallbackCost || (totalCost == fallbackCost && futureSalary < fallbackFutureSalary!)) {
                     fallback = candidate

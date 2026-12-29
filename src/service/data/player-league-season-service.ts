@@ -267,7 +267,7 @@ class PlayerLeagueSeasonService {
         return result
     }
 
-    createPlayerLeagueSeason(player: Player, season: Season, seasonIndex: number): PlayerLeagueSeason {
+    createPlayerLeagueSeason(player: Player, season: Season, seasonIndex: number, date?: Date): PlayerLeagueSeason {
         let askingPrice: number | null = null
         if (player.contract && !player.contract.startDate) {
             let salary = player.contract.years[0]?.salary
@@ -284,14 +284,14 @@ class PlayerLeagueSeasonService {
             seasonId: season._id!,
             seasonIndex: seasonIndex,
             primaryPosition: player.primaryPosition,
-            startDate: season.startDate,
+            startDate: date?.toISOString() ?? season.startDate,
             endDate: season.endDate,
             contractYear: null,
             askingPrice: askingPrice,
             overallRating: player.overallRating,
             pitchRatings: player.pitchRatings,
             hittingRatings: player.hittingRatings,
-            ratingHistory: this.createRatingHistory(player, 1),
+            ratingHistory: this.createRatingHistory(player, date ? this.getSeasonDay(date, season) : 1),
             potentialOverallRating: player.potentialOverallRating,
             potentialPitchRatings: player.potentialPitchRatings,
             potentialHittingRatings: player.potentialHittingRatings,

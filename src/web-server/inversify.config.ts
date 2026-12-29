@@ -129,6 +129,7 @@ import { Universe, User, Team, League, Season } from "../repository/dtos.js";
 import { ScheduleService } from "../service/schedule-service.js";
 import { AITeamService } from "../service/ai-team-service.js";
 import { UniverseGeneratorService } from "../service/universe-generator-service.js";
+import { OffchainBalanceRepository } from "../repository/offchain-balance-repository.js";
 
 
 let _diamondsAddress:string
@@ -290,6 +291,8 @@ async function getContainer(command?:GetContainerCommand) {
     container.bind<LeagueRepository>("LeagueRepository").to(LeagueRepository).inSingletonScope()
     container.bind<NotificationRepository>("NotificationRepository").to(NotificationRepository).inSingletonScope()
     container.bind<TeamMarketOfferRepository>("TeamMarketOfferRepository").to(TeamMarketOfferRepository).inSingletonScope()
+    container.bind<OffchainBalanceRepository>("OffchainBalanceRepository").to(OffchainBalanceRepository).inSingletonScope()
+
 
     container.bind<BlockRepository>("BlockRepository").to(BlockRepository).inSingletonScope()
     container.bind<ContractStateRepository>("ContractStateRepository").to(ContractStateRepository).inSingletonScope()
