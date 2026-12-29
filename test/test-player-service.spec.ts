@@ -488,7 +488,7 @@ describe('PlayerService', () => {
     })
 
     it("starts at five times arbitration and reaches arbitration after thirty days", () => {
-        const base = ethers.parseUnits("10000000", "ether")
+        const base = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether")
         assert.equal(service.getFreeAgentSalary(70, 70, 0), (base * 5n).toString())
         assert.equal(service.getFreeAgentSalary(70, 70, 15), (base * 3n / 2n).toString())
         assert.equal(service.getFreeAgentSalary(70, 70, 30), base.toString())
@@ -708,7 +708,7 @@ describe('PlayerService', () => {
                 complete: false,
                 isArbitration: false,
                 isPreArbitration: false,
-                salary: ethers.parseUnits("15000000", "ether").toString()
+                salary: ethers.parseUnits((AVG_AAV_CONTRACT * 3 / 2).toString(), "ether").toString()
             })
         }
     })
@@ -756,7 +756,7 @@ describe('PlayerService', () => {
         service.createFreeAgentContract(player, 70, 0, 2)
         service.signContract(league, player, season, date)
 
-        assert.equal(player.contract?.years[0].salary, ethers.parseUnits("50000000", "ether").toString())
+        assert.equal(player.contract?.years[0].salary, ethers.parseUnits((AVG_AAV_CONTRACT * 5).toString(), "ether").toString())
         assert.equal(player.contract?.years[0].startDate, "2027-01-15")
         assert.equal(player.contract?.years[0].endDate, "2027-12-31")
         assert.equal(player.contract?.years[1].startDate, undefined)
@@ -776,7 +776,7 @@ describe('PlayerService', () => {
         service.createFreeAgentContract(player, 70, 0, 3)
         player.contract!.years[0].complete = true
 
-        assert.equal(service.getCostToDrop(player, 100, 50), ethers.parseUnits("75000000", "ether").toString())
+        assert.equal(service.getCostToDrop(player, 100, 50), ethers.parseUnits((AVG_AAV_CONTRACT * 5 * 3 / 2).toString(), "ether").toString())
     })
 
     it("calculates contract length by age", () => {
@@ -796,7 +796,7 @@ describe('PlayerService', () => {
         service.createFreeAgentContract(player, 70, 15, 2)
 
         const years = service.getAllContractYears(player)
-        assert.deepEqual(years.map(year => year.salaryDecimal), [50000000, 15000000, 15000000])
+        assert.deepEqual(years.map(year => year.salaryDecimal), [AVG_AAV_CONTRACT * 5, AVG_AAV_CONTRACT * 3 / 2, AVG_AAV_CONTRACT * 3 / 2])
         assert.deepEqual(years.map(year => year.complete), [true, false, false])
     })
 

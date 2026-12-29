@@ -3748,6 +3748,14 @@ describe("TeamTransactionService", () => {
         let existing = teamLeagueSeasonService.getByTeamSeason(team, season)
         if (existing) return existing
 
+        let finance = financeService.getDefaultFinanceSeason(TEST_GAMES)
+        // These transaction fixtures have no city or stadium. Supply a revenue projection independently of cash.
+        let revenue = ethers.parseUnits("1000000000", "ether").toString()
+        finance.revenue.projectedTotal.total = revenue
+        finance.revenue.projectedRemaining.total = revenue
+        finance.profit.projectedTotal.total = revenue
+        finance.profit.projectedRemaining.total = revenue
+
         return teamLeagueSeasonService.put({
             _id: uuidv4(),
             teamId: team._id,
@@ -3756,7 +3764,7 @@ describe("TeamTransactionService", () => {
             cityId: null,
             stadiumId: null,
             logoId: null,
-            financeSeason: financeService.getDefaultFinanceSeason(TEST_GAMES),
+            financeSeason: finance,
             longTermRating: team.longTermRating,
             seasonRating: team.seasonRating,
             overallRecord: {

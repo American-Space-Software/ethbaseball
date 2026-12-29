@@ -6,6 +6,7 @@ import { PlayerChange } from "baseball-sim-engine";
 import { ethers } from "ethers";
 
 const MAX_DEVELOPMENT_BUDGET_PERCENT = 25
+const MAX_PAYROLL_BUDGET_PERCENT = 60n
 const AI_OPERATING_RESERVE_PERCENT = 10n
 
 const MIN_TICKET_PRICE = 1
@@ -442,9 +443,21 @@ class FinanceService {
         return BigInt(finance.revenue.projectedTotal.total) * AI_OPERATING_RESERVE_PERCENT / 100n
     }
 
+    public getMaximumPayroll(finance:FinanceSeason): bigint {
+        return BigInt(finance.revenue.projectedTotal.total) * MAX_PAYROLL_BUDGET_PERCENT / 100n
+    }
+
+    public canSupportPayrollChange(finance:FinanceSeason, currentPayroll:bigint, annualPayrollChange:bigint): boolean {
+        return annualPayrollChange <= 0n || currentPayroll + annualPayrollChange <= this.getMaximumPayroll(finance)
+    }
+
     public canAffordSustainableTransaction(finance:FinanceSeason, availableFunds:bigint, immediateCost:bigint, annualPayrollChange:bigint): boolean {
 
         if (!this.canAffordTransaction(finance, availableFunds, immediateCost, annualPayrollChange)) return false
+
+        const games = finance.totalGamesPlayed + finance.totalGamesRemaining
+        const currentPayroll = finance.totalGamesRemaining > 0 ? BigInt(finance.expenses.projectedRemaining.payroll) * BigInt(games) / BigInt(finance.totalGamesRemaining) : BigInt(finance.expenses.projectedTotal.payroll)
+        if (!this.canSupportPayrollChange(finance, currentPayroll, annualPayrollChange)) return false
 
         const remainingChange = this.getRemainingPayrollChange(finance, annualPayrollChange)
         const operatingProfit = BigInt(finance.profit.projectedRemaining.total) - remainingChange
@@ -461,7 +474,7 @@ class FinanceService {
     public canSupportNextSeasonPayroll(finance:FinanceSeason, annualPayroll:bigint): boolean {
         const revenue = BigInt(finance.revenue.projectedTotal.total)
         const stadium = BigInt(finance.expenses.projectedTotal.stadiumLease)
-        return annualPayroll + stadium + this.getCashReserve(finance) <= revenue
+        return annualPayroll <= this.getMaximumPayroll(finance) && annualPayroll + stadium + this.getCashReserve(finance) <= revenue
     }
 
     public getAffordableDevelopmentBudgetPercent(finance:FinanceSeason, availableFunds:bigint, reservedAnnualPayroll:bigint): number {

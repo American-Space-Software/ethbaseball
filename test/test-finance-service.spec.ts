@@ -244,4 +244,26 @@ describe("FinanceService", () => {
         assert.equal(service.calculateProjectedPayroll(createRoster()), money(162000))
         assert.throws(() => service.calculateProjectedPayroll([{ playerId: "missing", contractYear: null } as PlayerLeagueSeason]), /Missing contract salary/)
     })
+    it("limits annual payroll to 60 percent of projected revenue", () => {
+        const finance = service.getDefaultFinanceSeason(162)
+        finance.revenue.projectedTotal.total = money(1000000).toString()
+        assert.equal(service.getMaximumPayroll(finance), money(600000))
+        assert.equal(service.canSupportPayrollChange(finance, money(550000), money(50000)), true)
+        assert.equal(service.canSupportPayrollChange(finance, money(550000), money(50001)), false)
+        assert.equal(service.canSupportPayrollChange(finance, money(800000), money(-100000)), true)
+        assert.equal(service.canSupportPayrollChange(finance, money(700000), money(50000)), false)
+        assert.equal(service.canSupportNextSeasonPayroll(finance, money(600000)), true)
+        assert.equal(service.canSupportNextSeasonPayroll(finance, money(600001)), false)
+    })
+
+    it("rejects excessive payroll even with ample cash", () => {
+        const finance = service.getDefaultFinanceSeason(162)
+        finance.revenue.projectedTotal.total = money(1000000).toString()
+        finance.revenue.projectedRemaining.total = money(1000000).toString()
+        finance.expenses.projectedRemaining.payroll = money(500000).toString()
+        finance.profit.projectedRemaining.total = money(500000).toString()
+        assert.equal(service.canAffordSustainableTransaction(finance, money(10000000), 0n, money(100000)), true)
+        assert.equal(service.canAffordSustainableTransaction(finance, money(10000000), 0n, money(100001)), false)
+    })
+
 })

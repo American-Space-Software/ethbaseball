@@ -335,7 +335,7 @@ class AITeamService {
             const emergencyRookie = quote.signingCost == 0n && quote.salary == minimumSalary &&
                 this.playerService.isUnsignedPreArbitrationPlayer(candidate.player)
             if (!outgoing && quote.salary <= minimumSalary &&
-                (emergencyRookie || this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange))) {
+                (emergencyRookie || (this.financeService.canSupportPayrollChange(tls.financeSeason, this.financeService.calculateProjectedPayroll(this.getRoster(team, season, freeAgentMarket)), payrollChange) && this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange)))) {
                 const totalCost = cost + quote.salary
                 if (fallbackCost == null || totalCost < fallbackCost || (totalCost == fallbackCost && futureSalary < fallbackFutureSalary!)) {
                     fallback = candidate

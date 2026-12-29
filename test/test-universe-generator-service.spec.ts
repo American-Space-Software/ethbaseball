@@ -206,6 +206,7 @@ describe("UniverseGeneratorService", () => {
             let roster = signed.filter(pls => pls.teamId == tls.teamId)
             let nextPayroll = roster.reduce((total, pls) => total + playerService.estimateNextSeasonSalary(pls.player, tls.league.rank), 0n)
             assert.ok(financeService.canSupportNextSeasonPayroll(tls.financeSeason, nextPayroll))
+            assert.ok(financeService.calculateProjectedPayroll(roster) <= financeService.getMaximumPayroll(tls.financeSeason))
         }
     })
 

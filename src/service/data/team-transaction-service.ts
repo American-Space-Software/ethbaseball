@@ -161,7 +161,9 @@ class TeamTransactionService {
             let league = this.leagueService.get(tls.leagueId)
             if (!league) throw new Error("Team does not have a league.")
             incomingPLS.player = currentIncoming
-            let signingCost = this.playerService.getFreeAgentQuote(incomingPLS, date, league.rank).signingCost
+            let quote = this.playerService.getFreeAgentQuote(incomingPLS, date, league.rank)
+            let signingCost = quote.signingCost
+            if (!this.financeService.canSupportPayrollChange(finance, this.financeService.calculateProjectedPayroll(roster), quote.salary - BigInt(outgoingPLS.contractYear?.salary ?? "0"))) throw new Error("Team payroll budget exceeded.")
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, currentTeam._id))
 
             if (balance < dropCost + signingCost) {
@@ -169,7 +171,7 @@ class TeamTransactionService {
             }
 
             this.dropPlayerFromTeam(currentOutgoing, outgoingPLS, currentTeam, tls, season, date)
-            let assignedPLS = this.signFreeAgentForTeam(currentIncoming, incomingPLS, currentTeam, tls, season, date, uuidv4())
+            let assignedPLS = this.signFreeAgentForTeam(currentIncoming, incomingPLS, currentTeam, tls, season, date, uuidv4(), false, true)
 
             this.saveRoster(currentTeam, tls, season)
 
@@ -181,7 +183,7 @@ class TeamTransactionService {
 
     }
 
-    private signFreeAgentForTeam(player:Player, pls:PlayerLeagueSeason, team:Team, tls:TeamLeagueSeason, season:Season, date:Date, offChainEventTransactionId:string, initialDraft:boolean = false): PlayerLeagueSeason {
+    private signFreeAgentForTeam(player:Player, pls:PlayerLeagueSeason, team:Team, tls:TeamLeagueSeason, season:Season, date:Date, offChainEventTransactionId:string, initialDraft:boolean = false, replacement:boolean = false): PlayerLeagueSeason {
 
         this.assertRosterSpace(team, season)
 
@@ -190,15 +192,13 @@ class TeamTransactionService {
         pls.player = player
         let quote = this.playerService.getFreeAgentQuote(pls, date, league.rank, initialDraft)
 
-        if (BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)) < quote.signingCost) {
-            let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
-            let requiredBefore = this.teamService.listRequiredRosterSpots(roster).length
-            let requiredAfter = this.teamService.listRequiredRosterSpots([...roster, pls]).length
-            let emergencySigning = this.playerService.isUnsignedPreArbitrationPlayer(player) &&
-                quote.signingCost == 0n && quote.salary == this.playerService.getRookieSalary(league.rank) &&
-                requiredAfter < requiredBefore
-            if (initialDraft || !emergencySigning) throw new Error("Team does not have enough diamonds to sign this player.")
-        }
+        let roster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season)
+        let requiredBefore = this.teamService.listRequiredRosterSpots(roster).length
+        let requiredAfter = this.teamService.listRequiredRosterSpots([...roster, pls]).length
+        let emergencySigning = !initialDraft && !replacement && this.playerService.isUnsignedPreArbitrationPlayer(player) &&
+            quote.signingCost == 0n && quote.salary == this.playerService.getRookieSalary(league.rank) && requiredAfter < requiredBefore
+        if (BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)) < quote.signingCost && !emergencySigning) throw new Error("Team does not have enough diamonds to sign this player.")
+        if (!replacement && !emergencySigning && !this.financeService.canSupportPayrollChange(tls.financeSeason, this.financeService.calculateProjectedPayroll(roster), quote.salary)) throw new Error("Team payroll budget exceeded.")
 
         this.signPlayerContract(player, pls, tls, season, date, !!player.contract?.isRookie, initialDraft)
         let assignedPLS = this.assignPlayerToTeamByPLS(player, pls, team, tls, season, date)
@@ -721,6 +721,8 @@ class TeamTransactionService {
             let sellerTLS = this.teamLeagueSeasonService.getByTeamSeason(activeTeam, season)
             let buyerTLS = this.teamLeagueSeasonService.getByTeamSeason(buyerPaymentTeam, season)
             if (!sellerTLS || !buyerTLS) throw new Error("Team does not have a season record.")
+            let buyerRoster = this.playerLeagueSeasonService.getMostRecentByTeamSeason(buyerPaymentTeam, season)
+            if (!this.financeService.canSupportPayrollChange(buyerTLS.financeSeason, this.financeService.calculateProjectedPayroll(buyerRoster), BigInt(pls.contractYear?.salary ?? "0"))) throw new Error("Team payroll budget exceeded.")
             let roster = activeTeam.userId ? [] : this.playerLeagueSeasonService.getMostRecentByTeamSeason(activeTeam, season)
             this.removePlayerFromLineups(sellerTLS.lineups, player._id, roster)
             this.assignPlayerToTeamByPLS(player, pls, buyerPaymentTeam, buyerTLS, season, date)

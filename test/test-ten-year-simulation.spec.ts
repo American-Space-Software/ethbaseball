@@ -5,6 +5,8 @@ import { dirname, resolve } from "node:path"
 import { Writable } from "node:stream"
 import { finished } from "node:stream/promises"
 import { performance } from "node:perf_hooks"
+import { getHeapStatistics } from "node:v8"
+import { Session } from "node:inspector"
 import { ethers } from "ethers"
 import type { Game as SimGame } from "baseball-sim-engine"
 import { v4 as uuidv4 } from "uuid"
@@ -221,7 +223,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
     let openingBalances = new Map<string, OpeningBalance>()
     let summaries:SeasonSummary[] = []
     let recentTransactions:string[] = []
-    let profileStats = new Map<string, {calls:number, totalMs:number, selfMs:number}>()
+    let profileStats = new Map<string, {calls:number, totalMs:number, selfMs:number, heapDelta:number}>()
     let profileFrames:number[] = []
     let historicalGameSamples = new Map<string, string[]>()
     let seasonGamePayload = { count: 0, bytes: 0 }
@@ -528,6 +530,8 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 simulationDays++
                 assert.ok(simulationDays <= maxDays, "The simulation exceeded its expected number of days.")
 
+                if (profileEnabled) printMemoryBoundary("BEFORE DAY")
+
                 if (simulationDays % progressEvery == 0) {
                     printProgress(season)
                 }
@@ -537,6 +541,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 if (profileEnabled) profileStats.clear()
 
                 let runnerProfilePrinted = false
+                const allocationSession = profileEnabled && (simulationDays == 10 || simulationDays == 50 || simulationDays % 100 == 0) ? await startAllocationProfile() : undefined
 
                 try {
                     const yearsBeforeRunner = completedYears
@@ -565,6 +570,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                         reportGameStorage(season)
                     }
                 } finally {
+                    if (allocationSession) await stopAllocationProfile(allocationSession)
                     if (profileEnabled && !runnerProfilePrinted) printProfile("DAILY TOTAL")
                     printMemoryUsage()
                 }
@@ -576,6 +582,7 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
                 }
 
                 await new Promise<void>(resolve => setImmediate(resolve))
+                if (profileEnabled) printMemoryBoundary("AFTER YIELD")
 
             }
 
@@ -639,24 +646,28 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             instance[method] = function (this:any, ...args:any[]) {
 
                 let start = performance.now()
+                let heapBefore = process.memoryUsage().heapUsed
                 profileFrames.push(0)
 
                 try {
                     return original.apply(this, args)
                 } finally {
                     let elapsed = performance.now() - start
+                    let heapDelta = process.memoryUsage().heapUsed - heapBefore
                     let nested = profileFrames.pop() ?? 0
                     let parent = profileFrames.length - 1
                     if (parent >= 0) profileFrames[parent] += elapsed
 
-                    let stat = profileStats.get(label) ?? { calls: 0, totalMs: 0, selfMs: 0 }
+                    let stat = profileStats.get(label) ?? { calls: 0, totalMs: 0, selfMs: 0, heapDelta: 0 }
                     stat.calls++
                     stat.totalMs += elapsed
                     stat.selfMs += Math.max(0, elapsed - nested)
+                    stat.heapDelta += heapDelta
                     profileStats.set(label, stat)
 
                     // Show the game-processing breakdown before the next day's AI work starts.
                     if (label == "LadderService.simulateDay") printProfile("AFTER GAMES")
+                    if (["LadderService.simulateDay", "AITeamService.runDailyManagement", "LadderService.finishSeason", "LadderService.runGameRunner", "PlayerLeagueSeasonService.getMostRecentByTeamsSeason"].includes(label)) printMemoryBoundary(label)
                 }
 
             }
@@ -704,11 +715,50 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
             calls: stat.calls,
             totalMs: Math.round(stat.totalMs),
             selfMs: Math.round(stat.selfMs),
-            avgMs: Number((stat.totalMs / stat.calls).toFixed(3))
+            avgMs: Number((stat.totalMs / stat.calls).toFixed(3)),
+            heapDeltaMiB: Number((stat.heapDelta / 1048576).toFixed(2)),
+            avgDeltaKiB: Number((stat.heapDelta / stat.calls / 1024).toFixed(2))
         })))
 
         let major = profileStats.get(phase == "AFTER GAMES" ? "LadderService.simulateDay" : "LadderService.runGameRunner")
         if (major) terminal.log(`${phase} | day ${simulationDays} | ${(major.totalMs / 1000).toFixed(2)}s | See performance table in log`)
+
+    }
+
+    async function startAllocationProfile(): Promise<Session> {
+
+        const session = new Session()
+        session.connect()
+
+        try {
+            const options = { samplingInterval: 32768, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }
+            await new Promise<void>((resolve, reject) => session.post("HeapProfiler.startSampling", options, error => error ? reject(error) : resolve()))
+            return session
+        } catch (error) {
+            session.disconnect()
+            throw error
+        }
+
+    }
+
+    async function stopAllocationProfile(session:Session): Promise<void> {
+
+        try {
+            const profile = await new Promise<unknown>((resolve, reject) => session.post("HeapProfiler.stopSampling", (error, result) => error ? reject(error) : resolve(result.profile)))
+            const profilePath = `${logPath}.day-${simulationDays}.heapprofile`
+            writeFileSync(profilePath, JSON.stringify(profile))
+            console.log(`ALLOCATION PROFILE | day ${simulationDays} | ${profilePath}`)
+        } finally {
+            session.disconnect()
+        }
+
+    }
+
+    function printMemoryBoundary(phase:string): void {
+
+        const memory = process.memoryUsage()
+        const mb = (bytes:number) => (bytes / 1048576).toFixed(2)
+        console.log(`MEMORY PHASE | day ${simulationDays} | ${phase} | RSS ${mb(memory.rss)} MiB | heap used ${mb(memory.heapUsed)} MiB | heap total ${mb(memory.heapTotal)} MiB | external ${mb(memory.external)} MiB | array buffers ${mb(memory.arrayBuffers)} MiB`)
 
     }
 
@@ -717,11 +767,14 @@ if (process.env.RUN_LONG_SIMULATION == "1") describe("Ten-year simulation", func
         const memory = process.memoryUsage()
         const mb = (bytes:number) => (bytes / 1048576).toFixed(2)
         const fileSize = (filePath:string) => statSync(filePath, { throwIfNoEntry: false })?.size ?? 0
+        const heap = getHeapStatistics()
+        const resources = new Map<string, number>()
+        for (const resource of (process as NodeJS.Process & { getActiveResourcesInfo?: () => string[] }).getActiveResourcesInfo?.() ?? []) resources.set(resource, (resources.get(resource) ?? 0) + 1)
         const database = schemaService.getDatabase()
         const pageCount = Number(database.pragma("page_count", { simple: true }))
         const pageSize = Number(database.pragma("page_size", { simple: true }))
 
-        const report = `MEMORY | day ${simulationDays} | RSS ${mb(memory.rss)} MiB | heap used ${mb(memory.heapUsed)} MiB | heap total ${mb(memory.heapTotal)} MiB | external ${mb(memory.external)} MiB | database pages ${mb(pageCount * pageSize)} MiB | database file ${mb(fileSize(databasePath))} MiB | WAL ${mb(fileSize(`${databasePath}-wal`))} MiB`
+        const report = `MEMORY | day ${simulationDays} | RSS ${mb(memory.rss)} MiB | heap used ${mb(memory.heapUsed)} MiB | heap total ${mb(memory.heapTotal)} MiB | external ${mb(memory.external)} MiB | array buffers ${mb(memory.arrayBuffers)} MiB | V8 malloced ${mb(heap.malloced_memory)} MiB | native contexts ${heap.number_of_native_contexts} | detached contexts ${heap.number_of_detached_contexts} | active resources ${JSON.stringify(Object.fromEntries(resources))} | database pages ${mb(pageCount * pageSize)} MiB | database file ${mb(fileSize(databasePath))} MiB | WAL ${mb(fileSize(`${databasePath}-wal`))} MiB`
         console.log(report)
         terminal.log(report)
 

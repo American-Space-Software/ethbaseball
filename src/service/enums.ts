@@ -4,8 +4,9 @@ import { Colors, PitchingRole } from 'baseball-sim-engine';
 import { City, Stadium } from '../repository/dtos.js';
 
 const DIAMONDS_PER_DAY = 1000 
-const MAX_AAV_CONTRACT = 40000000
-const AVG_AAV_CONTRACT = 10000000
+
+const MAX_AAV_CONTRACT = 24000000
+const AVG_AAV_CONTRACT = 6000000
 const MIN_AAV_CONTRACT = 500000
 
 enum HitterPitcher {

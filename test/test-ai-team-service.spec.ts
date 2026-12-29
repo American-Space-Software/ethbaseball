@@ -199,7 +199,9 @@ describe("AITeamService", () => {
         let rookie = createFreeAgent("rookie", PLAYER_LEAGUE_AVERAGE_RATING - 20)
         playerService.createRookieContract(rookie.player)
         freeAgents = [veteran, rookie]
-        setOperatingProjection(15000000, 11000000)
+        setOperatingProjection(12000000, 11000000)
+
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, veteran.playerId)
 
         let selected = service["findFreeAgent"](team, tls, Position.CATCHER, season, date, undefined, 0n, undefined, money(2000000))
         assert.equal(selected?.playerId, rookie.playerId)

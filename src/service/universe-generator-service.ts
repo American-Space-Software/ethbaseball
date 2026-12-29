@@ -171,6 +171,7 @@ class UniverseGeneratorService {
 
             let team = tls.team ?? this.teamService.get(tls.teamId)
             if (!team || !tls.league) throw new Error("Team or league not found.")
+
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
             if (balance != 0n) throw new Error("Initial team already has funds.")
 
@@ -213,6 +214,8 @@ class UniverseGeneratorService {
             let slots:Slot[] = faker.helpers.shuffle([...required]).map(position => ({ position: position }))
             let funds = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
             let budget = BigInt(tls.financeSeason.revenue.projectedTotal.total) - BigInt(tls.financeSeason.expenses.projectedTotal.stadiumLease) - this.financeService.getCashReserve(tls.financeSeason)
+            let maximumPayroll = this.financeService.getMaximumPayroll(tls.financeSeason)
+            if (budget > maximumPayroll) budget = maximumPayroll
             return { tls: tls, team: team, slots: slots, negotiatedPicks: negotiatedPicks, funds: funds, budget: budget, payroll: 0n, futurePayroll: 0n }
         }).sort((a, b) => a.tls.league.rank - b.tls.league.rank || (a.budget < b.budget ? -1 : a.budget > b.budget ? 1 : 0))
 
@@ -248,9 +251,11 @@ class UniverseGeneratorService {
                             if (candidateSlot.quote) continue
                             let candidateQuote = quotesByRank.get(rank)?.get(candidateSlot.position)?.find(quote => available.has(quote.candidate.playerId) && (!negotiatedOnly || !quote.candidate.player.contract.isRookie))
                             if (!candidateQuote) continue
+                            let cost = candidateQuote.salary > candidateQuote.futureSalary ? candidateQuote.salary : candidateQuote.futureSalary
+                            let previousCost = quote ? (quote.salary > quote.futureSalary ? quote.salary : quote.futureSalary) : undefined
+                            if (previousCost != null && cost >= previousCost) continue
                             slot = candidateSlot
                             quote = candidateQuote
-                            break
                         }
                         if (!slot || !quote) {
                             if (!negotiatedOnly && plan.slots.every(slot => slot.quote)) continue
@@ -276,6 +281,8 @@ class UniverseGeneratorService {
             let finance = plan.tls.financeSeason
             let rank = plan.tls.league.rank
             let currentBudget = BigInt(finance.profit.projectedRemaining.total) - this.financeService.getOperatingReserve(finance)
+            let maximumPayroll = this.financeService.getMaximumPayroll(finance)
+            if (currentBudget > maximumPayroll) currentBudget = maximumPayroll
             let deficit = (payroll:bigint, futurePayroll:bigint): bigint => (payroll > currentBudget ? payroll - currentBudget : 0n) + (futurePayroll > plan.budget ? futurePayroll - plan.budget : 0n)
             while (!this.financeService.canSupportNextSeasonPayroll(finance, plan.futurePayroll) || !this.financeService.canAffordSustainableTransaction(finance, plan.funds, 0n, plan.payroll)) {
                 let best: { slot:Slot, donor:typeof plan, donorSlot:Slot, incoming:Quote, outgoing:Quote, improvement:bigint } | undefined
@@ -314,6 +321,14 @@ class UniverseGeneratorService {
         // Validate the complete baseline before upgrading or signing any player.
         for (let plan of plans) {
             if (!this.financeService.canSupportNextSeasonPayroll(plan.tls.financeSeason, plan.futurePayroll) || !this.financeService.canAffordSustainableTransaction(plan.tls.financeSeason, plan.funds, 0n, plan.payroll)) {
+                for (let rank of quotesByRank.keys()) {
+                    let leaguePlans = plans.filter(current => current.tls.league.rank == rank)
+                    let quotes = [...quotesByRank.get(rank)!.values()].flat()
+                    let negotiated = quotes.filter(quote => !quote.candidate.player.contract.isRookie).sort((a, b) => a.salary < b.salary ? -1 : a.salary > b.salary ? 1 : 0)
+                    let required = leaguePlans.reduce((sum, current) => sum + current.negotiatedPicks, 0)
+                    let minimumNegotiatedPayroll = negotiated.slice(0, required).reduce((sum, quote) => sum + quote.salary, 0n)
+                    console.log("INITIAL DRAFT BUDGET", { rank: rank, teams: leaguePlans.length, negotiatedRequired: required, negotiatedAvailable: negotiated.length, minimumNegotiatedPayroll: minimumNegotiatedPayroll.toString(), totalBudget: leaguePlans.reduce((sum, current) => sum + current.budget, 0n).toString(), allocatedPayroll: leaguePlans.reduce((sum, current) => sum + current.payroll, 0n).toString(), allocatedFuturePayroll: leaguePlans.reduce((sum, current) => sum + current.futurePayroll, 0n).toString() })
+                }
                 throw new Error("Unaffordable initial roster allocation for " + plan.team._id + " (rank " + plan.tls.league.rank + ", payroll " + plan.payroll + ", next payroll " + plan.futurePayroll + ", budget " + plan.budget + ")")
             }
         }
@@ -363,6 +378,8 @@ class UniverseGeneratorService {
 
             let negotiatedPicks = Math.max(0, 20 - tls.league.rank * 4)
             if (roster.filter(pls => !pls.player.contract.isRookie).length < negotiatedPicks) throw new Error("Initial draft produced too few negotiated contracts for " + team._id)
+
+            if (this.financeService.calculateProjectedPayroll(roster) > this.financeService.getMaximumPayroll(tls.financeSeason)) throw new Error("Initial draft exceeded payroll budget for " + team._id)
 
             let balance = BigInt(this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id))
             if (balance < 0n || this.financeService.getProjectedEndOfSeasonBalance(tls.financeSeason, balance) < 0n) {
