@@ -17,10 +17,7 @@ class TeamMarketOfferService {
     @inject("UserRepository")
     private userRepository:UserRepository
 
-    constructor(
-        private teamService:TeamService,
-        private playerService:PlayerService
-    ) { }
+    constructor(private teamService:TeamService, private playerService:PlayerService) { }
 
     get(id:string): TeamMarketOffer | undefined {
         return this.teamMarketOfferRepository.get(id)
@@ -150,7 +147,7 @@ class TeamMarketOfferService {
             diamondAmount: tmo.diamondAmount,
             status: tmo.status,
             expires: tmo.expires,
-            escrowTransactionId: tmo.escrowTransactionId,
+            initiatingTeamId: tmo.initiatingTeamId,
             settlementTransactionId: tmo.settlementTransactionId,
             lastUpdated: tmo.lastUpdated,
             dateCreated: tmo.dateCreated
@@ -196,7 +193,7 @@ interface TeamMarketOfferViewModel {
     diamondAmount:string
     status:TeamMarketOfferStatus
     expires?:string | null
-    escrowTransactionId?:string | null
+    initiatingTeamId:string
     settlementTransactionId?:string | null
     lastUpdated?:string | null
     dateCreated?:string | null

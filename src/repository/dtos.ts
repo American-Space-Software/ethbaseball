@@ -820,6 +820,7 @@ interface TeamLeagueSeasonRow {
 
 interface TeamMarketOffer {
     _id: string
+    initiatingTeamId: string
     buyerUserId: string | null
     sellerUserId: string | null
     buyerPaymentTeamId: string | null
@@ -828,7 +829,6 @@ interface TeamMarketOffer {
     diamondAmount: string
     status: TeamMarketOfferStatus
     expires: string | null
-    escrowTransactionId: string | null
     settlementTransactionId: string | null
     lastUpdated: string | null
     dateCreated: string | null

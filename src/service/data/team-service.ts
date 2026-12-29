@@ -934,41 +934,71 @@ class TeamService {
 
     }
 
-    optimizeLineup(team:Team, tls:TeamLeagueSeason, plss:PlayerLeagueSeason[], date:Date) {
+    optimizeLineup(team:Team, tls:TeamLeagueSeason, plss:PlayerLeagueSeason[], date:Date): boolean {
 
-        
-        let hitters = plss.filter( p => p.player.primaryPosition != Position.PITCHER)
-        let pitchers = plss.filter( p => p.player.primaryPosition == Position.PITCHER)
+        const existing = tls.lineups?.[0]
+        if (!existing) return false
+        const roster = plss.filter(pls => pls.teamId == team._id && pls.player)
+        if (this.listRequiredRosterSpots(roster).length) return false
 
-        hitters.sort( (a, b) => b.seasonStats.hitting.wpa - a.seasonStats.hitting.wpa   )
-        pitchers.sort( (a, b) => b.seasonStats.pitching.wpa - a.seasonStats.pitching.wpa  )
+        const rating = (pls:PlayerLeagueSeason) => pls.player.overallRating
+        const compare = (a:PlayerLeagueSeason, b:PlayerLeagueSeason) => rating(b) - rating(a) || a.playerId.localeCompare(b.playerId)
+        const hitting = (pls:PlayerLeagueSeason) => {
+            const r = pls.player.hittingRatings
+            return r?.vsL && r?.vsR ? (r.vsL.contact + r.vsR.contact + r.vsL.plateDiscipline + r.vsR.plateDiscipline + r.vsL.gapPower + r.vsR.gapPower + r.vsL.homerunPower + r.vsR.homerunPower) / 8 : rating(pls)
+        }
+        const endurance = (pls:PlayerLeagueSeason) => pls.player.maxPitchCount ?? 0
+        const hitters = roster.filter(pls => pls.primaryPosition != Position.PITCHER).sort(compare)
+        const pitchers = roster.filter(pls => pls.primaryPosition == Position.PITCHER).sort(compare)
+        const positions = [Position.CATCHER, Position.FIRST_BASE, Position.SECOND_BASE, Position.SHORTSTOP, Position.THIRD_BASE, Position.LEFT_FIELD, Position.CENTER_FIELD, Position.RIGHT_FIELD]
+        const starters = positions.map(position => hitters.find(pls => pls.primaryPosition == position)!)
+        starters.sort((a, b) => hitting(b) - hitting(a) || compare(a, b))
+        const starterIds = new Set(starters.map(pls => pls.playerId))
+        const rotation = [...pitchers].sort((a, b) => (rating(b) + endurance(b) / 2) - (rating(a) + endurance(a) / 2) || compare(a, b)).slice(0, DEFAULT_ROSTER_CONSTRAINTS.minRotationPitchers)
+        const rotationIds = new Set(rotation.map(pls => pls.playerId))
+        const relievers = pitchers.filter(pls => !rotationIds.has(pls.playerId))
+        const availablePitchers:Lineup["availablePitchers"] = []
+        const roles = [
+            { role: PitchingRoleType.CLOSER, count: DEFAULT_ROSTER_CONSTRAINTS.minClosers },
+            { role: PitchingRoleType.SETUP, count: DEFAULT_ROSTER_CONSTRAINTS.minSetupRelievers },
+            { role: PitchingRoleType.LONG, count: DEFAULT_ROSTER_CONSTRAINTS.minLongRelievers },
+            { role: PitchingRoleType.MIDDLE, count: DEFAULT_ROSTER_CONSTRAINTS.minMiddleRelievers },
+            { role: PitchingRoleType.MOP_UP, count: DEFAULT_ROSTER_CONSTRAINTS.minMopUpRelievers }
+        ]
+        for (const entry of roles) {
+            relievers.sort(compare)
+            for (let priority = 1; priority <= entry.count; priority++) {
+                const pls = relievers.shift()!
+                availablePitchers.push({ playerId: pls.playerId, role: entry.role, priority: priority })
+            }
+        }
+        let priority = DEFAULT_ROSTER_CONSTRAINTS.minMopUpRelievers
+        for (const pls of relievers) availablePitchers.push({ playerId: pls.playerId, role: PitchingRoleType.MOP_UP, priority: ++priority })
+        const lineup:Lineup = {
+            ...existing,
+            order: [...starters.map(pls => ({ _id: pls.playerId, position: pls.primaryPosition })), { position: Position.PITCHER, _id: undefined }],
+            rotation: rotation.map(pls => ({ _id: pls.playerId })),
+            availableHitters: hitters.filter(pls => !starterIds.has(pls.playerId)).map(pls => ({ _id: pls.playerId })),
+            availablePitchers: availablePitchers,
+            valid: false
+        }
+        this.validateLineupAllowTiredStarters(team, lineup, roster)
+        if (!lineup.valid) return false
+        if (tls.hasValidLineup && JSON.stringify(existing) == JSON.stringify(lineup)) return false
 
-
-        //Make sure the pitcher isn't set to a specific ID
-        let p = tls.lineups[0].order.find( p => p.position == Position.PITCHER)
-        delete p._id
-
-        //Sort so it matches ids order
-        let hitterIds = hitters.map( h => h.playerId)
-        tls.lineups[0].order.sort(function(a,b) {
-
-            let aIndex = hitterIds.indexOf( a._id ) > -1 ? hitterIds.indexOf( a._id ) : 8
-            let bIndex = hitterIds.indexOf( b._id ) > -1 ? hitterIds.indexOf( b._id ) : 8
-
-            return aIndex - bIndex
-        })
-
-
-
-        let pitcherIds = pitchers.map( p => p.playerId)
-        tls.lineups[0].rotation.sort(function(a,b) {
-            return pitcherIds.indexOf( a._id ) - pitcherIds.indexOf( b._id )
-        })
-
-
-        let startingPitcher: RotationPitcher = this.getStartingPitcherFromPLS(tls.lineups[0].rotation, plss)
-        this.validateLineup(team, tls.lineups[0], plss, startingPitcher)
-
+        const changedPlayers:Player[] = []
+        for (const assignment of availablePitchers) {
+            const player = roster.find(pls => pls.playerId == assignment.playerId)!.player
+            const maximum = this.playerService.getMaxPitchCountForBullpenRole(assignment.role)
+            if (player.maxPitchCount > maximum) {
+                player.maxPitchCount = maximum
+                changedPlayers.push(player)
+            }
+        }
+        if (changedPlayers.length) this.playerService.updateGameFields(changedPlayers)
+        tls.lineups[0] = lineup
+        tls.hasValidLineup = true
+        return true
 
     }
 

@@ -531,6 +531,7 @@ CREATE TABLE IF NOT EXISTS "notification" (
 
 CREATE TABLE IF NOT EXISTS "team_market_offer" (
     "_id" TEXT NOT NULL PRIMARY KEY,
+    "initiatingTeamId" TEXT NOT NULL REFERENCES "team" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
     "buyerUserId" TEXT DEFAULT NULL,
     "sellerUserId" TEXT DEFAULT NULL,
     "buyerPaymentTeamId" TEXT DEFAULT NULL,
@@ -539,11 +540,10 @@ CREATE TABLE IF NOT EXISTS "team_market_offer" (
     "diamondAmount" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "expires" TEXT DEFAULT NULL,
-    "escrowTransactionId" TEXT DEFAULT NULL,
     "settlementTransactionId" TEXT DEFAULT NULL,
     "lastUpdated" TEXT DEFAULT NULL,
     "dateCreated" TEXT DEFAULT NULL,
-    "pendingSaleListingPlayerId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NULL AND buyerPaymentTeamId IS NULL AND escrowTransactionId IS NULL AND status = 'PENDING' THEN salePlayerId ELSE NULL END) VIRTUAL,
+    "pendingSaleListingPlayerId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NULL AND buyerPaymentTeamId IS NULL AND status = 'PENDING' THEN salePlayerId ELSE NULL END) VIRTUAL,
     "pendingBuyOfferBuyerUserId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NOT NULL AND status = 'PENDING' THEN buyerUserId ELSE NULL END) VIRTUAL,
     "pendingBuyOfferPlayerId" TEXT GENERATED ALWAYS AS (CASE WHEN buyerUserId IS NOT NULL AND status = 'PENDING' THEN salePlayerId ELSE NULL END) VIRTUAL,
     FOREIGN KEY ("buyerUserId") REFERENCES "user" ("_id") ON UPDATE CASCADE ON DELETE SET NULL,
@@ -551,6 +551,7 @@ CREATE TABLE IF NOT EXISTS "team_market_offer" (
     FOREIGN KEY ("buyerPaymentTeamId") REFERENCES "team" ("_id") ON UPDATE CASCADE ON DELETE SET NULL,
     FOREIGN KEY ("sellerPaymentTeamId") REFERENCES "team" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
     FOREIGN KEY ("salePlayerId") REFERENCES "player" ("_id") ON UPDATE CASCADE ON DELETE CASCADE,
+    CHECK (initiatingTeamId = sellerPaymentTeamId OR (buyerPaymentTeamId IS NOT NULL AND initiatingTeamId = buyerPaymentTeamId)),
     UNIQUE (pendingSaleListingPlayerId),
     UNIQUE (pendingBuyOfferBuyerUserId, pendingBuyOfferPlayerId)
 );

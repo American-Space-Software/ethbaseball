@@ -391,7 +391,7 @@ describe("LadderService", () => {
             offers.push(listing, bid)
         }
 
-        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)), buyerBalanceBeforeOffers - 300n)
+        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerTeam._id)), buyerBalanceBeforeOffers)
 
         // Create a separate AI-team rollover case with exactly one expiring starter.
         for (let tls of originalTls) {
@@ -687,12 +687,12 @@ describe("LadderService", () => {
 
     })
 
-    it("should cancel bids and listings for expired and retired players and refund escrow", () => {
+    it("should cancel bids and listings for expired and retired players without changing the buyer balance", () => {
         assert.equal(releasedOffers.length, 4)
         for (let offer of releasedOffers) {
             const savedOffer = teamTransactionService.get(offer._id)
             assert.equal(savedOffer.status, TeamMarketOfferStatus.CANCELLED)
-            assert.ok(savedOffer.settlementTransactionId)
+            assert.equal(savedOffer.settlementTransactionId, null)
         }
 
         assert.equal(retainedOffers.length, 2)
@@ -702,11 +702,11 @@ describe("LadderService", () => {
             assert.equal(savedOffer.settlementTransactionId, null)
         }
 
-        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, offerBuyerTeamId)), buyerBalanceBeforeOffers - 100n)
+        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, offerBuyerTeamId)), buyerBalanceBeforeOffers)
 
         const player = playerService.get(expiringPlayerId)
         assert.equal(teamTransactionService.cancelPendingMarketOffersForPlayer(player).length, 0)
-        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, offerBuyerTeamId)), buyerBalanceBeforeOffers - 100n)
+        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, offerBuyerTeamId)), buyerBalanceBeforeOffers)
     })
 
     it("should recalculate pre-arbitration salary using the next league", () => {

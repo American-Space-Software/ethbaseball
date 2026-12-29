@@ -50,7 +50,6 @@ describe("TeamMarketOfferRepository", () => {
         return listing({
             buyerUserId: createUser(),
             buyerPaymentTeamId: createTeam(),
-            escrowTransactionId: randomUUID(),
             diamondAmount: amount,
             ...overrides
         })
@@ -179,6 +178,23 @@ describe("TeamMarketOfferRepository", () => {
         assert.throws(() => bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId }), /UNIQUE constraint failed/)
         repository.put({...first, status: TeamMarketOfferStatus.CANCELLED})
         assert.ok(bid("200", { buyerUserId: null, sellerUserId: null, buyerPaymentTeamId: buyerTeamId })._id)
+    })
+
+    it("records the initiating team for listings and bids", () => {
+        const sale = listing()
+        const offer = bid("100")
+        assert.equal(sale.initiatingTeamId, sellerPaymentTeamId)
+        assert.equal(offer.initiatingTeamId, offer.buyerPaymentTeamId)
+    })
+
+    it("persists signed amounts and excludes seller initiated offers from highest bids", () => {
+        const outgoing = bid("100", { initiatingTeamId: sellerPaymentTeamId })
+        const zero = bid("0")
+        const negative = bid("-100")
+        assert.deepEqual(repository.get(outgoing._id), outgoing)
+        assert.deepEqual(repository.listPendingByPlayerId(salePlayerId), [outgoing, zero, negative])
+        assert.deepEqual(repository.getHighestPendingByPlayerId(salePlayerId), zero)
+        assert.deepEqual(repository.getHighestBidsForUserPlayers(sellerUserId), [zero])
     })
 
     it("enforces foreign keys", () => {

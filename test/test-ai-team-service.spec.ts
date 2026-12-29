@@ -110,12 +110,6 @@ describe("AITeamService", () => {
         assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season), 10)
     })
 
-    it("should reserve payroll for outstanding trade offers before allocating development spending", () => {
-        setOperatingProjection(1000000, 300000)
-        let pendingPlayer = createContractedPlayer("target", buyer, money(100000))
-        assert.equal(service["determineDevelopmentBudgetPercent"](team, tls, season, [pendingPlayer]), 10)
-    })
-
     it("should reserve minimum payroll for required roster spots before development", () => {
         setOperatingProjection(1000000, 700000)
         teamService.listRequiredRosterSpots = () => [Position.CATCHER]
@@ -361,7 +355,7 @@ describe("AITeamService", () => {
 
     })
 
-    it("should use the atomic replacement transaction after the release waiting period", () => {
+    it("should retain a guaranteed contract when an equal-rated replacement adds cost", () => {
 
         let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT * 2))
         outgoing.tradeStrategy = {
@@ -386,7 +380,7 @@ describe("AITeamService", () => {
 
         service["processReleaseCandidates"](team, tls, season, date)
 
-        assert.deepEqual(replaced, [outgoing.playerId, incoming.playerId])
+        assert.deepEqual(replaced, [])
 
     })
 
@@ -440,6 +434,35 @@ describe("AITeamService", () => {
 
     })
 
+    it("should preserve negative remaining contract value instead of treating it as zero", () => {
+        let player = createContractedPlayer("overpaid", team, money(AVG_AAV_CONTRACT * 2))
+        player.tradeStrategy = { status: PlayerTradeStatus.AVAILABLE, availableSince: date.toISOString() }
+        assert.equal(service["getTradeOfferValue"](tls, player, date), -money(AVG_AAV_CONTRACT))
+    })
+
+    it("should generate a seller initiated offer with cash relief for an overpaid player", () => {
+        let target = createContractedPlayer("overpaid", team, money(AVG_AAV_CONTRACT * 2))
+        target.tradeStrategy = { status: PlayerTradeStatus.AVAILABLE, availableSince: date.toISOString() }
+        roster = [target]
+        teamService.listUnownedTeamsBySeason = () => [team, buyer]
+        teamService.listRequiredRosterSpots = current => current.length ? [] : [Position.CATCHER]
+        teamService.canRemovePlayer = () => true
+        teamTransactionService.createPrivatePlayerBuyOffer = (currentBuyer, seller, player, amount, currentDate, sellerInitiated) => {
+            assert.equal(currentBuyer._id, buyer._id)
+            assert.equal(seller._id, team._id)
+            assert.equal(player._id, target.playerId)
+            assert.equal(sellerInitiated, true)
+            assert.ok(BigInt(amount) < 0n)
+            let offer = createOffer(target)
+            offer.initiatingTeamId = team._id
+            offer.diamondAmount = amount
+            pending.push(offer)
+            return offer
+        }
+        service["generateTradeOffers"](team, tls, season, date, [target])
+        assert.equal(pending.length, 1)
+    })
+
     it("should not bid for a player when their payroll and offer cannot be afforded", () => {
 
         let target = createContractedPlayer("target", team, money(MIN_AAV_CONTRACT))
@@ -483,6 +506,20 @@ describe("AITeamService", () => {
 
         assert.equal(pending.length, 1)
 
+    })
+
+    it("should reserve the last roster spot for a mandatory position when accepting trades", () => {
+        buyerRoster = Array.from({ length: DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize - 1 }, (_, i) => createContractedPlayer("buyer-" + i, buyer, money(MIN_AAV_CONTRACT)))
+        let target = createContractedPlayer("target", team, money(MIN_AAV_CONTRACT))
+        target.tradeStrategy = { status: PlayerTradeStatus.AVAILABLE, availableSince: date.toISOString() }
+        roster = [target]
+        teamService.listRequiredRosterSpots = players => players.some(pls => pls.primaryPosition == Position.SHORTSTOP) ? [] : [Position.SHORTSTOP]
+        teamService.canRemovePlayer = () => true
+        assert.equal(service["canAcquireTradePlayer"](buyer, buyerTLS, target, 0n, buyerRoster), false)
+        assert.equal(service["evaluateTradeOffer"](team, tls, createOffer(target), season, date), false)
+        target.primaryPosition = Position.SHORTSTOP
+        assert.equal(service["canAcquireTradePlayer"](buyer, buyerTLS, target, 0n, buyerRoster), true)
+        assert.equal(service["evaluateTradeOffer"](team, tls, createOffer(target), season, date), true)
     })
 
     it("should reject a low or expired trade offer", () => {
@@ -592,6 +629,14 @@ describe("AITeamService", () => {
 
     })
 
+    it("should skip full teams before querying their pending offers or financial records", () => {
+        roster = Array.from({ length: DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize }, (_, i) => createContractedPlayer("full-" + i, team, money(MIN_AAV_CONTRACT)))
+        teamService.listRequiredRosterSpots = () => [Position.CATCHER]
+        teamLeagueSeasonService.getByTeamSeason = () => { throw new Error("Unexpected financial lookup") }
+        teamMarketOfferService.listPendingByBuyerTeamId = () => { throw new Error("Unexpected offer lookup") }
+        assert.equal(service["indexTradeBuyers"]([team], season).size, 0)
+    })
+
     it("should process incoming offers again after every AI team has generated its offers", () => {
 
         let operations:string[] = []
@@ -616,6 +661,7 @@ describe("AITeamService", () => {
             operations.push("offer:" + current._id)
         }
         service["manageFinances"] = () => {}
+        service["updateTradeStrategies"] = () => {}
 
         service.runDailyManagement(season, date)
 
@@ -628,7 +674,7 @@ describe("AITeamService", () => {
             let second = operations.lastIndexOf("incoming:" + current._id)
 
             assert.ok(first >= 0 && second > first)
-            assert.ok(first < operations.indexOf("manage:" + current._id))
+            assert.ok(second < operations.indexOf("manage:" + current._id))
             assert.ok(second > operations.indexOf("offer:" + team._id))
             assert.ok(second > operations.indexOf("offer:" + buyer._id))
 
@@ -672,6 +718,25 @@ describe("AITeamService", () => {
         service.runDailyManagement(season, date)
         assert.equal(rosterQueries, 1)
         assert.equal(balanceQueries, 1)
+    })
+
+    it("should optimize the AI lineup using the existing roster after roster management", () => {
+        let optimized = 0
+        let saved = 0
+        teamService.optimizeLineup = (current, currentTLS, players) => {
+            assert.equal(current._id, team._id)
+            assert.equal(currentTLS, tls)
+            assert.equal(players, roster)
+            optimized++
+            return true
+        }
+        teamLeagueSeasonService.put = current => { saved++; return current }
+        service["fillRosterVacancies"] = () => {}
+        service["processReleaseCandidates"] = () => {}
+        service["determineDevelopmentBudgetPercent"] = () => 0
+        service["manageTeam"](team, season, date)
+        assert.equal(optimized, 1)
+        assert.equal(saved, 1)
     })
 
     function createTeam(id:string): Team {
@@ -761,7 +826,7 @@ describe("AITeamService", () => {
             buyerUserId: buyer.userId,
             diamondAmount: money(AVG_AAV_CONTRACT).toString(),
             status: TeamMarketOfferStatus.PENDING,
-            escrowTransactionId: "escrow",
+            initiatingTeamId: buyer._id,
             expires: new Date(2030, 1, 1).toISOString()
         } as TeamMarketOffer
 

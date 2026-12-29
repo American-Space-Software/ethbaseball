@@ -284,7 +284,7 @@ class TeamTransactionService {
             throw new Error("Team market offer is not pending.")
         }
 
-        if (tmo.buyerUserId || tmo.buyerPaymentTeamId || tmo.escrowTransactionId) {
+        if (tmo.buyerUserId || tmo.buyerPaymentTeamId) {
             throw new Error("Team market offer is not a sale listing.")
         }
 
@@ -393,7 +393,7 @@ class TeamTransactionService {
 
     }
 
-    public createPrivatePlayerBuyOffer(buyerPaymentTeam:Team, sellerPaymentTeam:Team, player:Player, diamondAmount:string, date?:Date): TeamMarketOffer {
+    public createPrivatePlayerBuyOffer(buyerPaymentTeam:Team, sellerPaymentTeam:Team, player:Player, diamondAmount:string, date?:Date, sellerInitiated:boolean = false): TeamMarketOffer {
 
         return this.schemaService.transaction(() => {
 
@@ -425,7 +425,7 @@ class TeamTransactionService {
 
             if (existingOffers.length) throw new Error("Buyer already has a pending offer for this player.")
 
-            return this.createTeamMarketOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount, date)
+            return this.createTeamMarketOffer(buyerPaymentTeam, sellerPaymentTeam, player, diamondAmount, date, sellerInitiated)
 
         })
 
@@ -482,7 +482,7 @@ class TeamTransactionService {
             throw new Error("Team market offer has expired.")
         }
 
-        if (!tmo.buyerPaymentTeamId || !tmo.escrowTransactionId) {
+        if (!tmo.buyerPaymentTeamId || tmo.initiatingTeamId != tmo.buyerPaymentTeamId) {
             throw new Error("Team market offer is not a private buy offer.")
         }
 
@@ -503,7 +503,7 @@ class TeamTransactionService {
             if (
                 (!offer.expires || new Date(offer.expires).getTime() > date.getTime()) &&
                 offer.buyerPaymentTeamId &&
-                offer.escrowTransactionId &&
+                offer.initiatingTeamId == offer.buyerPaymentTeamId &&
                 offer.sellerUserId == user._id &&
                 BigInt(offer.diamondAmount) > BigInt(highestOffer.diamondAmount)
             ) {
@@ -537,11 +537,11 @@ class TeamTransactionService {
 
 
 
-    createTeamMarketOffer(buyerPaymentTeam: Team | undefined, sellerPaymentTeam: Team, salePlayer: Player, diamondAmount: string, date?:Date): TeamMarketOffer {
+    createTeamMarketOffer(buyerPaymentTeam: Team | undefined, sellerPaymentTeam: Team, salePlayer: Player, diamondAmount: string, date?:Date, sellerInitiated:boolean = false): TeamMarketOffer {
 
         return this.schemaService.transaction(() => {
 
-            if (BigInt(diamondAmount) <= BigInt(0)) {
+            if (!buyerPaymentTeam && BigInt(diamondAmount) <= BigInt(0)) {
                 throw new Error("Diamond amount must be greater than zero.")
             }
 
@@ -551,6 +551,7 @@ class TeamTransactionService {
 
             let tmo: TeamMarketOffer = {
                 _id: uuidv4(),
+                initiatingTeamId: sellerInitiated ? sellerPaymentTeam._id : buyerPaymentTeam?._id ?? sellerPaymentTeam._id,
                 buyerUserId: buyerPaymentTeam?.userId ?? null,
                 sellerUserId: sellerPaymentTeam.userId ?? null,
                 buyerPaymentTeamId: buyerPaymentTeam?._id ?? null,
@@ -558,28 +559,13 @@ class TeamTransactionService {
                 salePlayerId: salePlayer._id,
                 diamondAmount: diamondAmount,
                 status: TeamMarketOfferStatus.PENDING,
-                escrowTransactionId: null,
                 settlementTransactionId: null,
                 expires: buyerPaymentTeam ? dayjs(date ?? this.playerService.getSimulationDate()).add(TRADE_OFFER_EXPIRATION_DAYS, "day").toISOString() : null,
                 lastUpdated: null,
                 dateCreated: null
             }
 
-            if (buyerPaymentTeam) {
-
-                let diamondBalance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, buyerPaymentTeam._id)
-
-                if (BigInt(diamondBalance) < BigInt(diamondAmount)) {
-                    throw new Error("Buyer does not have enough diamonds.")
-                }
-
-                let escrowTransactionId = uuidv4()
-
-                this.offchainEventService.createTeamBurnEvent(buyerPaymentTeam._id, diamondAmount, escrowTransactionId)
-
-                tmo.escrowTransactionId = escrowTransactionId
-
-            }
+            BigInt(diamondAmount)
 
             return this.put(tmo)
 
@@ -648,25 +634,7 @@ class TeamTransactionService {
                 throw new Error("Team market offer is not pending.")
             }
 
-            let settlementTransactionId = uuidv4()
-
-            if (tmo.buyerPaymentTeamId && tmo.escrowTransactionId && BigInt(tmo.diamondAmount) > BigInt(0)) {
-
-                this.offchainEventService.createTeamMintEvent(
-                    tmo.buyerPaymentTeamId,
-                    tmo.diamondAmount,
-                    {
-                        type: "team-market-offer-cancelled",
-                        teamMarketOfferId: tmo._id,
-                        escrowTransactionId: tmo.escrowTransactionId
-                    },
-                    settlementTransactionId
-                )
-
-            }
-
             tmo.status = TeamMarketOfferStatus.CANCELLED
-            tmo.settlementTransactionId = settlementTransactionId
 
             return this.put(tmo)
 
@@ -674,7 +642,7 @@ class TeamTransactionService {
 
     }
 
-    public acceptAndProcessTeamMarketOffer(sellerTeam:Team, tmo:TeamMarketOffer, date:Date): TeamMarketOffer {
+    public acceptAndProcessTeamMarketOffer(acceptingTeam:Team, tmo:TeamMarketOffer, date:Date): TeamMarketOffer {
         return this.schemaService.transaction(() => {
             tmo = this.teamMarketOfferService.get(tmo._id)
             if (!tmo) throw new Error("Team market offer not found.")
@@ -686,11 +654,11 @@ class TeamTransactionService {
                 throw new Error("Team market offer has expired.")
             }
 
-            if (!tmo.buyerPaymentTeamId || !tmo.escrowTransactionId) {
+            if (!tmo.buyerPaymentTeamId) {
                 throw new Error("Team market offer is not a private buy offer.")
             }
 
-            if (sellerTeam._id != tmo.sellerPaymentTeamId) {
+            if (acceptingTeam._id != (tmo.initiatingTeamId == tmo.buyerPaymentTeamId ? tmo.sellerPaymentTeamId : tmo.buyerPaymentTeamId)) {
                 throw new Error("Not authorized.")
             }
 
@@ -749,17 +717,19 @@ class TeamTransactionService {
                 this.cancelTeamMarketOffer(saleListing)
             }
 
-            this.offchainEventService.createTeamMintEvent(
-                sellerPaymentTeam._id,
-                tmo.diamondAmount,
-                {
+            let amount = BigInt(tmo.diamondAmount)
+            if (amount != 0n) {
+                let payer = amount > 0n ? buyerPaymentTeam : sellerPaymentTeam
+                let recipient = amount > 0n ? sellerPaymentTeam : buyerPaymentTeam
+                let payment = (amount < 0n ? -amount : amount).toString()
+                let balance = this.offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, payer._id)
+                if (BigInt(balance) < BigInt(payment)) throw new Error(amount > 0n ? "Buyer does not have enough diamonds." : "Seller does not have enough diamonds.")
+                this.offchainEventService.createTeamBurnEvent(payer._id, payment, settlementTransactionId)
+                this.offchainEventService.createTeamMintEvent(recipient._id, payment, {
                     type: "team-market-offer-accepted",
-                    teamMarketOfferId: tmo._id,
-                    escrowTransactionId: tmo.escrowTransactionId
-                },
-                settlementTransactionId
-            )
-
+                    teamMarketOfferId: tmo._id
+                }, settlementTransactionId)
+            }
 
             tmo.status = TeamMarketOfferStatus.PROCESSED
             tmo.settlementTransactionId = settlementTransactionId

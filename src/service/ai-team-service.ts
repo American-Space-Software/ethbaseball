@@ -17,6 +17,13 @@ import { FinanceService } from "./finance-service.js"
 const LEAGUE_AVERAGE_SALARY = ethers.parseUnits(AVG_AAV_CONTRACT.toString(), "ether")
 const ROOKIE_SALARY = ethers.parseUnits(MIN_AAV_CONTRACT.toString(), "ether")
 
+interface TradeBuyer {
+    team: Team
+    tls: TeamLeagueSeason
+    roster: PlayerLeagueSeason[]
+    pendingIds: Set<string>
+}
+
 interface FreeAgentMarket {
     players: Map<Position, PlayerLeagueSeason[]>
     prices: Map<string, Map<number, { salary:bigint, signingCost:bigint }>>
@@ -56,15 +63,17 @@ class AITeamService {
 
             for (let team of teams) {
                 this.processIncomingOffers(team, season, date, freeAgentMarket)
-                this.manageTeam(team, season, date, freeAgentMarket)
+                let tls = this.teamLeagueSeasonService.getByTeamSeason(team, season)
+                if (tls) this.updateTradeStrategies(team, tls, this.getRoster(team, season, freeAgentMarket), season, date, freeAgentMarket)
             }
 
             // All teams have had an opportunity to identify players they want to trade.
             let market = this.playerLeagueSeasonService.getMostRecentBySeason(season)
+            let buyers = this.indexTradeBuyers(teams, season, freeAgentMarket)
 
             for (let team of teams) {
                 let tls = this.teamLeagueSeasonService.getByTeamSeason(team, season)
-                if (tls) this.generateTradeOffers(team, tls, season, date, market, freeAgentMarket)
+                if (tls) this.generateTradeOffers(team, tls, season, date, market, freeAgentMarket, buyers)
             }
 
             for (let team of teams) {
@@ -73,7 +82,10 @@ class AITeamService {
 
             for (let team of teams) {
                 let tls = this.teamLeagueSeasonService.getByTeamSeason(team, season)
-                if (tls) this.manageFinances(team, tls, season, freeAgentMarket)
+                if (tls) {
+                    this.manageTeam(team, season, date, freeAgentMarket)
+                    this.manageFinances(team, tls, season, freeAgentMarket)
+                }
             }
 
         }
@@ -90,7 +102,7 @@ class AITeamService {
         let current = this.teamService.get(team._id)
         if (!current || current.userId) return
 
-        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, [], freeAgentMarket)
+        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, freeAgentMarket)
 
         if (budget < current.developmentStrategy.budgetPercent) {
             this.teamTransactionService.updateDevelopmentBudget(current, season, budget)
@@ -105,8 +117,11 @@ class AITeamService {
         // Do not spend money replacing players while mandatory roster vacancies remain.
         if (this.teamService.listRequiredRosterSpots(roster).length) return
 
-        this.updateTradeStrategies(current, tls, roster, season, date, freeAgentMarket)
         this.processReleaseCandidates(current, tls, season, date, freeAgentMarket)
+
+        tls = this.teamLeagueSeasonService.getByTeamSeason(current, season)!
+        roster = this.getRoster(current, season, freeAgentMarket)
+        if (this.teamService.optimizeLineup(current, tls, roster, date)) this.teamLeagueSeasonService.put(tls)
 
     }
 
@@ -115,21 +130,7 @@ class AITeamService {
         let current = this.teamService.get(team._id)
         if (!current || current.userId) return
 
-        let pendingPlayers:PlayerLeagueSeason[] = []
-
-        for (let offer of this.teamMarketOfferService.listPendingByBuyerTeamId(current._id)) {
-
-            let player = this.playerService.get(offer.salePlayerId)
-            if (!player) continue
-
-            let pls = this.playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
-            if (pls?.contractYear?.salary != null && pls.teamId == offer.sellerPaymentTeamId) {
-                pendingPlayers.push(pls)
-            }
-
-        }
-
-        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, pendingPlayers, freeAgentMarket)
+        let budget = this.determineDevelopmentBudgetPercent(current, tls, season, freeAgentMarket)
 
         if (budget != current.developmentStrategy.budgetPercent) {
             this.teamTransactionService.updateDevelopmentBudget(current, season, budget)
@@ -137,7 +138,7 @@ class AITeamService {
 
     }
 
-    private determineDevelopmentBudgetPercent(team:Team, tls:TeamLeagueSeason, season:Season, pendingPlayers:PlayerLeagueSeason[] = [], freeAgentMarket?:FreeAgentMarket): number {
+    private determineDevelopmentBudgetPercent(team:Team, tls:TeamLeagueSeason, season:Season, freeAgentMarket?:FreeAgentMarket): number {
 
         let finance = tls.financeSeason
 
@@ -145,13 +146,8 @@ class AITeamService {
             return this.financeService.getEffectiveDevelopmentBudgetPercent(team.developmentStrategy.budgetPercent)
         }
 
-        let reservedPayroll = this.financeService.calculateProjectedPayroll(pendingPlayers)
         const required = this.teamService.listRequiredRosterSpots(this.getRoster(team, season, freeAgentMarket))
-        for (let player of pendingPlayers) {
-            const index = required.indexOf(player.primaryPosition)
-            if (index >= 0) required.splice(index, 1)
-        }
-        reservedPayroll += this.playerService.getRookieSalary(tls.league.rank) * BigInt(required.length)
+        let reservedPayroll = this.playerService.getRookieSalary(tls.league.rank) * BigInt(required.length)
 
         return this.financeService.getAffordableDevelopmentBudgetPercent(finance, this.getFunds(team, freeAgentMarket), reservedPayroll)
 
@@ -223,7 +219,6 @@ class AITeamService {
                 if (market.rosters.has(team._id)) market.rosters.set(team._id, this.playerLeagueSeasonService.getMostRecentByTeamSeason(team, season))
             }
         }
-        // Transactions can refund escrow to other teams as well as the direct participants.
         if (market?.balances) market.balances = this.offchainEventService.getBalancesForTeamIds(ContractType.DIAMONDS, [...market.balances.keys()])
     }
 
@@ -467,6 +462,14 @@ class AITeamService {
             let replacement = this.findReplacement(team, tls, pls, season, date, undefined, freeAgentMarket)
 
             if (replacement?.player) {
+                if (this.teamMarketOfferService.listPendingBySellerTeamId(team._id).some(offer => offer.salePlayerId == pls.playerId)) continue
+                if (!pls.player.contract?.isRookie) {
+                    let games = tls.financeSeason.totalGamesPlayed + tls.financeSeason.totalGamesRemaining
+                    if (!games) continue
+                    let quote = this.getMarketQuote(replacement, tls, date, freeAgentMarket)
+                    let improvement = this.getMarketSalary(replacement, tls, freeAgentMarket) - this.getMarketSalary(pls, tls, freeAgentMarket)
+                    if ((improvement - quote.salary) * BigInt(tls.financeSeason.totalGamesRemaining) / BigInt(games) <= quote.signingCost) continue
+                }
 
                 this.teamTransactionService.replacePlayer(team, pls.player, replacement.player, season, date)
                 this.refreshAfterTransaction(season, freeAgentMarket, [team])
@@ -492,7 +495,31 @@ class AITeamService {
 
     }
 
-    private generateTradeOffers(team:Team, tls:TeamLeagueSeason, season:Season, date:Date, market:PlayerLeagueSeason[], freeAgentMarket?:FreeAgentMarket): void {
+    private indexTradeBuyers(teams:Team[], season:Season, freeAgentMarket?:FreeAgentMarket): Map<Position, TradeBuyer[]> {
+        let buyers = new Map<Position, TradeBuyer[]>()
+        for (let team of teams) {
+            let roster = this.getRoster(team, season, freeAgentMarket)
+            if (roster.length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) continue
+            let required = [...new Set(this.teamService.listRequiredRosterSpots(roster))]
+            if (!required.length) continue
+            let tls = this.teamLeagueSeasonService.getByTeamSeason(team, season)
+            if (!tls) continue
+            let buyer:TradeBuyer = {
+                team: team,
+                tls: tls,
+                roster: roster,
+                pendingIds: new Set(this.teamMarketOfferService.listPendingByBuyerTeamId(team._id).map(offer => offer.salePlayerId))
+            }
+            for (let position of required) {
+                let candidates = buyers.get(position) ?? []
+                candidates.push(buyer)
+                buyers.set(position, candidates)
+            }
+        }
+        return buyers
+    }
+
+    private generateTradeOffers(team:Team, tls:TeamLeagueSeason, season:Season, date:Date, market:PlayerLeagueSeason[], freeAgentMarket?:FreeAgentMarket, buyers?:Map<Position, TradeBuyer[]>): void {
 
         let current = this.teamService.get(team._id)
         if (!current || current.userId) return
@@ -501,27 +528,11 @@ class AITeamService {
         let pending = this.teamMarketOfferService.listPendingByBuyerTeamId(current._id)
         let pendingIds = new Set(pending.map(offer => offer.salePlayerId))
         let required = this.teamService.listRequiredRosterSpots(roster)
-        let reservedPayroll = 0n
-
-        // Treat outstanding offers as reserved roster positions and payroll.
-        for (let offer of pending) {
-
-            let target = market.find(pls => pls.playerId == offer.salePlayerId)
-
-            if (!target?.contractYear?.salary) continue
-
-            reservedPayroll += BigInt(target.contractYear.salary)
-
-            let index = required.indexOf(target.primaryPosition)
-            if (index >= 0) required.splice(index, 1)
-
-        }
-
-        let availableSpots = DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize - roster.length - pending.length
+        let availableSpots = DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize - roster.length
 
         // When all required spots are filled, use remaining space for upgrades only.
         let upgradePositions = required.length == 0
-            ? [...new Set(roster.map(pls => pls.primaryPosition))].filter(position => !market.some(pls => pendingIds.has(pls.playerId) && pls.primaryPosition == position))
+            ? [...new Set(roster.map(pls => pls.primaryPosition))]
             : []
 
         for (let position of [...required, ...upgradePositions]) {
@@ -540,20 +551,48 @@ class AITeamService {
                 let seller = this.teamService.get(target.teamId)
                 if (!seller) continue
 
-                let amount = this.determineTradeOfferAmount(current, tls, target, date, roster, reservedPayroll, freeAgentMarket)
-                if (amount <= 0n) continue
+                let amount = this.determineTradeOfferAmount(current, tls, target, date, roster, 0n, freeAgentMarket)
+                if (amount > this.getTradeOfferValue(tls, target, date)) continue
+                if (!this.canAcquireTradePlayer(current, tls, target, amount, roster, freeAgentMarket)) continue
+                let sellerTLS = this.teamLeagueSeasonService.getByTeamSeason(seller, season)
+                if (!sellerTLS || amount < this.getTradeOfferValue(sellerTLS, target, date)) continue
 
                 this.teamTransactionService.createPrivatePlayerBuyOffer(current, seller, target.player, amount.toString(), date)
-                if (freeAgentMarket?.balances) freeAgentMarket.balances.set(current._id, this.getFunds(current, freeAgentMarket) - amount)
 
                 pendingIds.add(target.playerId)
-                reservedPayroll += BigInt(target.contractYear!.salary)
-                availableSpots--
+                for (let candidate of buyers?.get(position) ?? []) {
+                    if (candidate.team._id == current._id) candidate.pendingIds.add(target.playerId)
+                }
 
                 break
 
             }
 
+        }
+
+        if (!roster.length) return
+        let potentialBuyers = buyers ?? this.indexTradeBuyers(this.teamService.listUnownedTeamsBySeason(season), season, freeAgentMarket)
+        if (!potentialBuyers.size) return
+        for (let target of roster) {
+            if (!target.player?.contract?.startDate || target.player.isRetired || target.contractYear?.salary == null) continue
+            if (this.playerLeagueSeasonService.getPlayerTradeStatus(target.tradeStrategy, date) == PlayerTradeStatus.RETAIN) continue
+            let candidates = potentialBuyers.get(target.primaryPosition)
+            if (!candidates?.length) continue
+            let minimum = this.getTradeOfferValue(tls, target, date)
+            for (let candidate of candidates) {
+                let buyer = candidate.team
+                if (buyer._id == current._id || candidate.pendingIds.has(target.playerId)) continue
+                let buyerTLS = candidate.tls
+                let buyerRoster = candidate.roster
+                let maximum = this.getTradeOfferValue(buyerTLS, target, date)
+                if (maximum < minimum) continue
+                let amount = (minimum + maximum) / 2n
+                if (!this.canAcquireTradePlayer(buyer, buyerTLS, target, amount, buyerRoster, freeAgentMarket)) continue
+                if (amount < 0n && this.getFunds(current, freeAgentMarket) < -amount) continue
+                if (!this.teamService.canRemovePlayer(roster, target) && !this.findFreeAgent(current, tls, target.primaryPosition, season, date, target, amount, freeAgentMarket)) continue
+                this.teamTransactionService.createPrivatePlayerBuyOffer(buyer, current, target.player, amount.toString(), date, true)
+                candidate.pendingIds.add(target.playerId)
+            }
         }
 
     }
@@ -564,8 +603,7 @@ class AITeamService {
 
             return pls.seasonId == season._id && pls.teamId && pls.teamId != team._id && pls.primaryPosition == position &&
                 pls.player?.contract?.startDate && !pls.player.isRetired && pls.contractYear?.salary != null &&
-                this.playerLeagueSeasonService.getPlayerTradeStatus(pls.tradeStrategy, date) != PlayerTradeStatus.RETAIN &&
-                this.getTradeOfferValue(tls, pls, date) > 0n
+                this.playerLeagueSeasonService.getPlayerTradeStatus(pls.tradeStrategy, date) != PlayerTradeStatus.RETAIN
 
         }).sort((a, b) => b.overallRating - a.overallRating)
 
@@ -580,7 +618,7 @@ class AITeamService {
 
         let surplus = this.playerService.calculateRemainingContractSurplus(target.player, games, finance.totalGamesRemaining, PLAYER_LEAGUE_AVERAGE_RATING, LEAGUE_AVERAGE_SALARY, ROOKIE_SALARY, tls.league.rank)
 
-        if (surplus <= 0n) return 0n
+        if (surplus <= 0n) return surplus
 
         switch (this.playerLeagueSeasonService.getPlayerTradeStatus(target.tradeStrategy, date)) {
 
@@ -598,7 +636,7 @@ class AITeamService {
         let amount = this.getTradeOfferValue(tls, target, date)
         let funds = this.getFunds(team, freeAgentMarket)
 
-        if (amount <= 0n || target.contractYear?.salary == null) return 0n
+        if (target.contractYear?.salary == null) return 0n
 
         let annualPayrollChange = BigInt(target.contractYear.salary) + reservedPayroll
 
@@ -608,10 +646,42 @@ class AITeamService {
 
     }
 
+    private canAcquireTradePlayer(team:Team, tls:TeamLeagueSeason, target:PlayerLeagueSeason, amount:bigint, roster:PlayerLeagueSeason[], freeAgentMarket?:FreeAgentMarket): boolean {
+        if (roster.length >= DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize || target.contractYear?.salary == null) return false
+        if (roster.length + 1 + this.teamService.listRequiredRosterSpots([...roster, target]).length > DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) return false
+        let funds = this.getFunds(team, freeAgentMarket)
+        if (amount > 0n && funds < amount) return false
+        let futurePayroll = this.estimateNextSeasonPayroll(roster, tls, undefined, freeAgentMarket) + this.estimateNextSeasonSalary(target, tls, freeAgentMarket)
+        return this.financeService.canSupportNextSeasonPayroll(tls.financeSeason, futurePayroll) && this.financeService.canAffordSustainableTransaction(tls.financeSeason, funds, amount, BigInt(target.contractYear.salary))
+    }
+
     private processIncomingOffers(team:Team, season:Season, date:Date, freeAgentMarket?:FreeAgentMarket): void {
 
         let current = this.teamService.get(team._id)
         if (!current || current.userId) return
+
+        for (let offer of this.teamMarketOfferService.listPendingByBuyerTeamId(current._id)) {
+            if (offer.initiatingTeamId != offer.sellerPaymentTeamId || offer.status != TeamMarketOfferStatus.PENDING) continue
+            if (offer.expires && new Date(offer.expires).getTime() <= date.getTime()) continue
+            let seller = this.teamService.get(offer.sellerPaymentTeamId)
+            let tls = this.teamLeagueSeasonService.getByTeamSeason(current, season)
+            let sellerTLS = seller && this.teamLeagueSeasonService.getByTeamSeason(seller, season)
+            if (!seller || !tls || !sellerTLS) continue
+            let sellerRoster = this.getRoster(seller, season, freeAgentMarket)
+            let target = sellerRoster.find(pls => pls.playerId == offer.salePlayerId)
+            if (!target?.player) continue
+            let amount = BigInt(offer.diamondAmount)
+            if (amount > this.getTradeOfferValue(tls, target, date)) continue
+            if (!this.canAcquireTradePlayer(current, tls, target, amount, this.getRoster(current, season, freeAgentMarket), freeAgentMarket)) continue
+            if (!this.evaluateTradeOffer(seller, sellerTLS, { ...offer, initiatingTeamId: current._id }, season, date, freeAgentMarket)) continue
+            let replacement = this.teamService.canRemovePlayer(sellerRoster, target) ? undefined : this.findFreeAgent(seller, sellerTLS, target.primaryPosition, season, date, target, amount, freeAgentMarket)
+            this.schemaService.transaction(() => {
+                this.teamTransactionService.acceptAndProcessTeamMarketOffer(current, offer, date)
+                if (replacement?.player) this.teamTransactionService.signFreeAgent(seller, replacement.player, season, date)
+            })
+            this.refreshAfterTransaction(season, freeAgentMarket, [current, seller])
+            if (freeAgentMarket && replacement) this.removeFreeAgent(freeAgentMarket, replacement)
+        }
 
         let pending = this.teamMarketOfferService.listPendingBySellerTeamId(current._id)
 
@@ -656,7 +726,7 @@ class AITeamService {
 
     private evaluateTradeOffer(team:Team, tls:TeamLeagueSeason, offer:TeamMarketOffer, season:Season, date:Date, freeAgentMarket?:FreeAgentMarket): boolean {
 
-        if (offer.status != TeamMarketOfferStatus.PENDING || offer.sellerPaymentTeamId != team._id || !offer.buyerPaymentTeamId || !offer.escrowTransactionId) return false
+        if (offer.status != TeamMarketOfferStatus.PENDING || offer.sellerPaymentTeamId != team._id || !offer.buyerPaymentTeamId || offer.initiatingTeamId != offer.buyerPaymentTeamId) return false
         if (offer.expires && new Date(offer.expires).getTime() <= date.getTime()) return false
 
         let buyer = this.teamService.get(offer.buyerPaymentTeamId)
@@ -675,19 +745,23 @@ class AITeamService {
         if (this.playerLeagueSeasonService.getPlayerTradeStatus(target.tradeStrategy, date) == PlayerTradeStatus.RETAIN) return false
 
         let amount = BigInt(offer.diamondAmount)
-        if (amount <= 0n || amount < this.getTradeOfferValue(tls, target, date)) return false
+        if (amount < this.getTradeOfferValue(tls, target, date)) return false
 
         let salary = BigInt(target.contractYear.salary)
         let funds = this.getFunds(team, freeAgentMarket)
 
+        if (amount > 0n && this.getFunds(buyer, freeAgentMarket) < amount) return false
+        if (amount < 0n && funds < -amount) return false
+
         if (!buyer.userId) {
 
-            // The purchase price has already been escrowed.
+            if (buyerRoster.length + 1 + this.teamService.listRequiredRosterSpots([...buyerRoster, target]).length > DEFAULT_ROSTER_CONSTRAINTS.maxTeamRosterSize) return false
+
             let buyerFunds = this.getFunds(buyer, freeAgentMarket)
 
             const futurePayroll = this.estimateNextSeasonPayroll(buyerRoster, buyerTLS, undefined, freeAgentMarket) + this.estimateNextSeasonSalary(target, buyerTLS, freeAgentMarket)
             if (!this.financeService.canSupportNextSeasonPayroll(buyerTLS.financeSeason, futurePayroll)) return false
-            if (!this.financeService.canAffordSustainableTransaction(buyerTLS.financeSeason, buyerFunds, 0n, salary)) return false
+            if (!this.financeService.canAffordSustainableTransaction(buyerTLS.financeSeason, buyerFunds, amount, salary)) return false
 
         }
 

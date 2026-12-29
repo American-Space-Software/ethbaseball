@@ -392,6 +392,31 @@ describe("TeamService", () => {
 
     })
 
+    it("should promote stronger hitters, assign every pitcher and avoid rewriting an unchanged lineup", () => {
+        const league = createTestLeague()
+        const season = createTestSeason()
+        const team = createTestTeam("AI")
+        const tls = createTestTeamLeagueSeason(team, league, season)
+        const roster = createCompleteRoster().map(entry => {
+            const player = createTestPlayer(entry.primaryPosition)
+            const pls = createTestPlayerLeagueSeason(player, team, league, season)
+            pls.player = player
+            return pls
+        })
+        const firstBasemen = roster.filter(pls => pls.primaryPosition == Position.FIRST_BASE)
+        firstBasemen[1].player.overallRating = 100
+        const pitchers = roster.filter(pls => pls.primaryPosition == Position.PITCHER)
+        pitchers[0].player.overallRating = 150
+        assert.equal(teamService.optimizeLineup(team, tls, roster, new Date(season.startDate)), true)
+        assert.equal(tls.hasValidLineup, true)
+        const lineup = tls.lineups[0]
+        assert.equal(lineup.order.find(slot => slot.position == Position.FIRST_BASE)?._id, firstBasemen[1].playerId)
+        assert.ok(lineup.availableHitters.some(slot => slot._id == firstBasemen[0].playerId))
+        assert.ok(lineup.rotation.some(slot => slot._id == pitchers[0].playerId))
+        assert.equal(new Set([...lineup.rotation.map(slot => slot._id), ...lineup.availablePitchers.map(slot => slot.playerId)]).size, pitchers.length)
+        assert.equal(teamService.optimizeLineup(team, tls, roster, new Date(season.startDate)), false)
+    })
+
     function createRosterPlayer(position:Position, overallRating:number = 60): PlayerLeagueSeason {
 
         return {
