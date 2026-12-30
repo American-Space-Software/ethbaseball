@@ -750,6 +750,7 @@ describe("LadderService", () => {
         const player = playerService.get(freeAgentId)
         const next = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, nextSeason)
         assert.equal(player.lastTeamChange, season.startDate)
+        assert.equal(player.contract.years.length, 3)
         assert.equal(next.teamId, null)
         assert.equal(next.contractYear, null)
         assert.equal(next.askingPrice, Number(ethers.formatUnits(playerService.getFreeAgentSalary(player.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 162), "ether")))

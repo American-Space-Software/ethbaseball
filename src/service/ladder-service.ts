@@ -1365,7 +1365,9 @@ class LadderService {
             if (player.contract?.isRookie && !player.contract.startDate) {
                 player.contract.years[0].salary = this.playerService.getControlledPlayerSalary(player, 1).toString()
             } else {
-                this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age))
+                // Preserve the requested term for an unsigned veteran already on the market.
+                let years = player.contract?.years.length || this.playerService.getYearsContractAsk(player.age, player.overallRating)
+                this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, years)
             }
             askingPrice = Number(ethers.formatUnits(player.contract.years[0].salary, "ether"))
         }
@@ -1563,3 +1565,4 @@ interface DailyWork {
     balances: Map<string, bigint>
     changedTeams: Set<string>
 }
+

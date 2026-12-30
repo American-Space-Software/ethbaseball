@@ -967,7 +967,7 @@ class PlayerService {
         const salary = initialDraft && !player.contract?.isRookie ? this.getArbitrationSalary(player.overallRating, undefined, undefined, undefined, leagueRank) : BigInt(this.getAskingPrice(pls, date, leagueRank))
         return {
             salary: salary,
-            signingCost: initialDraft || (player.contract?.isRookie && !player.contract.startDate) ? 0n : salary
+            signingCost: 0n
         }
     }
 
@@ -1249,72 +1249,45 @@ class PlayerService {
         
     }
 
-    getYearsContractAsk(yearsOld: number): number {
+    getYearsContractAsk(yearsOld:number, overallRating:number, roll:number = Math.random()): number {
 
-        switch (yearsOld) {
+        if (!Number.isInteger(yearsOld) || yearsOld < 0) throw new Error("Invalid player age.")
+        if (!Number.isFinite(overallRating)) throw new Error("Invalid player rating.")
+        if (!Number.isFinite(roll) || roll < 0 || roll >= 1) throw new Error("Invalid contract length roll.")
 
-            case 0:
-            case 1:
-            case 2:
-            case 3:
-            case 4:
-            case 5:
-            case 6:
-            case 7:
-            case 8:
-            case 9:
-            case 10:
-            case 11:
-            case 12:
-            case 13:
-            case 14:
-            case 15:
-            case 16:
-            case 17:
-            case 18:
-            case 19:
-            case 20:
-            case 21:
-            case 22:
-            case 23:
-            case 24:
-            case 25:
-            case 26:
-            case 27:
-            case 28:
-            case 29:
-            case 30:
-                return 7
-            case 31:
-                return 6
-            case 32:
-                return 6
-            case 33:
-                return 5
-            case 34:
-                return 5
-            case 35:
-                return 4
-            case 36:
-                return 3
-            case 37:
-                return 2
-            case 38:
-                return 2
-            case 39:
-                return 1
-            case 40:
-                return 1
-            case 41:
-                return 1
-            case 42:
-                return 1
-            case 43:
-                return 1
-            case 44:
-                return 1
+        // Age sets the maximum term, not the term every player receives.
+        let ageMaximum = 7
+        if (yearsOld >= 39) ageMaximum = 1
+        else if (yearsOld >= 37) ageMaximum = 2
+        else if (yearsOld >= 36) ageMaximum = 3
+        else if (yearsOld >= 35) ageMaximum = 4
+        else if (yearsOld >= 33) ageMaximum = 5
+        else if (yearsOld >= 31) ageMaximum = 6
 
+        // Use rating bands rather than recalculating population percentiles
+        // for every free agent. Only elite players can request six or seven years.
+        let minimum = 1
+        let maximum = 1
+
+        if (overallRating >= 145) {
+            minimum = 4
+            maximum = 7
+        } else if (overallRating >= 130) {
+            minimum = 3
+            maximum = 5
+        } else if (overallRating >= 120) {
+            minimum = 2
+            maximum = 4
+        } else if (overallRating >= 105) {
+            maximum = 3
+        } else if (overallRating >= 95) {
+            maximum = 2
         }
+
+        maximum = Math.min(maximum, ageMaximum)
+        minimum = Math.min(minimum, maximum)
+
+        return minimum + Math.floor(roll * (maximum - minimum + 1))
 
     }
 
@@ -1523,3 +1496,4 @@ interface ScoutPlayerCommand {
 export {
     PlayerService, RatingPlayer,  RowItemViewModel
 }
+

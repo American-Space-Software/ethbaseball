@@ -296,6 +296,21 @@ class AITeamService {
         return outgoing && roster.some(pls => pls.playerId == outgoing.playerId) ? total - this.estimateNextSeasonSalary(outgoing, tls, market) : total
     }
 
+    private canSupportGuaranteedFreeAgentPrice(candidate:PlayerLeagueSeason, tls:TeamLeagueSeason, salary:bigint, market?:FreeAgentMarket): boolean {
+
+        const contract = candidate.player?.contract
+        if (!contract || contract.isRookie || contract.years.length <= 1) return true
+
+        const fairSalary = this.getMarketSalary(candidate, tls, market)
+        if (salary <= fairSalary) return true
+
+        // Limit the premium locked into future guaranteed years to one season
+        // of fair salary. Do not require all future salaries to be held in cash.
+        const futurePremium = (salary - fairSalary) * BigInt(contract.years.length - 1)
+        return futurePremium <= fairSalary
+
+    }
+
     private findFreeAgent(team:Team, tls:TeamLeagueSeason, position:Position, season:Season, date:Date, outgoing?:PlayerLeagueSeason, proceeds:bigint = 0n, freeAgentMarket?:FreeAgentMarket, reservedPayroll?:bigint): PlayerLeagueSeason | undefined {
 
         let candidates = this.getFreeAgents(season, position, freeAgentMarket)
@@ -317,10 +332,11 @@ class AITeamService {
             if (outgoing && candidate.overallRating < outgoing.overallRating) continue
 
             let quote = this.getMarketQuote(candidate, tls, date, freeAgentMarket)
+            if (!this.canSupportGuaranteedFreeAgentPrice(candidate, tls, quote.salary, freeAgentMarket)) continue
             let reserve = reservedPayroll ?? 0n
             let payrollChange = quote.salary - salary + reserve
 
-            const cost = quote.signingCost - proceeds
+            const cost = -proceeds
 
             const futureSalary = this.estimateNextSeasonSalary(candidate, tls, freeAgentMarket, quote.salary)
             // A trade replacement is signed after the outgoing player has left.
@@ -333,10 +349,10 @@ class AITeamService {
             }
 
             // Mandatory positions may be filled at the league minimum even if the
-            // team is in deficit, but only with a pre-arbitration contract and no fee.
+            // team is in deficit, but only with a pre-arbitration contract.
             // Other minimum-priced free agents still need to pass the affordability check.
             const minimumSalary = this.playerService.getRookieSalary(tls.league.rank)
-            const emergencyRookie = quote.signingCost == 0n && quote.salary == minimumSalary &&
+            const emergencyRookie = quote.salary == minimumSalary &&
                 this.playerService.isUnsignedPreArbitrationPlayer(candidate.player)
             if (!outgoing && quote.salary <= minimumSalary &&
                 (emergencyRookie || (this.financeService.canSupportPayrollChange(tls.financeSeason, currentPayroll, payrollChange) && this.financeService.canAffordTransaction(tls.financeSeason, funds, cost, payrollChange)))) {
@@ -410,6 +426,7 @@ class AITeamService {
             if (!candidate.player || candidate.player.isRetired || candidate.player.contract?.startDate || candidate.teamId || candidate.userId) continue
 
             let quote = this.getMarketQuote(candidate, tls, date, freeAgentMarket)
+            if (!this.canSupportGuaranteedFreeAgentPrice(candidate, tls, quote.salary, freeAgentMarket)) continue
             let fairSalary = this.getMarketSalary(candidate, tls, freeAgentMarket)
 
             let betterValue = fairSalary - quote.salary > outgoingSurplus
@@ -420,7 +437,7 @@ class AITeamService {
             const futureSalary = this.estimateNextSeasonSalary(candidate, tls, freeAgentMarket, quote.salary)
             if (this.financeService.canSupportPayrollChange(finance, currentPayroll, quote.salary - outgoingSalary) &&
                 this.financeService.canSupportNextSeasonPayroll(finance, futurePayroll + futureSalary) &&
-                this.financeService.canAffordSustainableTransaction(finance, funds, dropCost + quote.signingCost, quote.salary - outgoingSalary)) {
+                this.financeService.canAffordSustainableTransaction(finance, funds, dropCost, quote.salary - outgoingSalary)) {
                 return candidate
             }
 
@@ -480,7 +497,7 @@ class AITeamService {
                     if (!games) continue
                     let quote = this.getMarketQuote(replacement, tls, date, freeAgentMarket)
                     let improvement = this.getMarketSalary(replacement, tls, freeAgentMarket) - this.getMarketSalary(pls, tls, freeAgentMarket)
-                    if ((improvement - quote.salary) * BigInt(tls.financeSeason.totalGamesRemaining) / BigInt(games) <= quote.signingCost) continue
+                    if ((improvement - quote.salary) * BigInt(tls.financeSeason.totalGamesRemaining) / BigInt(games) <= 0n) continue
                 }
 
                 this.teamTransactionService.replacePlayer(team, pls.player, replacement.player, season, date)

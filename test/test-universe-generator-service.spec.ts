@@ -158,6 +158,26 @@ describe("UniverseGeneratorService", () => {
 
     })
 
+    it("creates realistic negotiated terms and preserves them during the draft", () => {
+
+        let terms = new Set<number>()
+        let currentByPlayerId = new Map(population.map(pls => [pls.playerId, pls]))
+
+        for (let pls of initialPopulation.filter(pls => !pls.player.contract.isRookie)) {
+            let player = pls.player
+            let years = player.contract.years.length
+            let minimum = playerService.getYearsContractAsk(player.age, player.overallRating, 0)
+            let maximum = playerService.getYearsContractAsk(player.age, player.overallRating, .9999)
+
+            assert.ok(years >= minimum && years <= maximum)
+            assert.equal(currentByPlayerId.get(pls.playerId).player.contract.years.length, years)
+            terms.add(years)
+        }
+
+        assert.ok(terms.size > 1)
+
+    })
+
     it("generates a pool with 5 percent rookies, 10 percent experienced pre-arbitration players, 25 percent arbitration players and the remainder veterans", () => {
         const rookies = initialPopulation.filter(pls => pls.player.contract.isRookie && pls.player.contract.years.length == 7)
         const preArbitration = initialPopulation.filter(pls => pls.player.contract.isRookie && pls.player.contract.years.length < 7 && pls.player.contract.years[0].isPreArbitration)
@@ -268,3 +288,4 @@ describe("UniverseGeneratorService", () => {
     })
 
 })
+

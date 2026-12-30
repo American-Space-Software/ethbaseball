@@ -120,7 +120,7 @@ class UniverseGeneratorService {
         } else {
             player.lastTeamChange = this.generateFreeAgentDate(date).toISOString()
             let daysFreeAgent = this.playerService.getDaysFreeAgent(player, null, date)
-            this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age))
+            this.playerService.createFreeAgentContract(player, PLAYER_LEAGUE_AVERAGE_RATING, daysFreeAgent, this.playerService.getYearsContractAsk(player.age, player.overallRating))
         }
 
         return player
@@ -398,3 +398,4 @@ class UniverseGeneratorService {
 }
 
 export { UniverseGeneratorService }
+

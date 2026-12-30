@@ -168,7 +168,7 @@ describe("TeamTransactionService", () => {
 
     })
 
-    it("should not sign a player when the team does not have enough diamonds", () => {
+    it("should not sign a negotiated player when the team has a negative balance", () => {
 
         let user:User = createTestUser()
         let league:League = createTestLeague()
@@ -180,10 +180,30 @@ describe("TeamTransactionService", () => {
         createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
         createTestTeamLeagueSeason(team, league, season)
 
+        offchainEventService.createTeamBurnEvent(team._id, "1", uuidv4())
+
         assert.throws(
             () => service.signFreeAgent(team, player, season, new Date(season.startDate), uuidv4()),
-            /Team does not have enough diamonds to sign this player./
+            /Team has a negative diamond balance./
         )
+
+    })
+
+    it("rejects a fee-free signing that exceeds the annual payroll budget", () => {
+
+        let league = createTestLeague()
+        let season = createTestSeason()
+        let team = createTestTeam("Payroll Limited Team", createTestUser())
+        let tls = createTestTeamLeagueSeason(team, league, season)
+        tls.financeSeason.revenue.projectedTotal.total = "0"
+        teamLeagueSeasonService.put(tls)
+
+        let player = createTestPlayer(Position.CATCHER)
+        let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
+
+        assert.throws(() => service.signFreeAgent(team, player, season, new Date(season.startDate)), /Team payroll budget exceeded/)
+        assert.equal(playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)._id, freeAgent._id)
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
 
     })
 
@@ -238,7 +258,7 @@ describe("TeamTransactionService", () => {
         assert.deepEqual(fetchedPls.ratingHistory, playerLeagueSeasonService.createRatingHistory(player, 1))
         assert.deepEqual(playerLeagueSeasonService.getById(originalPls._id).ratingHistory, originalPls.ratingHistory)
         assert.equal(tls.lineups[0].order.some(p => p._id == player._id), true)
-        assert.equal(BigInt(balance) < BigInt("1000000000000000000000000000"), true)
+        assert.equal(balance, "1000000000000000000000000000")
 
     })
 
@@ -276,7 +296,7 @@ describe("TeamTransactionService", () => {
         assert.equal(fetchedPls.teamId, team._id)
         assert.equal(fetchedTLS.lineups[0].order.some(p => p._id == player._id), false)
         assert.equal(fetchedTLS.lineups[0].availableHitters.some(p => p._id == player._id), true)
-        assert.equal(BigInt(balance) < BigInt("1000000000000000000000000000"), true)
+        assert.equal(balance, "1000000000000000000000000000")
 
     })
 
@@ -2430,8 +2450,7 @@ describe("TeamTransactionService", () => {
 
         assert.equal(
             BigInt(refundedBalance),
-            BigInt(pendingBalance) -
-            BigInt(currentFreeAgentPls.contractYear.salary)
+            BigInt(pendingBalance)
         )
 
     })
@@ -2731,8 +2750,9 @@ describe("TeamTransactionService", () => {
         assert.equal(current.seasonIndex, original.seasonIndex + 1)
         assert.equal(current.askingPrice, null)
         assert.equal(current.contractYear.salary, quote)
-        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)), startingBalance - BigInt(quote))
+        assert.equal(BigInt(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id)), startingBalance)
         assert.equal(playerService.get(player._id).contract.years[0].salary, quote)
+        assert.equal(playerService.get(player._id).contract.years.length, viewModel.contract.years.length)
         assert.equal(playerLeagueSeasonService.getById(original._id).contractYear, null)
     })
 
@@ -2749,7 +2769,7 @@ describe("TeamTransactionService", () => {
         let date = new Date(season.startDate)
         let quote = playerService.getFreeAgentQuote(freeAgent, date, league.rank)
         assert.equal(quote.salary, BigInt(playerService.getAskingPrice(freeAgent, date)) / 4n)
-        giveTeamDiamonds(team, quote.signingCost.toString())
+        assert.equal(quote.signingCost, 0n)
 
         let assigned = service.signFreeAgent(team, player, season, date)
 
@@ -2809,7 +2829,7 @@ describe("TeamTransactionService", () => {
         createTestPlayerLeagueSeason(unnecessaryCatcher, undefined, undefined, league, season)
         playerService.createRookieContract(unnecessaryCatcher)
         playerService.put(unnecessaryCatcher)
-        assert.throws(() => service.signFreeAgent(team, unnecessaryCatcher, season, new Date(season.startDate)), /not have enough diamonds/)
+        assert.throws(() => service.signFreeAgent(team, unnecessaryCatcher, season, new Date(season.startDate)), /negative diamond balance/)
     })
 
     it("generates and signs a rookie through the normal transaction when a required position has no free agents", () => {
@@ -2858,14 +2878,14 @@ describe("TeamTransactionService", () => {
 
         let veteran = createTestPlayer(Position.CATCHER)
         createTestPlayerLeagueSeason(veteran, undefined, undefined, league, season)
-        assert.throws(() => service.signFreeAgent(team, veteran, season, new Date(season.startDate)), /not have enough diamonds/)
+        assert.throws(() => service.signFreeAgent(team, veteran, season, new Date(season.startDate)), /negative diamond balance/)
 
         let arbitration = createTestPlayer(Position.CATCHER)
         createTestPlayerLeagueSeason(arbitration, undefined, undefined, league, season)
         playerService.createRookieContract(arbitration)
         arbitration.contract.years = arbitration.contract.years.slice(3)
         playerService.put(arbitration)
-        assert.throws(() => service.signFreeAgent(team, arbitration, season, new Date(season.startDate)), /not have enough diamonds/)
+        assert.throws(() => service.signFreeAgent(team, arbitration, season, new Date(season.startDate)), /negative diamond balance/)
 
         assert.equal(playerLeagueSeasonService.getMostRecentByTeamSeason(team, season).length, 0)
         assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "-100")
@@ -2958,14 +2978,14 @@ describe("TeamTransactionService", () => {
         assert.equal(assigned.contractYear.salary, salary.toString())
         assert.equal(assigned.askingPrice, null)
         assert.ok(playerLeagueSeasonService.getById(freeAgent._id).endDate)
-        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), "0")
+        assert.equal(offchainEventService.getBalanceForTeamId(ContractType.DIAMONDS, team._id), salary.toString())
 
         let tls = teamLeagueSeasonService.getByTeamSeason(team, season)
         assert.ok(tls.lineups[0].order.some(p => p._id == player._id))
 
     })
 
-    it("should not sign a free agent for an AI team without sufficient diamonds", () => {
+    it("should not sign a negotiated free agent for an AI team with a negative balance", () => {
 
         let league = createTestLeague()
         let season = createTestSeason()
@@ -2977,9 +2997,11 @@ describe("TeamTransactionService", () => {
         let player = createTestPlayer(Position.CATCHER)
         let freeAgent = createTestPlayerLeagueSeason(player, undefined, undefined, league, season)
 
+        offchainEventService.createTeamBurnEvent(team._id, "1", uuidv4())
+
         assert.throws(
             () => service.signFreeAgent(team, player, season, new Date(season.startDate)),
-            /Team does not have enough diamonds to sign this player./
+            /Team has a negative diamond balance./
         )
 
         let current = playerLeagueSeasonService.getMostRecentByPlayerSeason(player, season)
@@ -3158,8 +3180,7 @@ describe("TeamTransactionService", () => {
         let freeAgent = createTestPlayer(Position.FIRST_BASE)
         createTestPlayerLeagueSeason(freeAgent, undefined, undefined, league, season)
         let date = new Date(season.startDate)
-        let salary = BigInt(playerService.getFreeAgentSalary(freeAgent.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
-        giveTeamDiamonds(team, (salary + 100n).toString())
+        giveTeamDiamonds(team, "100")
 
         let offer = service.createPrivatePlayerBuyOffer(team, sellerTeam, bidPlayer, "100", date)
         assert.equal(offer.buyerUserId, null)
@@ -3192,8 +3213,7 @@ describe("TeamTransactionService", () => {
         let freeAgent = createTestPlayer(Position.FIRST_BASE)
         createTestPlayerLeagueSeason(freeAgent, undefined, undefined, league, season)
         let date = new Date(season.startDate)
-        let salary = BigInt(playerService.getFreeAgentSalary(freeAgent.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
-        giveTeamDiamonds(team, (salary + 100n).toString())
+        giveTeamDiamonds(team, "100")
 
         let offer = service.createPrivatePlayerBuyOffer(team, sellerTeam, bidPlayer, "100", date)
 
@@ -3204,7 +3224,7 @@ describe("TeamTransactionService", () => {
 
     })
 
-    it("should replace a player on an AI team and charge both the release cost and signing price", () => {
+    it("should replace a player on an AI team and charge only the release cost", () => {
 
         let league = createTestLeague()
         let season = createTestSeason()
@@ -3221,8 +3241,8 @@ describe("TeamTransactionService", () => {
 
         let date = new Date(season.startDate)
         let dropCost = BigInt(playerService.getCostToDrop(outgoing, TEST_GAMES, TEST_GAMES))
-        let signingCost = BigInt(playerService.getFreeAgentSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
-        giveTeamDiamonds(team, (dropCost + signingCost).toString())
+        let annualSalary = BigInt(playerService.getFreeAgentSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        giveTeamDiamonds(team, dropCost.toString())
 
         let assigned = service.replacePlayer(team, outgoing, incoming, season, date)
 
@@ -3230,7 +3250,7 @@ describe("TeamTransactionService", () => {
         assert.equal(assigned.teamId, team._id)
         assert.equal(assigned.userId, null)
         assert.equal(assigned.seasonIndex, freeAgent.seasonIndex + 1)
-        assert.equal(assigned.contractYear.salary, signingCost.toString())
+        assert.equal(assigned.contractYear.salary, annualSalary.toString())
         assert.equal(assigned.askingPrice, null)
         assert.ok(playerLeagueSeasonService.getById(oldPLS._id).endDate)
         let released = playerLeagueSeasonService.getMostRecentByPlayerSeason(outgoing, season)
@@ -3288,7 +3308,7 @@ describe("TeamTransactionService", () => {
 
     })
 
-    it("should not release the outgoing player if the combined replacement cost is unaffordable", () => {
+    it("should not release the outgoing player if the release cost is unaffordable", () => {
 
         let league = createTestLeague()
         let season = createTestSeason()
@@ -3298,8 +3318,7 @@ describe("TeamTransactionService", () => {
         let incoming = createTestPlayer(Position.CATCHER)
         let original = createTestPlayerLeagueSeason(outgoing, user, team, league, season)
         let freeAgent = createTestPlayerLeagueSeason(incoming, undefined, undefined, league, season)
-        let cost = BigInt(playerService.getCostToDrop(outgoing, TEST_GAMES, TEST_GAMES)) +
-            BigInt(playerService.getFreeAgentSalary(incoming.overallRating, PLAYER_LEAGUE_AVERAGE_RATING, 0))
+        let cost = BigInt(playerService.getCostToDrop(outgoing, TEST_GAMES, TEST_GAMES))
         let balance = (cost - 1n).toString()
         giveTeamDiamonds(team, balance)
 

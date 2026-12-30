@@ -163,11 +163,33 @@ describe("AITeamService", () => {
         let weaker = createFreeAgent("weaker", PLAYER_LEAGUE_AVERAGE_RATING - 1)
 
         freeAgents = [weaker, expensive, affordable]
-        offchainEventService.getBalanceForTeamId = () => money(30).toString()
-        playerService.getAskingPrice = pls => pls == expensive ? money(20).toString() : money(10).toString()
+        setOperatingProjection(100000000, 25000000)
+        offchainEventService.getBalanceForTeamId = () => money(10000000).toString()
+        playerService.getAskingPrice = pls => pls == expensive ? money(20000000).toString() : money(10000000).toString()
 
-        // The signing fee and remaining payroll both have to fit.
+        // The cash reserve remains untouched, and operating profit must cover the annual salary.
         assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, affordable.playerId)
+
+    })
+
+    it("should consider the premium across the entire guaranteed free agent term", () => {
+
+        let longDeal = createFreeAgent("long-deal", 150)
+        let shortDeal = createFreeAgent("short-deal", 145)
+        playerService.createFreeAgentContract(longDeal.player, PLAYER_LEAGUE_AVERAGE_RATING, 30, 7)
+        playerService.createFreeAgentContract(shortDeal.player, PLAYER_LEAGUE_AVERAGE_RATING, 30, 2)
+        freeAgents = [longDeal, shortDeal]
+
+        // Both contracts fit the current and next-year budgets. Only the long
+        // deal has an excessive cumulative premium over its fair salary.
+        playerService.getArbitrationSalary = () => money(10000000)
+        playerService.getAskingPrice = () => money(12000000).toString()
+
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, shortDeal.playerId)
+
+        // Once the long deal reaches fair annual value, it becomes viable.
+        playerService.getAskingPrice = () => money(10000000).toString()
+        assert.equal(service["findFreeAgent"](team, tls, Position.CATCHER, season, date)?.playerId, longDeal.playerId)
 
     })
 
@@ -182,7 +204,8 @@ describe("AITeamService", () => {
         let third = service["getMarketQuote"](candidate, buyerTLS, date, market)
         assert.equal(first.salary, money(AVG_AAV_CONTRACT))
         assert.equal(third.salary, first.salary / 4n)
-        assert.equal(third.signingCost, first.signingCost / 4n)
+        assert.equal(first.signingCost, 0n)
+        assert.equal(third.signingCost, 0n)
         assert.equal(service["getMarketQuote"](candidate, tls, date, market).salary, first.salary)
 
     })
@@ -208,7 +231,7 @@ describe("AITeamService", () => {
         let quote = playerService.getFreeAgentQuote(veteran, date, 1, true)
         assert.equal(quote.salary, playerService.getArbitrationSalary(veteran.player.overallRating))
         assert.equal(quote.signingCost, 0n)
-        assert.ok(playerService.getFreeAgentQuote(veteran, date, 1).signingCost > 0n)
+        assert.equal(playerService.getFreeAgentQuote(veteran, date, 1).signingCost, 0n)
     })
 
     it("should find no existing candidate when none of the free agents can be afforded", () => {
@@ -536,7 +559,7 @@ describe("AITeamService", () => {
         let outgoing = createContractedPlayer("outgoing", team, money(AVG_AAV_CONTRACT))
         let retained = createContractedPlayer("retained", team, financeService.getMaximumPayroll(tls.financeSeason))
         let replacement = createFreeAgent("replacement", PLAYER_LEAGUE_AVERAGE_RATING)
-        let quote = { salary: money(AVG_AAV_CONTRACT / 2), signingCost: money(1000000) }
+        let quote = { salary: money(AVG_AAV_CONTRACT / 2), signingCost: 0n }
         roster = [outgoing, retained]
         freeAgents = [replacement]
         playerService.getFreeAgentQuote = () => quote
@@ -560,7 +583,7 @@ describe("AITeamService", () => {
         let replacement = createFreeAgent("replacement", PLAYER_LEAGUE_AVERAGE_RATING)
         roster = [outgoing, retained]
         freeAgents = [replacement]
-        playerService.getFreeAgentQuote = () => ({ salary: money(AVG_AAV_CONTRACT / 2), signingCost: money(1000000) })
+        playerService.getFreeAgentQuote = () => ({ salary: money(AVG_AAV_CONTRACT / 2), signingCost: 0n })
         playerService.estimateNextSeasonSalary = () => 0n
         teamService.canRemovePlayer = () => false
 

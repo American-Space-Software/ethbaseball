@@ -713,6 +713,20 @@ describe('PlayerService', () => {
         }
     })
 
+    it("quotes a negotiated free agent salary without charging an upfront signing fee", () => {
+        const player = createTestPlayer()
+        player.overallRating = 70
+        const date = new Date("2027-01-01T12:00:00.000Z")
+        service.createFreeAgentContract(player, 70, 0, 3)
+        player.lastTeamChange = date.toISOString()
+        const pls = { player, teamId: null, userId: null, startDate: date.toISOString() } as PlayerLeagueSeason
+
+        const quote = service.getFreeAgentQuote(pls, date, 1)
+
+        assert.equal(quote.salary, BigInt(service.getFreeAgentSalary(70, PLAYER_LEAGUE_AVERAGE_RATING, 0)))
+        assert.equal(quote.signingCost, 0n)
+    })
+
     it("quotes and signs an unsigned arbitration player at the receiving league's arbitration salary", () => {
         const player = { overallRating: 90 } as Player
         service.createRookieContract(player)
@@ -779,11 +793,28 @@ describe('PlayerService', () => {
         assert.equal(service.getCostToDrop(player, 100, 50), ethers.parseUnits((AVG_AAV_CONTRACT * 5 * 3 / 2).toString(), "ether").toString())
     })
 
-    it("calculates contract length by age", () => {
+    it("limits elite contract length by age", () => {
         const cases = [[18, 7], [30, 7], [31, 6], [32, 6], [33, 5], [34, 5], [35, 4], [36, 3], [37, 2], [38, 2], [39, 1], [44, 1]]
         for (const [age, years] of cases) {
-            assert.equal(service.getYearsContractAsk(age), years)
+            assert.equal(service.getYearsContractAsk(age, 150, .9999), years)
         }
+    })
+
+    it("uses player quality to determine the range of negotiated contract lengths", () => {
+        const cases = [[94, 1, 1], [95, 1, 2], [104, 1, 2], [105, 1, 3], [119, 1, 3], [120, 2, 4], [129, 2, 4], [130, 3, 5], [144, 3, 5], [145, 4, 7]]
+
+        for (const [rating, minimum, maximum] of cases) {
+            assert.equal(service.getYearsContractAsk(27, rating, 0), minimum)
+            assert.equal(service.getYearsContractAsk(27, rating, .9999), maximum)
+        }
+    })
+
+    it("varies contract duration within each rating band and does not exceed the age limit", () => {
+        assert.deepEqual([0, .25, .5, .75].map(roll => service.getYearsContractAsk(27, 150, roll)), [4, 5, 6, 7])
+        assert.deepEqual([0, .34, .67].map(roll => service.getYearsContractAsk(27, 110, roll)), [1, 2, 3])
+        assert.equal(service.getYearsContractAsk(39, 150, 0), 1)
+        assert.equal(service.getYearsContractAsk(36, 150, .9999), 3)
+        assert.throws(() => service.getYearsContractAsk(27, 150, 1), /Invalid contract length roll/)
     })
 
     it("returns current and completed contract years with decimal salaries", () => {
@@ -868,3 +899,4 @@ describe('PlayerService', () => {
     }
 
 })
+
